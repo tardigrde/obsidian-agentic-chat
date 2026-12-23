@@ -28,16 +28,17 @@ afterEach(() => {
 function judge(...replies: JevReply[]) {
   const jev = fakeJev(...replies);
   const costs: number[] = [];
+  const queued: string[] = [];
   const onUnreachable = vi.fn();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const messages = [{ role: "user", content: "go", timestamp: 1 } as AgentMessage];
   const check = createAutoJudge({
-    getContext: () => ({ messages, denials: new Map(), queued: [], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
+    getContext: () => ({ messages, denials: new Map(), queued: [...queued], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
     recordCost: (usd) => costs.push(usd),
     isCapped: () => capped(),
     onUnreachable,
   });
-  return { check, jev, costs, onUnreachable };
+  return { check, jev, costs, queued, onUnreachable };
 }
 
 describe("Auto mode: the request", () => {
@@ -66,6 +67,9 @@ describe("Auto mode: the request", () => {
     const refused = fakeJev({ status: 503 });
     expect((await askAutoModel(STATE, { apiKey: "k", fetch: refused.fetch })).answers).toBeUndefined();
     expect([slow.requests.length, refused.requests.length]).toEqual([1, 1]);
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(await askAutoModel(circular as never, { apiKey: "k", fetch: refused.fetch })).toMatchObject({ costUsd: 0, error: expect.any(String) });
   });
 });
 
@@ -84,6 +88,15 @@ describe("Auto mode: the verdict", () => {
     for (let index = 0; index < 7; index += 1) allowed.push((await check(CALL)).allowed);
     expect(allowed).toEqual([false, false, true, false, false, false, false]);
     expect(onUnreachable).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the card when the user wrote during the check", async () => {
+    const { check, jev, queued, costs } = judge(SURE);
+    const verdict = check(CALL);
+    queued.push("stop, not that file");
+    expect(await verdict).toMatchObject({ allowed: false, cause: "new-message" });
+    expect(await check(CALL)).toMatchObject({ allowed: true });
+    expect([jev.requests.length, costs.length]).toEqual([2, 2]);
   });
 
   it("sends nothing once the spend cap is reached, and does not count that as a failure", async () => {

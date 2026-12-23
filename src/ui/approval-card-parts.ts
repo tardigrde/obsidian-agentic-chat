@@ -29,6 +29,7 @@ const AUTO_CARD_TEXT: Record<AutoCardCause, string> = {
   failed: "Auto could not check this.",
   provider: "Auto needs an OpenRouter model in this chat.",
   "spend-cap": "This chat reached its spend cap, so Auto did not check this.",
+  "new-message": "You wrote a message while Auto checked this.",
   "chat-too-long": "This chat is too long for Auto to check. Start a new chat to use it again.",
   "call-too-long": "This change is too long for Auto to check.",
 };

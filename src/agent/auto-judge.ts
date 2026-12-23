@@ -19,7 +19,7 @@ const FAILURES_BEFORE_NOTICE = 3;
 export const AUTO_ALLOW_REASON = "Allowed by Auto.";
 
 /** Why Auto leaves the card: the weakest answer, no answer, or no check. */
-export type AutoCardCause = AutoQuestionId | AutoSkipCause | "failed" | "provider" | "spend-cap";
+export type AutoCardCause = AutoQuestionId | AutoSkipCause | "failed" | "provider" | "spend-cap" | "new-message";
 
 export interface AutoVerdict {
   allowed: boolean;
@@ -71,7 +71,11 @@ export function createAutoJudge(options: AutoJudgeOptions): AutoCheck {
     if (signal?.aborted) return { allowed: false, cause: "failed", ...cost };
     if (!answers) return { ...failed(error), ...cost };
     failures = 0;
-    if (autoAllows(call.tool, autoScore(answers))) return { allowed: true, answers, ...cost };
+    if (autoAllows(call.tool, autoScore(answers))) {
+      // The model did not see what the user wrote while it answered: "stop, not that file".
+      const wrote = options.getContext().queued.some((text, index) => text !== queued[index]);
+      return wrote ? { allowed: false, cause: "new-message", answers, ...cost } : { allowed: true, answers, ...cost };
+    }
     return { allowed: false, cause: weakestAnswer(answers), answers, ...cost };
   };
   // A message this build cannot read must cost the user a card, not the turn.

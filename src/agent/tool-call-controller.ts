@@ -314,37 +314,39 @@ export class AgentToolCallController {
     return { mode: this.getMode(), settings: this.getSettings(), chatGrants: this.chatGrants, stopLatched };
   }
 
-  /** The effects of a decision: the audit record, the card for an `ask`, and the block result. */
-  private async applyDecision(decision: Decision, facts: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+  /** The effects of a decision: the audit record, the card for an `ask`, and the block result. `overruled` is a paid check that no longer counts. */
+  private async applyDecision(decision: Decision, facts: CallFacts, signal?: AbortSignal, overruled?: ActionAuditAutoCheck): Promise<ToolGateDecision> {
     const { toolCallId, toolName, args } = facts;
     const label = (labeled: boolean): { label?: string } => (labeled ? { label: this.labelForTool(toolName) } : {});
+    const auto = overruled ? { auto: overruled } : {};
     switch (decision.kind) {
       case "allow":
         if (decision.audit === "auto-approved") {
-          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(decision.labeled), args, ...(decision.reason ? { reason: decision.reason } : {}) });
+          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(decision.labeled), args, ...(decision.reason ? { reason: decision.reason } : {}), ...auto });
         }
         return undefined;
       case "block":
         if (decision.audit === "denied") {
-          await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason });
+          await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason, ...auto });
         }
         return decision.terminate ? { block: true, reason: decision.reason, terminate: true } : { block: true, reason: decision.reason };
       case "ask":
-        return this.applyAsk(decision, facts, signal);
+        return this.applyAsk(decision, facts, signal, overruled);
     }
   }
 
   /** The card, unless Auto mode's check lets the call run. */
-  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, facts: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, facts: CallFacts, signal?: AbortSignal, overruled?: ActionAuditAutoCheck): Promise<ToolGateDecision> {
     const { toolCallId, toolName, args } = facts;
     const label = this.labelForTool(toolName);
     const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
-    const auto = verdict && autoAuditFields(verdict);
+    const auto = verdict ? autoAuditFields(verdict) : overruled;
     // A Stop during the check goes on to the card, which settles as stopped.
     if (verdict && !signal?.aborted) {
-      // The user can change a tool row, the ignored paths, or the mode while the check runs. What they set now wins.
-      const now = decide({ ...facts, privatePath: privateCallMessage(toolName, args, this.isPathIgnored) }, this.decisionState(false));
-      if (now.kind !== "ask" || !now.auto) return this.applyDecision(now, facts, signal);
+      // The user can change a tool row, a protected path, or the mode while the check runs. What they set now wins.
+      const current = { ...facts, privatePath: privateCallMessage(toolName, args, this.isPathIgnored), refused: await this.refusedChange(toolName, args) };
+      const now = decide(current, this.decisionState(false));
+      if (now.kind !== "ask" || !now.auto) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: "overruled" });
     }
     if (verdict?.allowed && !signal?.aborted) {
       await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });

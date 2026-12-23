@@ -135,16 +135,16 @@
     "claim": "APPR-18",
     "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      if (now.kind !== \"ask\" || !now.auto) return this.applyDecision(now, facts, signal);\n",
-    "new": ""
+    "old": "      if (now.kind !== \"ask\" || !now.auto) return",
+    "new": "      if (false) return"
   },
   {
     "id": "AUTO-deny-reason-lifts-the-denial",
     "claim": "NONE",
     "bug": "In Auto mode, a denied call that the agent repeats is checked again when the user typed a reason, so it can run.",
     "path": "src/agent/auto-mode.ts",
-    "old": "\"user\" in step && !step.denyReason",
-    "new": "\"user\" in step"
+    "old": "hasWords(step) && !(\"denyReason\" in step)",
+    "new": "hasWords(step)"
   },
   {
     "id": "AUTO-error-runs-the-call",

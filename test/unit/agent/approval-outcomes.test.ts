@@ -26,6 +26,7 @@ describe("approvalRecordsFromEntries", () => {
       audit("rule", "denied", { reason: "disabled by your approval settings" }),
       audit("settings", "auto-approved"),
       audit("checked", "auto-approved", { auto: { model: "m" } }),
+      audit("overruled", "auto-approved", { auto: { model: "m", cause: "overruled" } }),
     ]);
     expect(Object.fromEntries(records)).toEqual({
       once: "allowed",

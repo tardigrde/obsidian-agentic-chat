@@ -49,7 +49,7 @@ export interface ActionAuditApprovalEvent extends ActionAuditEventBase {
   reason?: string;
   /** On a user approval: true for "Always allow", false for "Allow once". */
   remember?: boolean;
-  /** Auto mode checked this call (ADR 0020). Set on `auto-approved`, or on `requested` when the card stayed. */
+  /** Auto mode checked this call (ADR 0020). Set on `auto-approved`, on `requested` when the card stayed, or on the record of a rule that changed meanwhile. */
   auto?: ActionAuditAutoCheck;
   args?: unknown;
   touchedFiles: readonly string[];
@@ -59,7 +59,7 @@ export interface ActionAuditApprovalEvent extends ActionAuditEventBase {
 
 export interface ActionAuditAutoCheck {
   model: string;
-  /** Why the card stayed. */
+  /** Why Auto did not let the call run. `overruled`: the user changed a rule during the check. */
   cause?: string;
   /** The probability of yes, by question. */
   answers?: Readonly<Record<string, number>>;

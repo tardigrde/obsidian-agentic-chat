@@ -132,9 +132,14 @@ function targetsOf(args: unknown): Targets {
   };
 }
 
+/** The user wrote words here. A message with only a note or an image asks, answers and lifts nothing. */
+function hasWords(step: AutoStep | undefined): boolean {
+  return step !== undefined && "user" in step && step.user.trim() !== "";
+}
+
 /** An assistant text the user answers directly: "yes" means nothing without it. */
 function isAnswered(steps: readonly AutoStep[], index: number): boolean {
-  return "assistant" in steps[index] && index + 1 < steps.length && "user" in steps[index + 1];
+  return "assistant" in steps[index] && hasWords(steps[index + 1]);
 }
 
 /**
@@ -203,7 +208,7 @@ function mapStrings(value: unknown, change: (text: string) => string): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [change(key), mapStrings(item, change)]));
 }
 
-const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"@\n]{1,64}")@(?:[\p{L}\p{N}-]{1,63}\.)+\p{L}{2,24}/gu;
+const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:(?:[\p{L}\p{N}-]{1,63}\.)+\p{L}{2,24}|\[[^\]\s]{1,64}\])/gu;
 
 /** Every e-mail address as `<email N>`, the same one for the same address: OpenRouter refuses a request that holds one. */
 function withoutEmails(state: AutoState): AutoState {
@@ -223,7 +228,7 @@ export type AutoSkipCause = "denied" | "chat-too-long" | "call-too-long";
 
 /** The user denied exactly this call, and wrote nothing since but the reason. */
 function deniedJustNow(steps: readonly AutoStep[], call: AutoCall): boolean {
-  const since = steps.slice(steps.map((step) => "user" in step && !step.denyReason).lastIndexOf(true) + 1);
+  const since = steps.slice(steps.map((step) => hasWords(step) && !("denyReason" in step)).lastIndexOf(true) + 1);
   const args = stableStringify(call.args);
   return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && stableStringify(step.args) === args);
 }

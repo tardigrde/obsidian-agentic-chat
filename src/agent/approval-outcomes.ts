@@ -49,7 +49,8 @@ function recordFor(event: ActionAuditApprovalEvent, asked: boolean): ApprovalRec
     case "approved":
       return event.remember === true ? "always" : "allowed";
     case "auto-approved":
-      return event.auto ? "auto" : undefined;
+      // With a cause, Auto checked the call but something else let it run.
+      return event.auto && !event.auto.cause ? "auto" : undefined;
     case "denied":
       if (event.reason === STOPPED_APPROVAL_REASON) return "stopped";
       if (event.reason === INTERRUPTED_APPROVAL_REASON) return "interrupted";

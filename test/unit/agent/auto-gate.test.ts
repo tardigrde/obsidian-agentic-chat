@@ -26,6 +26,7 @@ interface Setup {
   remember?: boolean;
   /** Every path is private. */
   ignored?: boolean;
+  pluginsFolder?: string;
   /** Runs while the check waits. */
   duringCheck?: () => void;
 }
@@ -40,7 +41,7 @@ function gate(setup: Setup) {
     getSettings: () => ({
       ...DEFAULT_SETTINGS,
       approval: { ...DEFAULT_SETTINGS.approval, perTool },
-      plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: (server ? { docs: createMcpServerState("docs", { enabled: true, approval: server }) } : {}) as Record<string, McpServerState> },
+      plugins: { ...DEFAULT_SETTINGS.plugins, ...(setup.pluginsFolder ? { folder: setup.pluginsFolder } : {}), mcpState: (server ? { docs: createMcpServerState("docs", { enabled: true, approval: server }) } : {}) as Record<string, McpServerState> },
     }),
     getMode: () => setup.mode ?? "auto",
     confirmToolCall: async (request) => {
@@ -137,12 +138,17 @@ describe("Auto mode at the gate", () => {
       const setup: Setup = { perTool, verdict, duringCheck: () => change(setup, perTool) };
       const g = gate(setup);
       const decision = await g.call("write");
+      // The check was paid, so exactly one record keeps its cost, and none says that Auto allowed the call.
+      expect(g.audit.filter((entry) => entry.auto?.costUsd === YES.costUsd)).toHaveLength(1);
+      expect(g.audit.some((entry) => entry.reason === AUTO_ALLOW_REASON || (entry.auto && !entry.auto.cause))).toBe(false);
       return { blocked: decision?.block === true, cards: g.cards.length, checks: g.checked.length };
     };
     expect(await during((_setup, perTool) => void (perTool.write = "ask"))).toEqual({ blocked: false, cards: 1, checks: 1 });
     expect(await during((_setup, perTool) => void (perTool.write = "deny"))).toEqual({ blocked: true, cards: 0, checks: 1 });
     expect(await during((_setup, perTool) => void (perTool.write = "allow"), NO)).toEqual({ blocked: false, cards: 0, checks: 1 });
     expect(await during((setup) => void (setup.ignored = true))).toEqual({ blocked: true, cards: 0, checks: 1 });
+    expect(await during((setup) => void (setup.pluginsFolder = "Notes"))).toEqual({ blocked: true, cards: 0, checks: 1 });
+    expect(await during((setup) => void (setup.mode = "yolo"))).toEqual({ blocked: false, cards: 0, checks: 1 });
   });
 
   it("a Stop during the check does not run the call", async () => {

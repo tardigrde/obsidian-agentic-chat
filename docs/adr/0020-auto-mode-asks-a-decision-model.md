@@ -31,14 +31,15 @@ or leave the card. It never denies a call.
   choice. It counts as "no opinion", as it does in YOLO. A user who always wants
   a card sets Ask on the tool.
 - Private paths, refused changes, and impossible calls are blocked before Jev.
-- The rules are read again after the check. A tool row, an ignored path, or a mode
-  that the user changed while Jev answered wins over the answer.
+- The rules are read again after the check. A tool row, a protected path, or a mode
+  that the user changed while Jev answered wins over the answer. A message that
+  the user sent meanwhile brings the card: Jev did not see it.
 - At the chat's spend cap there is no check, only the card.
 - A subagent or a script cannot show a card. Their calls are not sent to Jev and
   behave as in Safe.
 - A call that the user just denied gets its card without a check when the agent
   repeats it, until the user writes again. The reason typed on that card is not
-  writing again. In the evals Jev was not sure enough
+  writing again, and neither is a message with only an attachment. In the evals Jev was not sure enough
   about this case to leave it to the score.
 
 ### 2. The question

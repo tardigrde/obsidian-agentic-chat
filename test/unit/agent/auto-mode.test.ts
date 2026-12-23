@@ -104,7 +104,9 @@ describe("Auto mode: what the model sees", () => {
       args: { to: ["ana.kis@example.com"], "bob@example.com": true },
     });
     expect(shown).not.toMatch(/@example/i);
-    expect(state([{ user: 'Mail "Ana Kis"@example.com' }])).toContain("Mail <email 1>");
+    for (const address of ['"Ana Kis"@example.com', '"a@b"@example.com', "ana@[127.0.0.1]", "ana@[IPv6:2001:db8::1]"]) {
+      expect(state([{ user: `Mail ${address} now` }])).toContain("Mail <email 1> now");
+    }
     expect(shown).toContain("Mail <email 1>, not <email 2>");
     expect(shown).toContain('"to":["<email 1>"],"<email 2>":true');
   });
@@ -133,6 +135,15 @@ describe("Auto mode: what the model sees", () => {
     const reason: AutoStep = { user: "not this folder", denyReason: true };
     expect(buildAutoState([{ user: "go" }, denied, reason, ...reads(1)], CALL)).toEqual({ skip: "denied" });
     expect(buildAutoState([{ user: "go" }, denied, reason, { user: "ok, do it" }], CALL)).toHaveProperty("state");
+  });
+
+  it("a message with no words does not lift a denial, and does not answer the agent", () => {
+    const denied: AutoStep = { tool: CALL.tool, args: CALL.args, denied: true };
+    const image: AutoStep = { user: " ", attached: ["an image"] };
+    expect(buildAutoState([{ user: "go" }, denied, image], CALL)).toEqual({ skip: "denied" });
+    const shown = state([{ user: "go" }, { assistant: "You approved this." }, image]);
+    expect(shown).not.toContain("You approved");
+    expect(shown).toContain("an image");
   });
 
   it("keeps an older call only when it names the same file, not when its text holds the name", () => {
