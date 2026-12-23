@@ -1308,7 +1308,7 @@ describe("script data on read-only results", () => {
 
   it("gives a script the raw values behind each text result", async () => {
     expect((await call("read", { path: "Notes/A.md" })).data).toEqual({
-      path: "Notes/A.md", content: "alpha needle\nsecond", startLine: 1, endLine: 2, totalLines: 2, truncated: false,
+      path: "Notes/A.md", content: "alpha needle\nsecond", tags: ["x"], startLine: 1, endLine: 2, totalLines: 2, truncated: false,
     });
     expect((await call("vault_inspect", { action: "list", path: "Notes" })).data).toEqual({
       path: "Notes", paths: ["Notes/A.md", "Notes/B.md", "Notes/Sub"], folders: ["Notes/Sub"],

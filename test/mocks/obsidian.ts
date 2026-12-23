@@ -144,6 +144,11 @@ export async function requestUrl(request: RequestUrlParam): Promise<{
   return { status: response.status, text: response.text, json, headers: response.headers };
 }
 
+/** As Obsidian: inline and frontmatter tags of a cached note, each with "#". */
+export function getAllTags(cache: { tags?: { tag: string }[]; frontmatter?: { tags?: string[] } }): string[] {
+  return [...(cache.tags ?? []).map((entry) => entry.tag), ...(cache.frontmatter?.tags ?? []).map((tag) => `#${tag}`)];
+}
+
 /** A YAML parser that reads what Obsidian reads (checked in both hosts: test/support/vault-semantics.ts). */
 export function parseYaml(input: string): unknown {
   return parse(input);

@@ -360,6 +360,7 @@
     "RETRY-zero-wait-ignores-abort",
     "REWIND-clears-running-child",
     "REWIND-live-report-dropped-after-compaction",
+    "SCRIPT-wrong-shape-without-hint",
     "SEARCH-caps-unclamped",
     "SEARCH-catastrophic-regex",
     "SEARCH-content-private",
