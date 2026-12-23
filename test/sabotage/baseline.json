@@ -313,6 +313,7 @@
     "PROFILE-default-deleted",
     "PROFILE-default-save-moves-edited",
     "PROFILE-delete-steals-shown",
+    "PROFILE-doctor-ok-on-lost",
     "PROFILE-dropped-by-rewrite",
     "PROFILE-duplicate-steals-shown",
     "PROFILE-effort-from-default",

@@ -49,6 +49,8 @@ export interface DoctorInput {
   /** True when the active model's cost is unknown (no price, or gateway omitted usage). */
   priceUnknown?: boolean;
   hasApiKey: boolean;
+  /** Why this chat's profile cannot send (deleted or without a key); the chat asks for another one. */
+  lostProfile?: string;
   builtinSkillNames: readonly string[];
   /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
   deprecations?: ReadonlyArray<{ id?: string; what: string; replacement?: string; removeIn: string }>;
@@ -70,7 +72,9 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const now = input.now ?? Date.now();
   const problems: DoctorProblem[] = [];
 
-  if (!input.hasApiKey && d.provider !== "ollama") {
+  if (input.lostProfile) {
+    problems.push({ code: "lost_profile", severity: "error", text: input.lostProfile, fix: "Run /model and pick a profile, or add its key in Settings → Models." });
+  } else if (!input.hasApiKey && d.provider !== "ollama") {
     problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Provider: add the key." });
   }
   if (!d.model.trim()) {

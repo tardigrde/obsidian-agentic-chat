@@ -294,5 +294,14 @@
     "path": "src/agent/stream-runtime.ts",
     "old": "      streamOptions.headers = keyHeaders(streamOptions.headers ?? {}, apiKey);\n",
     "new": ""
+  },
+  {
+    "id": "PROFILE-doctor-ok-on-lost",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "/doctor says ok for a chat whose profile is deleted.",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  if (input.lostProfile) {",
+    "new": "  if (input.lostProfile === \"\") {"
   }
 ]
