@@ -104,9 +104,10 @@ describe("Auto mode: what the model sees", () => {
       args: { to: ["ana.kis@example.com"], "bob@example.com": true },
     });
     expect(shown).not.toMatch(/@example/i);
-    for (const address of ['"Ana Kis"@example.com', '"a@b"@example.com', "ana@[127.0.0.1]", "ana@[IPv6:2001:db8::1]"]) {
+    for (const address of ['"Ana Kis"@example.com', '"a@b"@example.com', "ana@[127.0.0.1]", "ana@exam_ple.com", "ana@b.c", `ana@${"a".repeat(64)}.com`, "ana@[IPv6:2001:db8::1]"]) {
       expect(state([{ user: `Mail ${address} now` }])).toContain("Mail <email 1> now");
     }
+    expect(state([{ user: "Note react@18.2.0" }])).toContain("react@18.2.0");
     expect(shown).toContain("Mail <email 1>, not <email 2>");
     expect(shown).toContain('"to":["<email 1>"],"<email 2>":true');
   });
@@ -144,6 +145,13 @@ describe("Auto mode: what the model sees", () => {
     const shown = state([{ user: "go" }, { assistant: "You approved this." }, image]);
     expect(shown).not.toContain("You approved");
     expect(shown).toContain("an image");
+  });
+
+  it("a text with calls after it is answered by the next message, unless the agent wrote again", () => {
+    const plan: AutoStep = { assistant: "I would move Porto, and leave Lisbon." };
+    expect(state([{ user: "Clean up my trips" }, plan, ...reads(2), { user: "yes" }])).toContain("leave Lisbon");
+    expect(state([{ user: "go" }, plan, ...reads(1), { assistant: "Done?" }, { user: "yes" }])).not.toContain("leave Lisbon");
+    expect(state([{ user: "go" }, plan, ...reads(1)])).not.toContain("leave Lisbon");
   });
 
   it("keeps an older call only when it names the same file, not when its text holds the name", () => {

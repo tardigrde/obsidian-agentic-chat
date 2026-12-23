@@ -166,6 +166,17 @@ describe("runtime mode", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("turning the experiment off ends Auto even when the save fails: the setting is off from then on", async () => {
+    const { plugin } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    plugin.setMode("auto");
+    (plugin as unknown as { saveData: () => Promise<void> }).saveData = async () => {
+      throw new Error("disk full");
+    };
+    const saving = plugin.settingsStore.update((settings) => void (settings.experiments["auto-mode"] = false));
+    await expect(saving).rejects.toThrow("disk full");
+    expect([plugin.settings.experiments["auto-mode"], plugin.mode]).toEqual([false, "safe"]);
+  });
+
   it("refuses Auto while its experiment is off", async () => {
     const { plugin, refresh } = await loadedPlugin();
     expect(plugin.setMode("auto")).toBe(false);

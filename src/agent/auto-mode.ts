@@ -137,9 +137,9 @@ function hasWords(step: AutoStep | undefined): boolean {
   return step !== undefined && "user" in step && step.user.trim() !== "";
 }
 
-/** An assistant text the user answers directly: "yes" means nothing without it. */
+/** An assistant text the user answers: "yes" means nothing without it. Calls can sit between the two. */
 function isAnswered(steps: readonly AutoStep[], index: number): boolean {
-  return "assistant" in steps[index] && hasWords(steps[index + 1]);
+  return "assistant" in steps[index] && hasWords(steps.slice(index + 1).find((step) => !("tool" in step)));
 }
 
 /**
@@ -208,7 +208,7 @@ function mapStrings(value: unknown, change: (text: string) => string): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [change(key), mapStrings(item, change)]));
 }
 
-const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:(?:[\p{L}\p{N}-]{1,63}\.)+\p{L}{2,24}|\[[^\]\s]{1,64}\])/gu;
+const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:(?:[\p{L}\p{N}_-]{1,255}\.)+\p{L}{1,63}|\[[^\]\s]{1,64}\])/gu;
 
 /** Every e-mail address as `<email N>`, the same one for the same address: OpenRouter refuses a request that holds one. */
 function withoutEmails(state: AutoState): AutoState {

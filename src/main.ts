@@ -426,6 +426,7 @@ export default class AgenticChatPlugin extends Plugin {
   }
 
   private async persistSettings(settings: AgenticChatSettings): Promise<void> {
+    // Before the save: a failed save does not put the setting back, so Auto must not go on without its experiment.
     this.runtimeMode.settingsChanged();
     if (!this.settingsWritable) {
       throw new Error("Settings were written by a newer version of Agentic Chat; update the plugin to change them.");
