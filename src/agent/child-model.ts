@@ -48,11 +48,12 @@ export function profileChildContext(settings: AgenticChatSettings, active: Child
 export function resolveContinuedChildModel(
   resolve: ((request: ChildModelRequest) => ResolvedChildModel) | undefined,
   request: ChildModelRequest,
+  pinned?: ResolvedChildModel,
 ): ResolvedChildModel | undefined {
   if (request.model?.trim() || request.effort?.trim() || request.profile?.trim()) {
     throw new Error('subagent: profile, model and effort work only for {action: "start"}, not "continue". Nothing was run.');
   }
-  return resolve?.({});
+  return pinned ?? resolve?.({});
 }
 
 /** The resolved child model and effort: display data plus the config to build it. */

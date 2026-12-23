@@ -132,19 +132,6 @@ export function apiKeyForModel(
   return apiKeyForProfile(settings, id);
 }
 
-/**
- * The key to send with. A model built from a profile takes that profile's key,
- * asked for at send time: a key the caller read earlier may be of a profile that
- * is gone or moved.
- */
-export function requestKey(
-  settings: AgenticChatSettings,
-  model: ProfiledModel & { provider: string; baseUrl: string },
-  supplied?: string,
-): string | undefined {
-  return (model.profileId === undefined ? supplied : undefined) ?? apiKeyForModel(settings, model);
-}
-
 /** One spelling per server: default port, host case, a trailing dot or slash do not make another one. */
 function plainBaseUrl(url: string): string {
   const plain = splitUrlUserinfo(url).url;

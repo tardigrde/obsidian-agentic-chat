@@ -157,17 +157,17 @@
     "fix": "#806 review",
     "bug": "A retry sends with the key read before the wait, after its profile was deleted.",
     "path": "src/agent/stream-runtime.ts",
-    "old": "      const apiKey = fromProfile ? apiKeyForModel(this.getSettings(), model) : streamOptions.apiKey;",
+    "old": "      const apiKey = apiKeyForModel(this.getSettings(), model);",
     "new": "      const apiKey = streamOptions.apiKey;"
   },
   {
     "id": "PROFILE-caller-key-trusted",
     "claim": "SET-20",
     "fix": "#806 review",
-    "bug": "A key the caller passed is sent for a profile that is gone.",
-    "path": "src/profile-settings.ts",
-    "old": "(model.profileId === undefined ? supplied : undefined) ?? apiKeyForModel(settings, model)",
-    "new": "supplied ?? apiKeyForModel(settings, model)"
+    "bug": "A key the caller passed is sent for a profile that is gone or moved.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      const apiKey = apiKeyForModel(settings, model);",
+    "new": "      const apiKey = options?.apiKey ?? apiKeyForModel(settings, model);"
   },
   {
     "id": "PROFILE-continue-leaves-profile",
@@ -224,15 +224,6 @@
     "new": "baseUrls[source.provider];"
   },
   {
-    "id": "PROFILE-retry-trusts-starting-key",
-    "claim": "SET-20",
-    "fix": "#806 review",
-    "bug": "A retry of a starting profile's request still goes to the server the profile left.",
-    "path": "src/agent/stream-runtime.ts",
-    "old": "      const apiKey = fromProfile ? apiKeyForModel(this.getSettings(), model) : streamOptions.apiKey;",
-    "new": "      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);"
-  },
-  {
     "id": "PROFILE-browse-writes-other",
     "claim": "NONE",
     "fix": "#806 review",
@@ -240,5 +231,14 @@
     "path": "src/settings-tab-models.ts",
     "old": "if (host.editedProfileId() !== profileId) {",
     "new": "if (profileId === \"\") {"
+  },
+  {
+    "id": "PROFILE-continue-status-names-chat-model",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A follow-up to a pinned subagent is shown with the chat's model.",
+    "path": "src/agent/child-model.ts",
+    "old": "  return pinned ?? resolve?.({});",
+    "new": "  return resolve?.({});"
   }
 ]

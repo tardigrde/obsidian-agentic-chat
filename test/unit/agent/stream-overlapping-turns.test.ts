@@ -53,7 +53,7 @@ describe("rejected-field learning across overlapping turns", () => {
   it("turn B retries without the field after turn A learned the drop", async () => {
     const held = heldStreams();
     const runtime = new AgentStreamRuntime({
-      getSettings: () => ({ ...DEFAULT_SETTINGS }),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k" }),
       streamSimpleFn: held.streamSimpleFn,
     });
     const model = overlapModel();

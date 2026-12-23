@@ -8,7 +8,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, NO_API_KEY_PLACEHOLDER, type AgenticChatSettings } from "../../../src/settings-schema";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../../../src/settings-schema";
 import { buildModel, type AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime, type StreamSimpleFn } from "../../../src/agent/stream-runtime";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
@@ -57,6 +57,9 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
   return {
     ...DEFAULT_SETTINGS,
     openrouterApiKey: "test-key",
+    // The gateway of openAICompatibleModel(): a key is only given to its own server.
+    openaiCompatibleBaseUrl: "http://localhost:3000/api",
+    openaiCompatibleApiKey: "test-key",
     ...overrides,
   };
 }
@@ -329,11 +332,10 @@ describe("AgentStreamRuntime", () => {
       calls.push({ model, context, options });
       return stream();
     };
-    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    // A gateway with no key saved sends the placeholder.
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings({ openaiCompatibleApiKey: "" }), streamSimpleFn });
 
-    void runtime.buildStreamFn()(openAICompatibleModel(), normalizeContext({ messages: [] }), {
-      apiKey: NO_API_KEY_PLACEHOLDER,
-    });
+    void runtime.buildStreamFn()(openAICompatibleModel(), normalizeContext({ messages: [] }), {});
 
     expect(calls[0].options?.headers).toMatchObject({ authorization: null });
   });
@@ -473,7 +475,7 @@ describe("AgentStreamRuntime", () => {
       return inner;
     };
     const runtime = new AgentStreamRuntime({
-      getSettings: () => settings(),
+      getSettings: () => settings({ openaiCompatibleBaseUrl: "https://llm.example/v1", openaiCompatibleApiFormat: "responses" }),
       streamSimpleFn,
       onRejectedField: (model, token) => notified.push(`${model.id}:${token}`),
     });
@@ -538,7 +540,7 @@ describe("AgentStreamRuntime", () => {
   it("sends a Responses model through the proxy asking for one JSON answer (#587)", async () => {
     proxied.requests.length = 0;
     const runtime = new AgentStreamRuntime({
-      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" } }),
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" }, openaiCompatibleBaseUrl: "https://llm.example/v1", openaiCompatibleApiFormat: "responses" }),
     });
     const model = buildModel({
       provider: "openai-compatible",

@@ -47,6 +47,7 @@ export interface RetainedChild {
  * different services never collide.
  */
 export class SubagentRegistry {
+  readonly pinned = new WeakMap<Agent, ResolvedChildModel>(); // starts on a named profile, for `continue`
   private readonly activeStops = new Map<string, () => void>();
   /** Why a child was stopped, when it was not the user (the spend cap, a session change). */
   private readonly stopReasons = new Map<string, string>();
@@ -281,11 +282,7 @@ export function createSubagentTool(
   const registry = deps.registry ?? new SubagentRegistry();
   const limit = (): number =>
     Math.max(1, Math.trunc(deps.maxParallel?.() ?? DEFAULT_PARALLEL_SUBAGENTS) || DEFAULT_PARALLEL_SUBAGENTS);
-  /**
-   * Every check before a start or continue (unknown agent or child, a running
-   * child, no task, the spend cap, the parallel limit). The precheck runs it
-   * before any card; `execute` runs it again before the child starts.
-   */
+  /** Every check before a start or continue; the precheck runs it before any card, `execute` again before the child starts. */
   const startable = (params: SubagentParams) => {
     const task = params.task?.trim();
     const continuing = params.action === "continue";
@@ -317,7 +314,7 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      selection = resolveContinuedChildModel(deps.resolveChildModel, params);
+      selection = resolveContinuedChildModel(deps.resolveChildModel, params, retained && registry.pinned.get(retained.child));
     } else {
       if (!deps.resolveChildModel && (params.profile?.trim() || params.model?.trim() || params.effort?.trim())) {
         throw new Error("subagent: profile, model and effort are not available for this dispatch.");
@@ -357,6 +354,7 @@ export function createSubagentTool(
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent, selection);
+      if (selection?.pinnedProfile) registry.pinned.set(child, selection);
       const status: SubagentChildStatus = {
         agent,
         task,

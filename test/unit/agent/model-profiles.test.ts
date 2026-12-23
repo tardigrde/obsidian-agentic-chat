@@ -233,6 +233,9 @@ describe("the rest of a chat's requests keep the profile rule (#806 review)", ()
     await service.sendPrompt("PARENT: follow up");
     await waitFor(() => childRequests().length === 2 && !service.hasRunningSubagents(), "the continued child");
     expect(childRequests()).toEqual([work(), work()]);
+    // What the chat shows about the follow-up names the same model.
+    const results = JSON.stringify(service.getMessages().filter((message) => message.role === "toolResult"));
+    expect(results).not.toContain("home-model");
   });
 });
 

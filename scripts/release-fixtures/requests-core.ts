@@ -172,7 +172,14 @@ export async function runRequestCase(testCase: RequestCase, deps: RequestDeps): 
     openaiCompatibleBaseUrl: testCase.baseUrl ?? `${GATEWAY}/v1`,
   };
   const { model, level } = deps.prepare(config, testCase.stored);
-  const stream = new deps.AgentStreamRuntime({ getSettings: () => deps.defaultSettings }).buildStreamFn();
+  // HEAD takes the key from the settings, and only for the server they name; releases take the one passed below.
+  const settings = {
+    ...(deps.defaultSettings as Record<string, unknown>),
+    openrouterApiKey: "stub-key",
+    openaiCompatibleApiKey: "stub-key",
+    openaiCompatibleBaseUrl: config.openaiCompatibleBaseUrl,
+  };
+  const stream = new deps.AgentStreamRuntime({ getSettings: () => settings }).buildStreamFn();
   // pi 1.x carries the instructions and the tool set as the leading system message.
   const context = {
     messages: [
