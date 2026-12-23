@@ -41,14 +41,16 @@ export async function renameTab(index: number, name: string): Promise<void> {
   await $('[data-ac="tab-input"]').waitForExist({ timeout: 3_000, reverse: true });
 }
 
-/** The session file of each tab, in tab order, and the active tab. */
-export async function openTabs(): Promise<{ paths: string[]; active: number }> {
+/** The session file of each tab, in tab order, the active tab, and the files of the tabs that a restart brings back (those with a message). */
+export async function openTabs(): Promise<{ paths: string[]; active: number; kept: string[] }> {
   return await browser.executeObsidian(({ app }, viewType) => {
     const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
-      chatTabs?: { activeIndexValue: number; allTabs(): Array<{ service: { getSessionInfo(): { path?: string } | undefined } }> };
+      chatTabs?: { activeIndexValue: number; allTabs(): Array<{ service: { getSessionInfo(): { path?: string; messageCount?: number } | undefined } }> };
     };
+    const sessions = (view?.chatTabs?.allTabs() ?? []).map((tab) => tab.service.getSessionInfo());
     return {
-      paths: (view?.chatTabs?.allTabs() ?? []).map((tab) => tab.service.getSessionInfo()?.path ?? ""),
+      paths: sessions.map((session) => session?.path ?? ""),
+      kept: sessions.filter((session) => (session?.messageCount ?? 0) > 0).map((session) => session?.path ?? ""),
       active: view?.chatTabs?.activeIndexValue ?? -1,
     };
   }, VIEW);

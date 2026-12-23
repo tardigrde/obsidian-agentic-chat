@@ -158,9 +158,10 @@ export const skillNameTaken: Scenario = {
       must((await skillFile()).includes("FIRST-BODY"), "the package was replaced before the answer");
       await clickConfirmModalButton("Cancel");
       await browser.waitUntil(async () => !(await asks()), { timeout: 5_000, timeoutMsg: "the question stays open after Cancel" });
-      must((await skillFile()).includes("FIRST-BODY"), "Cancel replaced the package");
       await browser.execute(() => Array.from(document.querySelectorAll<HTMLButtonElement>(".modal button")).find((button) => button.textContent?.trim() === "Create skill")?.click());
-      await browser.waitUntil(asks, { timeout: 5_000, timeoutMsg: "the second try does not ask" });
+      await browser.waitUntil(asks, { timeout: 5_000, timeoutMsg: "after Cancel the form does not ask again" });
+      // Looked at only now: a replacement that Cancel started has landed.
+      must((await skillFile()).includes("FIRST-BODY"), "Cancel replaced the package");
       await clickConfirmModalButton("Replace");
       await waitForSkillBody("SECOND-BODY", "Replace did not replace the package");
     } finally {

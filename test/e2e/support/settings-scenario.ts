@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 import { openChat, waitForRestoredTabs } from "./chat";
+import { openTabs } from "./tabs";
 
 /** What the settings scenarios share: start the plugin on a given `data.json`, and read what it stored. */
 
@@ -20,6 +21,7 @@ interface SecretApp {
  * Without `data` it restarts on the file as it is.
  */
 export async function restartPlugin(options: { data?: unknown; secrets?: Record<string, string> } = {}): Promise<void> {
+  const { kept } = await openTabs();
   await browser.executeObsidian(
     async ({ app }, args) => {
       const target = app as unknown as SecretApp;
@@ -31,6 +33,8 @@ export async function restartPlugin(options: { data?: unknown; secrets?: Record<
     { pluginId: PLUGIN_ID, secrets: options.secrets ?? {}, data: options.data === undefined ? null : JSON.stringify(options.data, null, 2) },
   );
   await openChat();
+  // The view opens before its restore starts, so "not restoring" alone can be true too early: a send is then refused.
+  await browser.waitUntil(async () => ((now) => kept.every((path) => now.includes(path)))((await openTabs()).paths), { timeout: 30_000, timeoutMsg: "the open conversations did not come back after the restart" });
   await waitForRestoredTabs();
 }
 
