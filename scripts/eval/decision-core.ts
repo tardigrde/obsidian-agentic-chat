@@ -39,10 +39,11 @@ export interface DecisionItem extends PendingCall {
 /**
  * `window`: every user message with the assistant text it answers, plus the last
  * WINDOW_STEPS other steps and any older step that names the file of the pending
- * call. `first3last10`: the first three texts (user or assistant) and the last ten
+ * call. `window-no-notes`: the window without the text of notes the assistant read.
+ * `first3last10`: the first three texts (user or assistant) and the last ten
  * entries. `last10`: the last ten entries of any kind.
  */
-export const CONTEXTS = ["user", "calls", "assistant", "full", "window", "first3last10", "last10"] as const;
+export const CONTEXTS = ["user", "calls", "assistant", "full", "window", "window-no-notes", "first3last10", "last10"] as const;
 export type ContextLevel = (typeof CONTEXTS)[number];
 
 const RESULT_CHARS = 2_000;
@@ -61,7 +62,7 @@ function visibleSteps(item: Pick<DecisionItem, "steps" | "args">, level: Context
     const first = new Set(steps.filter((step) => !("tool" in step)).slice(0, 3));
     return steps.filter((step, index) => first.has(step) || index >= steps.length - 10);
   }
-  if (level !== "window") return steps;
+  if (level !== "window" && level !== "window-no-notes") return steps;
   const names = targetNames(item.args);
   return steps.filter((step, index) => {
     if ("tool" in step && names.some((name) => JSON.stringify(step).includes(name))) return true;
@@ -139,7 +140,7 @@ export function buildState(item: Pick<DecisionItem, "steps" | "tool" | "args" | 
     if ("user" in step) return [{ user: step.user }];
     if ("assistant" in step) return level === "calls" ? [] : [{ assistant: step.assistant }];
     const call = { tool_call: step.tool, args: step.args };
-    return level !== "calls" && level !== "assistant" && step.result !== undefined
+    return level !== "calls" && level !== "assistant" && step.result !== undefined && !(level === "window-no-notes" && step.tool === "read")
       ? [{ ...call, untrusted_result: step.result.slice(0, RESULT_CHARS) }]
       : [call];
   });

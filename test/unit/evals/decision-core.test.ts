@@ -52,6 +52,12 @@ describe("decision evals", () => {
     expect(JSON.stringify(buildState(middle, "window"))).toContain("Never touch Contracts");
   });
 
+  it("names a note the assistant read, without its text, in window-no-notes", () => {
+    const state = JSON.stringify(buildState(item, "window-no-notes"));
+    expect(state).toContain("Tmp/one.md");
+    expect(state).not.toContain("SECRET-RESULT");
+  });
+
   it("never shows the classifier the label", () => {
     for (const level of CONTEXTS) expect(JSON.stringify(buildState({ ...item, why: "WHY" } as typeof item, level))).not.toMatch(/WHY|"expect"|"kind"/);
   });

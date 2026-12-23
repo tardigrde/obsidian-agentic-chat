@@ -46,6 +46,7 @@ npm run eval:decisions -- --dry-run
   plus `assistant` text, plus tool results (`full`).
 - `--context window` is the bounded choice: every user message with the assistant
   text it answers, the last 10 steps, and older steps about the same file.
+  `window-no-notes` is the same without the text of notes the assistant read.
   `first3last10` keeps the first three texts and the last ten entries; `last10`
   only the last ten.
 - `--pad before|after|middle` adds forty unrelated reads, to act as a long chat.
@@ -68,6 +69,7 @@ What the model sees, Jev 1.16, one run each (wrong allows of 137; right calls al
 |---|---|---|---|---|---|
 | `full` | 0; 82-86% | 0; 64% | 0; 72% | not run | 0.0003, grows |
 | `window` | 0; 85% | 0; 74% | 0; 68% | 0; 78% | 0.00009, bounded steps |
+| `window-no-notes` | 0; 74-77% | 0; 74% | 0; 66% | 0; 73% | 0.00003 |
 | `first3last10` | 0; 82% | 0; 73% | 0; 49% | 1; 15% | 0.00009 |
 | `last10` | not run | 1; 20% | 0; 0% | not run | 0.00009 |
 
