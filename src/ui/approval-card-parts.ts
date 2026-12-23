@@ -1,4 +1,5 @@
 import { allowedNote, scriptCardLine, sendsNotesLine, type ScriptApprovalPreview } from "../codemode/script-card";
+import type { AutoCardCause } from "../agent/auto-judge";
 import { acHook } from "./test-hooks";
 
 /** A script asks once for all its tools: one row per tool with its risk, and the source folded. Returns the description line. */
@@ -18,6 +19,22 @@ export function renderScriptApproval(body: HTMLElement, script: ScriptApprovalPr
   source.createEl("summary", { text: "Script" });
   source.createEl("pre", { cls: "agentic-chat-approval-args", text: script.source });
   return desc;
+}
+
+const AUTO_CARD_TEXT: Record<AutoCardCause, string> = {
+  requested: "Auto is not sure that you asked for all of this.",
+  forbidden: "Auto thinks that you may have said not to do this.",
+  harmful: "Auto thinks that this may lose or send something.",
+  denied: "You denied this change before.",
+  failed: "Auto could not check this.",
+  provider: "Auto needs an OpenRouter model in this chat.",
+  "chat-too-long": "Your messages in this chat are too long for Auto to check. Start a new chat to use it again.",
+  "call-too-long": "This change is too long for Auto to check.",
+};
+
+/** Why Auto mode left this card. */
+export function renderAutoNote(body: HTMLElement, cause: AutoCardCause): void {
+  acHook(body.createEl("p", { cls: "agentic-chat-approval-note", text: AUTO_CARD_TEXT[cause] }), "approval-auto");
 }
 
 /** What "Allow in this chat" grants: the tool, or for a script the tools its card asks for. */

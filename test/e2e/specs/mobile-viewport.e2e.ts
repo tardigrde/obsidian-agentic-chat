@@ -869,6 +869,41 @@ describe("agentic-chat mobile viewport", function () {
     );
   });
 
+  it("fits the Auto mode menu and its dialog on a phone (#598)", async function () {
+    const setup = async (on: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, enabled) => {
+        const plugin = (app as unknown as {
+          plugins: { plugins: Record<string, { settings: Record<string, unknown>; saveSettings: () => Promise<void>; setMode: (mode: string) => boolean }> };
+        }).plugins.plugins["agentic-chat"];
+        plugin.setMode("safe");
+        // The rest of this spec talks to a fake OpenAI-compatible gateway; Auto needs a chat on OpenRouter.
+        plugin.settings.provider = enabled ? "openrouter" : "openai-compatible";
+        plugin.settings.experiments = enabled ? { "auto-mode": true } : {};
+        await plugin.saveSettings();
+      }, on);
+      await browser.executeObsidianCommand("agentic-chat:new-conversation");
+    };
+    await setup(true);
+    await $('[data-ac="mode-toggle"]').click();
+    await expectUserSees(".menu .menu-item:nth-of-type(2)");
+    await expectWithinWindow([".menu"]);
+    mkdirSync("logs/e2e-auto-mode", { recursive: true });
+    await browser.saveScreenshot("logs/e2e-auto-mode/phone-menu.png");
+    await browser.execute(() => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item"));
+      items.find((item) => item.textContent?.trim() === "Auto")?.click();
+    });
+    await expectUserSees(".modal .mod-cta");
+    await expectWithinWindow([".modal", ".modal ul"]);
+    await browser.saveScreenshot("logs/e2e-auto-mode/phone-dialog.png");
+    await $(".modal .mod-cta").click();
+    await browser.waitUntil(async () => (await $('[data-ac="mode-toggle"]').getAttribute("aria-label")) === "Permission mode: Auto", {
+      timeout: 5_000,
+      timeoutMsg: "the phone did not switch to Auto",
+    });
+    await setup(false);
+  });
+
   it("keeps the tab rename input at 16px on a phone so iOS does not zoom", async function () {
     await browser.execute(() => {
       document.querySelector('[data-ac="tab"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));

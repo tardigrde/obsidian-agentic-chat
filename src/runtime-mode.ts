@@ -1,0 +1,61 @@
+import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransition } from "./agent/modes";
+
+export interface RuntimeModeHost {
+  /** Whether any chat view has a turn preparing or running. */
+  isBusy(): boolean;
+  /** Show the mode on every open chat view. */
+  refreshViews(): void;
+}
+
+/**
+ * The one mode every chat view and agent service reads. Safe at each start, and
+ * never saved. A view or a listener that fails cannot stop a mode change or the
+ * settings save that calls {@link settingsChanged}.
+ */
+export class RuntimeMode {
+  private mode: AgentMode = DEFAULT_MODE;
+  private readonly listeners = new Set<(mode: AgentMode) => void>();
+
+  constructor(private readonly host: RuntimeModeHost) {}
+
+  get current(): AgentMode {
+    return this.mode;
+  }
+
+  /** Callers validate streaming before asking; false means no change landed. */
+  set(target: AgentMode): boolean {
+    if (validateModeTransition(this.host.isBusy())) return false;
+    const transition = resolveModeTransition(this.mode, target);
+    if (!transition) return false;
+    this.apply(transition.nextMode);
+    return true;
+  }
+
+  /** The mode control follows the Auto experiment, and Auto ends with it, also during a turn. */
+  settingsChanged(autoAvailable: boolean): void {
+    if (this.mode === "auto" && !autoAvailable) this.apply(DEFAULT_MODE);
+    else this.guard(() => this.host.refreshViews());
+  }
+
+  /** Returns an unsubscribe function. */
+  onChange(listener: (mode: AgentMode) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private apply(mode: AgentMode): void {
+    this.mode = mode;
+    this.guard(() => this.host.refreshViews());
+    for (const listener of [...this.listeners]) this.guard(() => listener(mode));
+  }
+
+  private guard(run: () => void): void {
+    try {
+      run();
+    } catch (error: unknown) {
+      console.warn("Agentic chat: mode change listener failed", error);
+    }
+  }
+}

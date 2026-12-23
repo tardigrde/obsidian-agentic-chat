@@ -40,6 +40,7 @@ export const AC_HOOKS = [
   "approval",
   "approval-allow",
   "approval-always",
+  "approval-auto",
   "approval-deny",
   "approval-deny-cancel",
   "script-sends-notes",

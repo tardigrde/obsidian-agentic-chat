@@ -24,7 +24,8 @@ describe("approvalRecordsFromEntries", () => {
       audit("stop", "requested"),
       audit("stop", "denied", { reason: STOPPED_APPROVAL_REASON }),
       audit("rule", "denied", { reason: "disabled by your approval settings" }),
-      audit("auto", "auto-approved"),
+      audit("settings", "auto-approved"),
+      audit("checked", "auto-approved", { auto: { model: "m" } }),
     ]);
     expect(Object.fromEntries(records)).toEqual({
       once: "allowed",
@@ -32,6 +33,7 @@ describe("approvalRecordsFromEntries", () => {
       typed: "denied",
       stop: "stopped",
       rule: "blocked",
+      checked: "auto",
     });
   });
 

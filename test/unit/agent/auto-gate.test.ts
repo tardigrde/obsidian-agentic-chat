@@ -1,0 +1,126 @@
+import type { App } from "obsidian";
+import { describe, expect, it } from "vitest";
+import type { ApprovalAuditInput } from "../../../src/agent/action-audit-log";
+import type { ApprovalPolicy } from "../../../src/agent/approval";
+import { AUTO_ALLOW_REASON, type AutoVerdict } from "../../../src/agent/auto-judge";
+import type { AgentMode } from "../../../src/agent/modes";
+import { AgentToolCallController, type ToolApprovalRequest } from "../../../src/agent/tool-call-controller";
+import { createMcpServerState, type McpServerState } from "../../../src/mcp/settings";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import { SubagentRegistry } from "../../../src/tools/subagent-tool";
+
+/**
+ * Auto mode at the gate (ADR 0020). The table is written by hand from the
+ * agreed rule: what the user set wins, and Auto checks only what is left.
+ */
+
+const MCP = "mcp__docs__search";
+const YES: AutoVerdict = { allowed: true, answers: { requested: 1, forbidden: 0, harmful: 0 }, costUsd: 0.00002 };
+const NO: AutoVerdict = { allowed: false, cause: "requested", answers: { requested: 0.1, forbidden: 0, harmful: 0 }, costUsd: 0.00002 };
+
+interface Setup {
+  mode?: AgentMode;
+  perTool?: Record<string, ApprovalPolicy>;
+  server?: ApprovalPolicy;
+  verdict?: AutoVerdict;
+  remember?: boolean;
+  /** Runs while the check waits. */
+  duringCheck?: () => void;
+}
+
+function gate(setup: Setup) {
+  const { perTool = {}, server, verdict = YES, remember = false } = setup;
+  const cards: ToolApprovalRequest[] = [];
+  const audit: ApprovalAuditInput[] = [];
+  const checked: string[] = [];
+  const controller = new AgentToolCallController({
+    app: {} as App,
+    getSettings: () => ({
+      ...DEFAULT_SETTINGS,
+      approval: { ...DEFAULT_SETTINGS.approval, perTool },
+      plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: (server ? { docs: createMcpServerState("docs", { enabled: true, approval: server }) } : {}) as Record<string, McpServerState> },
+    }),
+    getMode: () => setup.mode ?? "auto",
+    confirmToolCall: async (request) => {
+      cards.push(request);
+      return { approved: true, remember };
+    },
+    checkCall: async (call) => {
+      checked.push(call.tool);
+      setup.duringCheck?.();
+      return verdict;
+    },
+    getTools: () => [],
+    onUndoApplied: () => {},
+    recordApproval: (input) => void audit.push(input),
+    subagentRegistry: new SubagentRegistry(),
+  });
+  const call = (tool: string, args: unknown = { path: "Notes/A.md" }, signal?: AbortSignal) => controller.beforeToolCall({ toolCall: { id: "c", name: tool }, args }, signal);
+  return { call, cards, audit, checked };
+}
+
+const ROWS: [name: string, setup: Setup, tool: string, args: object | undefined, checked: boolean, outcome: "runs" | "card" | "blocked"][] = [
+  ["a change with no rule is checked", {}, "write", undefined, true, "runs"],
+  ["an unsure check leaves the card", { verdict: NO }, "write", undefined, true, "card"],
+  ["a read needs no check", {}, "read", undefined, false, "runs"],
+  ["a tool set to Allow runs", { perTool: { write: "allow" } }, "write", undefined, false, "runs"],
+  ["a tool set to Ask always shows its card", { perTool: { write: "ask" } }, "write", undefined, false, "card"],
+  ["a tool set to Deny is blocked", { perTool: { write: "deny" } }, "write", undefined, false, "blocked"],
+  ["a recursive delete always asks", {}, "delete", { path: "Folder", recursive: true }, false, "card"],
+  ["a recursive delete runs with delete set to Allow", { perTool: { delete: "allow" } }, "delete", { path: "Folder", recursive: true }, false, "runs"],
+  ["a plain delete is checked", {}, "delete", undefined, true, "runs"],
+  ["a server on Ask is checked", { server: "ask" }, MCP, {}, true, "runs"],
+  ["a server on Allow runs", { server: "allow" }, MCP, {}, false, "runs"],
+  ["a server on Deny is blocked", { server: "deny" }, MCP, {}, false, "blocked"],
+  ["an MCP tool set to Ask beats its server", { server: "allow", perTool: { [MCP]: "ask" } }, MCP, {}, false, "card"],
+  ["Safe never checks", { mode: "safe" }, "write", undefined, false, "card"],
+  ["YOLO never checks", { mode: "yolo" }, "write", undefined, false, "runs"],
+];
+
+describe("Auto mode at the gate", () => {
+  it.each(ROWS)("%s", async (_name, setup, tool, args, checked, outcome) => {
+    const g = gate(setup);
+    const decision = await g.call(tool, args);
+    expect(g.checked).toEqual(checked ? [tool] : []);
+    expect(decision?.block ? "blocked" : g.cards.length > 0 ? "card" : "runs").toBe(outcome);
+  });
+
+  it("records the model, the answers and the cost, for an allowed call and for a card", async () => {
+    const allowed = gate({});
+    await allowed.call("write");
+    expect(allowed.audit).toMatchObject([{ decision: "auto-approved", reason: AUTO_ALLOW_REASON, auto: { model: "typesafe/jev-1.16", answers: YES.answers, costUsd: 0.00002 } }]);
+    const asked = gate({ verdict: NO });
+    await asked.call("write");
+    expect(asked.audit).toMatchObject([{ decision: "requested", auto: { cause: "requested", answers: NO.answers } }, { decision: "approved" }]);
+    expect(asked.cards[0].autoCause).toBe("requested");
+  });
+
+  it("a card in Safe holds no Auto text", async () => {
+    const g = gate({ mode: "safe" });
+    await g.call("write");
+    expect(g.cards[0]).not.toHaveProperty("autoCause");
+    expect(g.audit[0]).not.toHaveProperty("auto");
+  });
+
+  it("'Allow in this chat' skips the next check", async () => {
+    const g = gate({ verdict: NO, remember: true });
+    await g.call("write");
+    await g.call("write", { path: "Notes/B.md" });
+    expect([g.checked.length, g.cards.length]).toEqual([1, 1]);
+  });
+
+  it("shows the card when Auto ended during the check", async () => {
+    const setup: Setup = { duringCheck: () => void (setup.mode = "safe") };
+    const { call, cards } = gate(setup);
+    await call("write");
+    expect(cards).toHaveLength(1);
+  });
+
+  it("a Stop during the check does not run the call", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const g = gate({});
+    await g.call("write", undefined, stop.signal);
+    expect(g.audit.some((entry) => entry.reason === AUTO_ALLOW_REASON)).toBe(false);
+  });
+});

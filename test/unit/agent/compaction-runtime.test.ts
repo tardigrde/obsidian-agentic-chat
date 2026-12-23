@@ -140,7 +140,7 @@ function sessionTotal(manager: ObsidianSessionManager): Usage {
   return agentSessionUsage({
     messages: manager.buildSessionContext().messages,
     subagentUsage: emptyUsage(),
-    persistedCompactionUsage: manager.compactionUsageEntries(),
+    sideUsage: manager.sideUsage(),
   });
 }
 
@@ -556,7 +556,7 @@ describe("AgentCompactionRuntime", () => {
     const result = await pending;
 
     expect(result).toMatchObject({ status: "skipped", reason: "aborted", costUsd: 0.03 });
-    expect(manager.compactionUsageEntries()).toHaveLength(1);
+    expect(manager.sideUsage()).toHaveLength(1);
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.03, 6);
   });
 
@@ -943,7 +943,7 @@ describe("AgentCompactionRuntime", () => {
       (entry) => entry.type === "compaction_usage",
     );
     expect(entries).toHaveLength(2);
-    expect(manager.compactionUsageEntries()).toHaveLength(2);
+    expect(manager.sideUsage()).toHaveLength(2);
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo((before.cost?.total ?? 0) + 0.003, 6);
   });
 
@@ -967,7 +967,7 @@ describe("AgentCompactionRuntime", () => {
     expect(calls()).toBeGreaterThan(1);
     const entries = parseSessionEntries(adapter.files.get(path) ?? "");
     expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(0);
-    expect(manager.compactionUsageEntries()).toEqual([]);
+    expect(manager.sideUsage()).toEqual([]);
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(
       sumSessionUsage(result.messages).cost?.total ?? 0,
       10,

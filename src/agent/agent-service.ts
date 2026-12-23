@@ -8,6 +8,7 @@ import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { recordSpendUsd, spendCapInputFor } from "./service-spend";
 import type { AgenticChatSettings } from "../settings-schema";
+import { createAutoCheck } from "./auto-check";
 import { apiKeyForProfile } from "../profile-settings";
 import { newSessionDefaults } from "./chat-model";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -15,7 +16,6 @@ import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
 import { createDynamicProxiedFetcher } from "../mcp/fetcher";
 import { AgentObservabilityRuntime } from "../observability/agent-observability";
-import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
@@ -41,7 +41,7 @@ import { AgentToolCallController } from "./tool-call-controller";
 import { AgentSessionEventRecorder } from "./session-event-recorder";
 import { AgentActionAuditRecorder } from "./action-audit-log";
 import { AgentFileCheckpointRecorder } from "./file-checkpoints";
-import { AgentSessionActions } from "./session-actions";
+import { AgentSessionActions, cleanupArtifactsAfterDelete } from "./session-actions";
 import {
   type AgentCommandPlan, resolveAgentCommand, resolveInitCommand, resolveInstructionCommand, resolveSkillCommand,
 } from "./command-dispatcher";
@@ -277,6 +277,11 @@ export class AgentService {
       getSettings: this.getSettings,
       getMode: this.getMode,
       confirmToolCall: options.confirmToolCall,
+      checkCall: createAutoCheck({
+        app: this.app, getSettings: this.getSettings, getProfileId: () => this.getActiveProfile().id,
+        getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(),
+        recordCost: (usd) => this.recordSpend(usd), onUnreachable: () => this.streamNotices.autoUnreachable(),
+      }),
       getTools: () => this.agent?.state.tools ?? [],
       onUndoApplied: () => this.notifyChange(),
       onStopRequested: () => this.abort(),
@@ -347,7 +352,7 @@ export class AgentService {
       sessions: this.conversation,
       activation: this.conversation,
       notifyChange: () => this.notifyChange(),
-      afterDelete: () => this.cleanupArtifactsAfterSessionDelete(),
+      afterDelete: () => cleanupArtifactsAfterDelete(this.artifactStore),
     });
     this.compaction = new AgentCompactionRuntime({
       getSettings: this.getSettings,
@@ -517,7 +522,7 @@ export class AgentService {
       messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
       carriedUsage: this.sessionManager.rewoundUsage(),
       problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
-      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(), persistedCompactionUsage: this.sessionManager.compactionUsageEntries(),
+      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(), sideUsage: this.sessionManager.sideUsage(),
       liveChildIds: this.sessionState.subagentChildIds(),
     });
   }
@@ -745,18 +750,6 @@ export class AgentService {
 
   async invokeSkill(name: string, args?: string): Promise<void> {
     return this.runCommandPlan(resolveSkillCommand(this.runtimeResources.current, name, args));
-  }
-
-  private async cleanupArtifactsAfterSessionDelete(): Promise<void> {
-    try {
-      await this.artifactStore?.cleanupArtifacts?.();
-    } catch (error) {
-      console.warn(
-        `Agentic Chat: artifact cleanup after session deletion failed: ${
-          errorMessage(error)
-        }`,
-      );
-    }
   }
 
   /** User-driven dispatch: ask the model to delegate a task to a named subagent. */

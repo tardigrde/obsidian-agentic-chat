@@ -3,6 +3,9 @@ import { App, ButtonComponent, Modal, Setting } from "obsidian";
 export interface ConfirmModalOptions {
   title: string;
   message: string;
+  /** A list under the message, and a line under the list. */
+  points?: readonly string[];
+  footer?: string;
   /** Confirm button label. Defaults to "Confirm". */
   confirmText?: string;
   /** Cancel button label. Defaults to "Cancel". */
@@ -53,6 +56,11 @@ class ConfirmModal extends Modal {
   onOpen(): void {
     this.setTitle(this.options.title);
     this.contentEl.createEl("p", { text: this.options.message });
+    if (this.options.points) {
+      const list = this.contentEl.createEl("ul");
+      for (const point of this.options.points) list.createEl("li", { text: point });
+    }
+    if (this.options.footer) this.contentEl.createEl("p", { text: this.options.footer });
     if (this.options.checkboxLabel) {
       new Setting(this.contentEl).setName(this.options.checkboxLabel).addToggle((toggle) => {
         toggle.setValue(false);

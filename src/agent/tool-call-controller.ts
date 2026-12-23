@@ -8,6 +8,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
+import type { ActionAuditAutoCheck } from "./action-audit-types";
+import { AUTO_ALLOW_REASON, autoAuditFields, type AutoCardCause, type AutoCheck } from "./auto-judge";
 import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import { mcpToolPolicyFacts } from "../mcp/tools";
 import {
@@ -56,6 +58,8 @@ export interface ToolApprovalRequest {
   toolCallId?: string;
   /** Set for the one card a script shows before it runs. */
   script?: ScriptApprovalPreview;
+  /** Why Auto mode left this card. */
+  autoCause?: AutoCardCause;
 }
 
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
@@ -107,6 +111,8 @@ interface ToolCallControllerOptions {
   /** Shared runtime posture; defaults to Safe when no host supplies one. */
   getMode?: () => AgentMode;
   confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
+  /** Auto mode's check of a call that would ask. Without it, Auto asks like Safe. */
+  checkCall?: AutoCheck;
   getTools: () => AgentTool[];
   onUndoApplied: () => void;
   /** Abort the live turn after a Stop decision, before sibling calls execute. */
@@ -130,6 +136,7 @@ export class AgentToolCallController {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly getMode: () => AgentMode;
   private readonly confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
+  private readonly checkCall?: AutoCheck;
   private readonly getTools: () => AgentTool[];
   private readonly onUndoApplied: () => void;
   private readonly onStopRequested?: () => void;
@@ -162,6 +169,7 @@ export class AgentToolCallController {
     this.getSettings = options.getSettings;
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.confirmToolCall = options.confirmToolCall;
+    this.checkCall = options.checkCall;
     this.getTools = options.getTools;
     this.onUndoApplied = options.onUndoApplied;
     this.onStopRequested = options.onStopRequested;
@@ -338,7 +346,15 @@ export class AgentToolCallController {
         }
         return decision.terminate ? { block: true, reason: decision.reason, terminate: true } : { block: true, reason: decision.reason };
       case "ask": {
-        const choice = await this.confirmWithAudit({ toolName, label: this.labelForTool(toolName), args }, toolCallId, decision.declined, signal);
+        const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
+        const auto = verdict && autoAuditFields(verdict);
+        // A Stop during the check goes on to the card, which settles as stopped. Auto can also end while the check runs.
+        if (verdict?.allowed && !signal?.aborted && this.getMode() === "auto") {
+          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(true), args, reason: AUTO_ALLOW_REASON, auto });
+          return undefined;
+        }
+        const request = { toolName, label: this.labelForTool(toolName), args, ...(verdict?.cause ? { autoCause: verdict.cause } : {}) };
+        const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
         return this.decisionForChoice(choice, decision.declined);
       }
     }
@@ -420,8 +436,9 @@ export class AgentToolCallController {
     deniedReason: string,
     signal?: AbortSignal,
     grants: readonly string[] = [request.toolName],
+    auto?: ActionAuditAutoCheck,
   ): Promise<UserApprovalChoice> {
-    await this.auditApproval({ decision: "requested", toolCallId, toolName: request.toolName, label: request.label, args: request.args });
+    await this.auditApproval({ decision: "requested", toolCallId, toolName: request.toolName, label: request.label, args: request.args, ...(auto ? { auto } : {}) });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
     if (choice.approved && choice.remember === true) {
       for (const toolName of grants) this.chatGrants.add(toolName);

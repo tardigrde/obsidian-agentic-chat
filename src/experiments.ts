@@ -5,7 +5,10 @@
  * `experiments-availability.ts`.
  */
 
-export type ExperimentId = "codemode";
+export type ExperimentId = "codemode" | "auto-mode";
+
+/** Stored next to the experiments, so it goes away with Auto mode: the user chose "Don't ask again" on its first switch. */
+export const AUTO_MODE_CONFIRMED = "auto-mode-confirmed";
 
 export type Availability = { available: true } | { available: false; reason: string };
 
@@ -28,6 +31,15 @@ export const EXPERIMENTS: readonly ExperimentDefinition[] = Object.freeze([
       "One card before the run lists the tools it will use. A script's built-in tools cannot change your vault; an MCP tool can, if its server can reach it.",
     issue: 597,
     tools: ["run_script"],
+  },
+  {
+    id: "auto-mode",
+    label: "Auto mode",
+    description:
+      "Adds a third mode, Auto, to the Safe/YOLO control. Before a card, a small model on OpenRouter checks if you asked for the change. " +
+      "If it is sure, the change runs with no card. Needs an OpenRouter model in the chat. Your per-tool settings still win.",
+    issue: 598,
+    tools: [],
   },
 ]);
 

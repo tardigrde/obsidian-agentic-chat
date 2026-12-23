@@ -146,4 +146,42 @@ describe("runtime mode", () => {
 
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it("turning the Auto experiment off ends Auto, also during a turn, and tells every chat", async () => {
+    const { plugin, refresh, streaming } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    const listener = vi.fn();
+    plugin.onModeChange(listener);
+    expect(plugin.setMode("auto")).toBe(true);
+    streaming.value = true;
+
+    plugin.settings.experiments["auto-mode"] = false;
+    await plugin.saveSettings();
+
+    expect(plugin.mode).toBe("safe");
+    expect(listener).toHaveBeenLastCalledWith("safe");
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("a chat view that fails to refresh does not lose a settings save or a mode change", async () => {
+    const { plugin, refresh, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    refresh.mockImplementation(() => {
+      throw new Error("view is gone");
+    });
+    const before = saved.length;
+
+    expect(plugin.setMode("auto")).toBe(true);
+    await plugin.saveSettings();
+
+    expect(plugin.mode).toBe("auto");
+    expect(saved).toHaveLength(before + 1);
+  });
+
+  it("a settings save keeps Auto while its experiment is on, and never writes the mode", async () => {
+    const { plugin, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    plugin.setMode("auto");
+    await plugin.saveSettings();
+    expect(plugin.mode).toBe("auto");
+    expect(saved.every((data) => !("mode" in data))).toBe(true);
+  });
 });

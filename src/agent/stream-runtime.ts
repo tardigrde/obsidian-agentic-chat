@@ -33,8 +33,8 @@ import {
 import { retryReason, shortenEventError, shortProviderError } from "./provider-error-text";
 import { classifyStreamTimeout, createAttemptTimer, hasUsableContent, StreamTimeoutError, timeoutAbortAsTransient } from "./stream-attempt";
 
-const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
-const X_TITLE = "Obsidian Agentic Chat";
+export const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
+export const X_TITLE = "Obsidian Agentic Chat";
 
 const CONTENT_EVENT_TYPES = new Set([
   "text_start",

@@ -32,7 +32,6 @@ import {
 } from "./context-attachments";
 import {
   type AgentMode,
-  MODES,
   resolveModeTransition,
   validateModeTransition,
 } from "../agent/modes";
@@ -50,7 +49,7 @@ import type { SlashContext } from "./slash/context";
 import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
 import { deletePreviousWord } from "./composer-keys";
-import { resolveModeToggle } from "./yolo-mode";
+import { switchMode, syncModeControl } from "./mode-control";
 import { refreshTranscriptOnCompactionRecord, renderChatTranscript as renderChatTranscriptView } from "./chat-transcript-refresh";
 
 /** What a click must leave alone: controls, links, fields, and the approval card. */
@@ -731,9 +730,9 @@ export class ChatView extends ItemView {
     }
   }
 
-  private async toggleMode(): Promise<void> {
-    const target = await resolveModeToggle({ app: this.app, mode: this.plugin.mode, busy: this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight(), confirmYolo: this.plugin.settings.approval.confirmYolo !== false, saveConfirmYolo: async () => { await this.plugin.settingsStore.update((settings) => { settings.approval.confirmYolo = false; }); } });
-    if (target) await this.setMode(target);
+  private toggleMode(): Promise<void> {
+    const busy = this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight();
+    return switchMode({ app: this.app, plugin: this.plugin, profileId: this.service.getActiveProfile().id, busy, anchor: this.modeToggleEl, apply: (mode) => void this.setMode(mode) });
   }
 
   private renderEmptyState(): void {
@@ -768,7 +767,7 @@ export class ChatView extends ItemView {
     const transition = resolveModeTransition(current, mode);
     if (!transition) return false;
     if (!this.plugin.setMode(transition.nextMode)) return false;
-    // Repaint the whole chrome so the Safe↔YOLO segment + aria-checked flip
+    // Repaint the whole chrome so the mode control flips
     // instantly on every view (syncChrome calls syncControls).
     this.syncChrome();
     return true;
@@ -797,16 +796,8 @@ export class ChatView extends ItemView {
    */
   private syncControls(): void {
     if (!this.modeToggleEl) return;
-    const mode = this.plugin.mode;
     const busy = this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight();
-    this.modeToggleEl.toggleClass("is-active", mode === "yolo");
-    this.modeToggleEl.toggleClass("is-disabled", busy);
-    this.modeToggleEl.setAttr("aria-checked", String(mode === "yolo"));
-    const modeName = mode === "yolo" ? "YOLO" : "Safe";
-    this.modeToggleEl.setAttr("aria-label", `Permission mode: ${modeName}`);
-    // Phones hide the label, so the icon itself must carry Safe vs YOLO.
-    if (this.modeIconEl) setIcon(this.modeIconEl, MODES[mode].icon);
-    this.modeLabelEl?.setText(modeName);
+    syncModeControl({ toggle: this.modeToggleEl, icon: this.modeIconEl, label: this.modeLabelEl }, this.plugin, busy);
     // Effort can't change mid-turn (it would disagree with the in-flight request).
     this.effortKnobEl?.toggleClass("is-disabled", busy);
   }

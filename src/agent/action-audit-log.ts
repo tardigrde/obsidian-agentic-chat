@@ -6,6 +6,7 @@ import type { UndoEntry } from "./undo";
 import { noticeSafeUrl } from "../utils/url";
 import type {
   ActionAuditApprovalEvent,
+  ActionAuditAutoCheck,
   ActionAuditCheckpointEvent,
   ActionAuditDecision,
   ActionAuditDiffSummary,
@@ -48,6 +49,7 @@ export interface ApprovalAuditInput {
   reason?: string;
   /** On a user approval: true for "Always allow", false for "Allow once". */
   remember?: boolean;
+  auto?: ActionAuditAutoCheck;
   args?: unknown;
 }
 
@@ -153,6 +155,7 @@ export function buildApprovalAuditEvent(
     label: input.label,
     reason: input.reason,
     ...(input.remember !== undefined ? { remember: input.remember } : {}),
+    ...(input.auto ? { auto: input.auto } : {}),
     args: redactAuditValue(input.args),
     touchedFiles: touchedFilesForTool(input.toolName, input.args),
     diff: diffSummaryForTool(input.toolName, input.args),
