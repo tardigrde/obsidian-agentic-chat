@@ -1,10 +1,11 @@
 import { $, browser } from "@wdio/globals";
 import { submitComposer, transcriptText, waitForIdle, waitForTranscript } from "../support/chat";
+import { delegate } from "../support/delegate";
 import { readSessionJsonl, type Scenario } from "../support/scenario";
 import { must } from "../support/settings-scenario";
 import { clickConfirmModalButton, closeAgenticChatSettings, openAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
 import { expectUserSees } from "../support/visible";
-import { held, onlyWhen, text, tool } from "../../support/fake-gateway";
+import { held, text } from "../../support/fake-gateway";
 
 /** What a user types after a slash: help, a typo, a skill of their own, and the export of a chat. */
 
@@ -201,38 +202,37 @@ async function exportWith(command: string): Promise<{ path: string; content: str
   return added[0];
 }
 
-const EXPORT_PROMPT = "ask the explorer about the herons";
+const SHORT_REPORT = "HERON-REPORT there are four herons.";
 // Long enough for the artifact store: the chat keeps only its start.
-const REPORT = `HERON-REPORT ${"there are four herons. ".repeat(500)}HERON-TAIL`;
-const bodyOf = (body: Record<string, unknown> | undefined): string => JSON.stringify(body ?? {});
-const hasReport = (body: Record<string, unknown> | undefined): boolean => /<subagent_report id=[^>]* call=/.test(bodyOf(body));
-const isParent = (body: Record<string, unknown> | undefined): boolean => bodyOf(body).includes(EXPORT_PROMPT);
+const LONG_REPORT = `EGRET-REPORT ${"there are nine egrets. ".repeat(500)}EGRET-TAIL`;
+const EXPORT_PROMPTS = ["ask the explorer about the herons", "ask the explorer about the egrets"];
 
 export const exportMarkdown: Scenario = {
   id: "CMD-export-note",
   claims: ["CMD-14"],
   turns: [
-    onlyWhen((body) => isParent(body) && !bodyOf(body).includes("call_export_sub"), tool("subagent", { agent: "explorer", task: "Count the birds" }, { id: "call_export_sub" })),
-    onlyWhen((body) => !isParent(body), held(text(REPORT))),
-    onlyWhen((body) => isParent(body) && bodyOf(body).includes("call_export_sub") && !hasReport(body), text("I asked the explorer.")),
-    onlyWhen((body) => isParent(body) && hasReport(body), text("Four herons it is.")),
+    ...delegate({ prompt: EXPORT_PROMPTS[0], callId: "call_short", child: held(text(SHORT_REPORT)), waiting: "I asked about herons.", final: "Four herons it is." }),
+    ...delegate({ prompt: EXPORT_PROMPTS[1], callId: "call_long", child: held(text(LONG_REPORT)), waiting: "I asked about egrets.", final: "Nine egrets it is." }),
   ],
   act: async (gateway) => {
     try {
-      await submitComposer(EXPORT_PROMPT);
-      await waitForTranscript("I asked the explorer.", 30_000);
-      await waitForIdle();
-      gateway.release();
-      await waitForTranscript("Four herons it is.", 40_000);
-      await waitForIdle();
+      for (const [index, [waiting, final]] of [["I asked about herons.", "Four herons it is."], ["I asked about egrets.", "Nine egrets it is."]].entries()) {
+        await submitComposer(EXPORT_PROMPTS[index]);
+        await waitForTranscript(waiting, 30_000);
+        await waitForIdle();
+        gateway.release();
+        await waitForTranscript(final, 40_000);
+        await waitForIdle();
+      }
       const { path, content } = await exportWith("/export");
       must(path.endsWith(".md"), `/export saved ${path}, not a Markdown note`);
       const sections = content.split(/^## /m).slice(1).map((section) => ({ heading: section.split("\n")[0].trim(), body: section.split("\n").slice(1).join("\n").trim() }));
-      const you = sections.filter((section) => section.heading === "You");
-      must(you.length === 1 && you[0].body === EXPORT_PROMPT, `the note shows as the user's messages: ${JSON.stringify(you)}`);
-      const reports = sections.filter((section) => section.body.includes("HERON-REPORT"));
-      must(reports.length === 1 && /^Subagent report: explorer/.test(reports[0].heading) && reports[0].body === REPORT, `the report is in the note as ${JSON.stringify(reports)}`);
-      for (const part of ["HERON-REPORT", "HERON-TAIL"]) must(content.split(part).length === 2, `${part} is in the note ${content.split(part).length - 1} times`);
+      const you = sections.filter((section) => section.heading === "You").map((section) => section.body);
+      must(JSON.stringify(you) === JSON.stringify(EXPORT_PROMPTS), `the note shows as the user's messages: ${JSON.stringify(you)}`);
+      // Each report is there once, in full, with nothing else under its heading.
+      const reports = sections.filter((section) => section.heading.startsWith("Subagent report: explorer")).map((section) => section.body);
+      must(JSON.stringify(reports) === JSON.stringify([SHORT_REPORT, LONG_REPORT]), `the reports are in the note as ${JSON.stringify(reports.map((report) => `${report.slice(0, 60)}…${report.slice(-120)}`))}`);
+      for (const part of ["HERON-REPORT", "EGRET-REPORT", "EGRET-TAIL"]) must(content.split(part).length === 2, `${part} is in the note ${content.split(part).length - 1} times`);
       must(sections.some((section) => section.heading === "Assistant" && section.body.includes("Four herons it is.")), "the answer is not in the note");
       const tags = content.match(/<\/?[a-z][\w-]*[^>\n]*>/gi) ?? [];
       must(tags.length === 0, `the note has internal tags: ${tags.join(" ")}`);
@@ -240,7 +240,7 @@ export const exportMarkdown: Scenario = {
       await removeExports();
     }
   },
-  expect: { sees: ["Four herons it is."] },
+  expect: { sees: ["Four herons it is.", "Nine egrets it is."] },
 };
 
 export const exportTranscript: Scenario = {
