@@ -31,8 +31,11 @@ export interface Scenario {
   mode?: "safe" | "yolo";
   /** The Ignored paths setting. */
   ignoredGlobs?: string;
-  /** Also runs in the phone pass (`verify -- app --mobile scenarios`): a 390x844 emulated window, not real Obsidian Mobile. */
-  phone?: boolean;
+  /**
+   * Also runs in the phone pass (`verify -- app --mobile scenarios`): a 390x844 emulated window, not real Obsidian
+   * Mobile. `"only"` runs there and not on desktop (a claim about the phone layout; `acceptance.e2e.ts` only).
+   */
+  phone?: boolean | "only";
   /** How the fake gateway misbehaves, for example `{ rejectField: "stream_options" }`. */
   gateway?: Omit<GatewayOptions, "models">;
   turns: GatewayTurn[];
@@ -47,6 +50,11 @@ export interface Scenario {
     session?: SessionExpectation;
     wire?: WireExpectation;
   };
+}
+
+/** Close every notice, so the next check sees only new ones and no old one covers a button. */
+export async function clearNotices(): Promise<void> {
+  await browser.execute(() => document.querySelectorAll(".notice").forEach((notice) => notice.remove()));
 }
 
 /** Back to a known app state: no scripted turns, one fresh chat view, Safe settings. */
@@ -70,6 +78,7 @@ export async function resetAppState(): Promise<void> {
     await view.startNewConversation();
   }, CHAT_VIEW);
   await setAgentMode("safe");
+  await clearNotices();
 }
 
 /** The one chat view. After `resetAppState` there is exactly one, so this is the visible one. */

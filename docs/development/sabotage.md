@@ -59,5 +59,6 @@ serves a fake gateway, runs `act`, then checks four oracles:
 
 The pure checks live in `test/support/scenario-oracles.ts` with their own
 unit tests, so each oracle is proven to fail on its break. Add a scenario to
-the list in `test/e2e/specs/scenarios.e2e.ts`. `phone: true` also runs it in
-the 390 px pass.
+the list in `test/e2e/specs/acceptance.e2e.ts` (the first set is in
+`scenarios.e2e.ts`; two files let CI put them on two shards). `phone: true` also
+runs it in the 390 px pass, `phone: "only"` runs it only there.

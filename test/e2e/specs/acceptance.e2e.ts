@@ -1,0 +1,21 @@
+import { describe, it } from "mocha";
+import { runScenario, type Scenario } from "../support/scenario";
+import * as settings from "../scenarios/settings.scenario";
+
+/**
+ * More acceptance scenarios (#817), in a second spec file so that CI can put
+ * them on another shard than `scenarios.e2e.ts`. Same runner, same four
+ * oracles: add a new `*.scenario.ts` module here.
+ */
+const ALL: Scenario[] = [settings].flatMap((module) => Object.values(module));
+// The phone pass (`verify -- app --mobile acceptance`) runs the scenarios that say `phone`.
+const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
+const SCENARIOS = ALL.filter((scenario) => (PHONE_PASS ? scenario.phone : scenario.phone !== "only"));
+
+describe("acceptance scenarios, second set", function () {
+  for (const scenario of SCENARIOS) {
+    it(`${scenario.id} [${scenario.claims.join(", ")}]${PHONE_PASS ? " (phone)" : ""}`, async function () {
+      await runScenario(scenario);
+    });
+  }
+});
