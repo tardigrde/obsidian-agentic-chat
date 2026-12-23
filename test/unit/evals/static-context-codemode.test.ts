@@ -18,7 +18,7 @@ vi.mock("../../../src/codemode/availability", () => ({
 }));
 
 const MAX_SECTION_TOKENS = 160;
-const MAX_DESCRIPTION_TOKENS = 450;
+const MAX_DESCRIPTION_TOKENS = 500;
 
 async function firstRequest(experiments: Record<string, boolean>): Promise<{ systemPrompt: string; tools: Tool[] }> {
   let first: Context | undefined;

@@ -10,7 +10,7 @@ import { text, tool } from "../../support/fake-gateway";
 
 const ON = { experiments: { codemode: true } };
 const NOTES = {
-  "Codemode/Projects/A.md": "---\ntags: [x]\n---\nAlpha",
+  "Codemode/Projects/A.md": "---\ntags: [x]\n---\nAlpha, and `#code` is no tag",
   "Codemode/Projects/B.md": "---\ntags: [x, y]\n---\nBeta",
   "Codemode/Projects/C.md": "---\ntags: [y]\n---\nGamma",
 };
@@ -21,6 +21,14 @@ for (const path of list.data.paths.filter((p) => p.endsWith(".md"))) {
   for (const tag of [].concat(note.data.properties.tags ?? [])) counts[tag] = (counts[tag] ?? 0) + 1;
 }
 return "tags " + Object.keys(counts).sort().map((tag) => tag + "=" + counts[tag]).join(",");`;
+/** The same count from the tags Obsidian indexed, which a script gets with a read. */
+const INDEXED_TAG_COUNT = `const list = await tools.vault_inspect({ action: "list", path: "Codemode/Projects" });
+const counts = {};
+for (const path of list.data.paths.filter((p) => p.endsWith(".md"))) {
+  const note = await tools.read({ path });
+  for (const tag of note.data.tags) counts[tag] = (counts[tag] ?? 0) + 1;
+}
+return "tags " + Object.keys(counts).sort().map((tag) => tag + "=" + counts[tag]).join(",");`;
 const tagScript = (id: string) => tool("run_script", { summary: "Count notes per tag", tools: ["vault_inspect"], source: TAG_COUNT }, { id });
 
 export const statsScript: Scenario = {
@@ -29,7 +37,7 @@ export const statsScript: Scenario = {
   phone: true,
   settings: ON,
   vault: NOTES,
-  turns: [tagScript("call_c1"), text("Two notes per tag.")],
+  turns: [tool("run_script", { summary: "Count notes per tag", tools: ["vault_inspect", "read"], source: INDEXED_TAG_COUNT }, { id: "call_c1" }), text("Two notes per tag.")],
   act: async () => {
     await sendPrompt("count notes per tag in Codemode/Projects");
     await waitForTranscript("Two notes per tag.", 30_000);

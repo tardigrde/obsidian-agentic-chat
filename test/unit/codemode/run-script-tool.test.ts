@@ -262,6 +262,15 @@ describe("run_script results", () => {
     expect(unwrapToolOutput(result.text)).toMatch(/^The script failed\. /);
   });
 
+  it("says where the values are when a program reads past a tool result", async () => {
+    const hint = /Tool values are under \.data/;
+    const misread = await harness().run(script('const r = await tools.read({ path: "a.md" }); return r.content.trim()', ["read"]));
+    expect(unwrapToolOutput(misread.text)).toMatch(hint);
+    // Without a tool call the mistake is not about a result.
+    const own = await harness().run(script("return ({}).a.b"));
+    expect(unwrapToolOutput(own.text)).not.toMatch(hint);
+  });
+
   it("keeps the step record small after many calls", async () => {
     const run = harness();
     const result = await run.run(script('for (let i = 0; i < 200; i++) { await tools.read({ path: "N" + i + ".md" }); } return "done"'));

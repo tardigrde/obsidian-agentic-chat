@@ -49,6 +49,18 @@ describe("what a script learns about an incomplete result", () => {
     expect(JSON.stringify(reply)).not.toContain("Secret");
   });
 
+  it("gives a note's tags as Obsidian indexed them, and none while it has not", async () => {
+    const app = new FakeApp();
+    await app.vault.create("Tagged.md", "#idea `#not-a-tag`");
+    await app.vault.create("New.md", "#idea");
+    const cache = { tags: [{ tag: "#idea" }, { tag: "#area/work" }, { tag: "#idea" }], frontmatter: { tags: ["project"] } };
+    Object.assign(app, { metadataCache: { getFileCache: (file: TFile) => (file.path === "Tagged.md" ? cache : null) } });
+    const read = createVaultTools(app as unknown as App, () => false).find((tool) => tool.name === "read") as AgentTool;
+    const call = callThrough(read);
+    expect(await call({ path: "Tagged.md" })).toMatchObject({ value: { data: { tags: ["area/work", "idea", "project"] } } });
+    expect(JSON.stringify(await call({ path: "New.md" }))).not.toContain('"tags"');
+  });
+
   it("counts the files a content search skipped", async () => {
     const file = (path: string, size: number): TFile => Object.assign(new TFile(), { path, extension: "md", stat: { size, mtime: 1, ctime: 1 } });
     const app = { vault: { getFiles: () => [file("Big.md", 300 * 1024 * 1024), file("Small.md", 20)], cachedRead: async () => "needle" } } as unknown as App;
