@@ -1,5 +1,5 @@
 import { isModelProfile } from "./profiles";
-import { MCP_SECRET_SLOTS, SETTINGS_SECRET_SLOTS } from "./secrets/secret-store";
+import { MCP_SECRET_SLOTS, PROFILE_SECRET_SLOTS, SETTINGS_SECRET_SLOTS } from "./secrets/secret-store";
 import type { AgenticChatSettings } from "./settings-schema";
 
 /** A shorter value is not a usable secret, and replacing it would only garble the text. */
@@ -23,8 +23,7 @@ export function configuredSecretValues(settings: AgenticChatSettings): string[] 
   for (const slot of SETTINGS_SECRET_SLOTS) add(slot.valuePath.reduce<unknown>((holder, key) => field(holder, key), settings));
   for (const [id, profile] of Object.entries(settings.profiles ?? {})) {
     if (!isModelProfile(id, profile)) continue;
-    add(profile.apiKey);
-    add(profile.baseUrlCredentials);
+    for (const slot of PROFILE_SECRET_SLOTS) add(profile[slot.key]);
   }
   for (const state of Object.values(settings.plugins.mcpState ?? {})) {
     for (const slot of MCP_SECRET_SLOTS) add(field(slot.scope === "oauth" ? state.oauth : state, slot.valueKey));

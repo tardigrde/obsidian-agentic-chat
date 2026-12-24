@@ -158,7 +158,7 @@ export function hydrateSettingsSecrets(settings: AgenticChatSettings, store: Sec
 }
 
 /** The secrets of a model profile; their ids derive from the profile id. */
-const PROFILE_SECRET_SLOTS = [
+export const PROFILE_SECRET_SLOTS = [
   { key: "apiKey", kind: "api-key" },
   { key: "baseUrlCredentials", kind: "base-url-credentials" },
 ] as const;

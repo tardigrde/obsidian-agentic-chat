@@ -54,7 +54,7 @@ function input(overrides: { lastError?: string; plugins?: LoadedPlugin[] } = {})
 }
 
 function plugin(name: string, auditStatus: string): LoadedPlugin {
-  return { name, rootPath: `.agentic-plugins/${name}`, enabled: true, auditStatus, skills: [], reports: [], skillReports: [] } as unknown as LoadedPlugin;
+  return { name, rootPath: `.agentic-plugins/${name}`, enabled: true, auditStatus, skills: [], reports: [], skillReports: [], mcpServers: [] } as unknown as LoadedPlugin;
 }
 
 const report = (value: DoctorInput, options: Partial<DoctorForModelOptions> = {}): string =>
@@ -85,6 +85,7 @@ describe("doctorReportForModel", () => {
     expect(text).toContain("Deprecated, removed in 2.0.0: the old setting. Use the new one.");
     expect(text).toContain("- MCP auth: Notion: type=header, approval=ask");
     expect(text).not.toContain("s1.jsonl");
+    expect(text).not.toMatch(/: Plan$/m);
   });
 
   it("names the MCP tools a filter hides", () => {
@@ -123,6 +124,43 @@ describe("doctorReportForModel", () => {
     expect(text).not.toContain("client-acme");
   });
 
+  it("leaves out the name of an ignored skill that did not load, and keeps the count and a public one", () => {
+    // The two messages of loadPluginSkills in src/plugins/loader.ts.
+    const reports = ["skills/client-acme/SKILL.md is missing; skill skipped.", 'skills/client-acme/SKILL.md: name "client-acme-x" must match the skill directory name; skill skipped.'].map((message) => ({ severity: "error" as const, message }));
+    const open = [{ severity: "error" as const, message: "skills/open/SKILL.md is missing; skill skipped." }];
+    const plugins = [
+      { ...plugin("mine", "partial"), skillReports: reports, reports },
+      { ...plugin("other", "partial"), skillReports: [...reports].reverse(), reports },
+      { ...plugin("third", "partial"), skillReports: open, reports: open },
+    ];
+    const text = report(input({ plugins }), { isIgnored: (path) => path.startsWith(".agentic-plugins/") && path.endsWith("/skills/client-acme/SKILL.md") });
+    expect(text).not.toContain("client-acme");
+    expect(text).toContain('Agent plugin "mine" skipped 2 skills: a skill with an ignored path did not load.');
+    expect(text).toContain('Agent plugin "third" skipped 1 skill: skills/open/SKILL.md is missing; skill skipped.');
+  });
+
+  it("keeps the fix and the package file names as they are when an ignored folder has the same names", () => {
+    const reports = [{ severity: "error" as const, message: "mcp.json is not valid JSON." }];
+    const value = input({ plugins: [plugin("broken", "failed"), { ...plugin("half", "partial"), reports }] });
+    const text = report(value, { vaultPaths: () => ["plugins/plugin.json", "plugins/mcp.json"], isIgnored: (path) => path.startsWith("plugins") });
+    for (const problem of buildDoctorReport(value).problems) expect(text).toContain(problem.fix);
+    expect(text).toContain("is only partially loaded: mcp.json is not valid JSON.");
+  });
+
+  it("names every hidden MCP tool of a large server", () => {
+    const value = input();
+    const hiddenToolNames = Array.from({ length: 100 }, (_, index) => `add_pull_request_comment_${index}`);
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames } as never];
+    expect(report(value)).toContain(`- Docs: ${hiddenToolNames.join(", ")}`);
+  });
+
+  it("cuts a key that a package sends in a header of its own, and keeps other header values", () => {
+    const headers = { "X-Api-Key": "odd-header-key", Cookie: "sid=cookie-77; lang=en", Accept: "application/json", "X-MCP-Toolsets": "issues,pull_requests" };
+    const own = { ...plugin("mine", "ok"), mcpServers: [{ headers }] } as unknown as LoadedPlugin;
+    const text = report(input({ plugins: [own], lastError: "key odd-header-key and session cookie-77 refused; send application/json to list_pull_requests" }));
+    expect(text).toContain("key [redacted] and session [redacted] refused; send application/json to list_pull_requests");
+  });
+
   it("cuts the path of a private note out of an error, and keeps a public one", () => {
     const text = report(input({ lastError: "could not read Diary/My secret day.md, day.md, or Public/Plan.md" }), {
       vaultPaths: () => ["day.md", "Diary/My secret day.md", "Public/Plan.md"],
@@ -137,6 +175,9 @@ describe("doctorReportForModel", () => {
     ["another case", "diary/CAF\u00c9 Secret.md"],
     ["backslashes", "Diary\\\\Caf\u00e9 secret.md"],
     ["a doubled slash", "Diary//Caf\u00e9 secret.md"],
+    ["a dot folder", "Diary/./Caf\u00e9 secret.md"],
+    ["a trailing dot, as Windows allows", "Diary./Caf\u00e9 secret.md"],
+    ["a trailing space, as Windows allows", "Diary /Caf\u00e9 secret.md"],
     ["an absolute path", "/home/x/Diary/Caf\u00e9 secret.md"],
     ["no extension", "Diary/Caf\u00e9 secret"],
     ["the file name only", "Caf\u00e9 secret.md"],
@@ -150,6 +191,17 @@ describe("doctorReportForModel", () => {
     expect(shown).not.toContain("secret");
     expect(shown).not.toContain("diary");
     expect(text).toContain("[private path] (code 7), Monday.md, README.md");
+  });
+
+  it.each([
+    ["a capital whose lower case has two letters", "could not read \u0130stanbul gezisi.md", "could not read [private path]"],
+    ["a sentence without spaces", "\u65e0\u6cd5\u8bfb\u53d6\u65e5\u8bb0/\u79d8\u5bc6.md\u5931\u8d25", "\u65e0\u6cd5\u8bfb\u53d6[private path]\u5931\u8d25"],
+  ])("cuts a private path after %s", (_name, lastError, shown) => {
+    const text = report(input({ lastError }), {
+      vaultPaths: () => ["Gizli/\u0130stanbul gezisi.md", "\u65e5\u8bb0/\u79d8\u5bc6.md"],
+      isIgnored: (path) => path.startsWith("Gizli") || path.startsWith("\u65e5\u8bb0"),
+    });
+    expect(text).toContain(`The last run ended in an error: ${shown} Fix:`);
   });
 
   it("keeps only the host of a URL that is not a configured server, such as a redirect", () => {
