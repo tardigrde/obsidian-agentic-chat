@@ -65,8 +65,8 @@ export interface AgentConversationOptions extends ConversationSessionState {
  * session-local state cannot drift apart.
  */
 export class AgentConversation {
-  private agent: Agent | null = null;
-  private unsubscribe: (() => void) | null = null;
+  /** The live agent and its event subscription; null while detached. */
+  private live: ParentAgentHandle | null = null;
   private disposed = false;
   private sessionInfo: SessionInfo | undefined;
   private readonly createAgent: (options: ParentAgentOptions) => ParentAgentHandle;
@@ -76,7 +76,7 @@ export class AgentConversation {
   }
 
   get currentAgent(): Agent | null {
-    return this.agent;
+    return this.live?.agent ?? null;
   }
 
   get isDisposed(): boolean {
@@ -84,8 +84,8 @@ export class AgentConversation {
   }
 
   requireAgent(): Agent {
-    if (!this.agent) throw new Error("Agent is not initialized.");
-    return this.agent;
+    if (!this.live) throw new Error("Agent is not initialized.");
+    return this.live.agent;
   }
 
   /**
@@ -107,10 +107,9 @@ export class AgentConversation {
    * message_end/agent_end cannot land in the next session's file.
    */
   detachAgent(): void {
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    this.agent?.abort();
-    this.agent = null;
+    this.live?.unsubscribe();
+    this.live?.agent.abort();
+    this.live = null;
   }
 
   /**
@@ -119,7 +118,7 @@ export class AgentConversation {
    * ignores the abort cannot hold a close open.
    */
   async stopRunningTurn(timeoutMs = 3000): Promise<void> {
-    const agent = this.agent;
+    const agent = this.currentAgent;
     if (!agent?.state.isStreaming) return;
     agent.abort();
     let timer: number | undefined;
@@ -304,11 +303,9 @@ export class AgentConversation {
   private replaceAgent(messages: AgentMessage[]): Agent | null {
     if (this.disposed) return null;
     const conversation = conversationMessages(messages);
-    this.unsubscribe?.();
-    const handle = this.createAgent({ ...this.options.buildConfiguration(), messages: conversation });
-    this.agent = handle.agent;
-    this.unsubscribe = handle.unsubscribe;
-    return this.agent;
+    this.live?.unsubscribe();
+    this.live = this.createAgent({ ...this.options.buildConfiguration(), messages: conversation });
+    return this.live.agent;
   }
 }
 

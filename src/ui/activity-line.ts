@@ -80,10 +80,13 @@ export class ActivityLine {
   private readonly reasoning: ReasoningEntry[] = [];
   private readonly sourcePathsValue = new Set<string>();
   private readonly stepSourcePath = new Map<string, string>();
-  private stateValue: ActivityState = "running";
-  private needsYou = false;
+  /**
+   * `running` ⇄ `needs-you` while the turn is live; `done` and `error` are
+   * terminal. `refresh` only derives what the head shows from it (`partial`,
+   * or a child that outlives the turn).
+   */
+  private phase: Exclude<ActivityState, "partial"> = "running";
   private open = false;
-  private finished = false;
   private readonly startedAt: number;
   private timer: number | null = null;
   private iconState: string | null = null;
@@ -120,7 +123,11 @@ export class ActivityLine {
   }
 
   get state(): ActivityState {
-    return this.stateValue;
+    return this.phase;
+  }
+
+  private get finished(): boolean {
+    return this.phase === "done" || this.phase === "error";
   }
 
   get isOpen(): boolean {
@@ -283,15 +290,13 @@ export class ActivityLine {
    * user left it instead of popping open.
    */
   setNeedsYou(needsYou: boolean): void {
-    this.needsYou = needsYou;
+    if (!this.finished) this.phase = needsYou ? "needs-you" : "running";
     this.refresh();
   }
 
   /** The turn ended. `error` marks a turn that ended in an error. */
   finish(options: { error?: boolean } = {}): void {
     if (this.finished) return;
-    this.finished = true;
-    this.needsYou = false;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
     for (const step of this.order) {
@@ -304,7 +309,7 @@ export class ActivityLine {
         this.syncStepIcon(step);
       }
     }
-    this.stateValue = options.error ? "error" : "done";
+    this.phase = options.error ? "error" : "done";
     this.refresh();
   }
 
@@ -426,7 +431,6 @@ export class ActivityLine {
   }
 
   private refresh(): void {
-    if (!this.finished) this.stateValue = this.needsYou ? "needs-you" : "running";
     const notRun = this.order.filter((step) => step.status === "error" && step.declined).length;
     // A background child outlives its dispatch call: the line follows it (SUB-10).
     const children = this.order.map((step) => (step.status === "done" ? this.childViews.get(step.id)?.status : undefined));
@@ -434,7 +438,7 @@ export class ActivityLine {
     const stopped = children.filter((status) => status === "aborted").length;
     const childFailed = children.filter((status) => status === "error").length;
     // Finished, but not all of it happened: never plain green (TURN-15).
-    let state = this.stateValue;
+    let state: ActivityState = this.phase;
     if (childRunning && state !== "needs-you") state = "running";
     else if (state === "done" && childFailed > 0) state = "error";
     else if (state === "done" && notRun + stopped > 0) state = "partial";

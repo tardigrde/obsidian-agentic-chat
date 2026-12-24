@@ -109,11 +109,8 @@ export interface LoopGuardOptions {
  * this guard returns `undefined` for them rather than counting them.
  */
 export class AgentLoopGuard {
-  private lastBatchKey: string | null = null;
-  private lastResultKey: string | null = null;
-  private lastToolNames: string[] = [];
-  private lastAllError = false;
-  private identicalRuns = 0;
+  /** The running streak; null until a tool batch ends, and after a turn with no tools. */
+  private streak: { batchKey: string; resultKey: string; toolNames: string[]; allError: boolean; runs: number } | null = null;
   private firedText: string | null = null;
 
   constructor(private readonly options: LoopGuardOptions = {}) {}
@@ -129,11 +126,7 @@ export class AgentLoopGuard {
 
   /** Forget the streak and any fired notice. Called on every fresh user prompt. */
   reset(): void {
-    this.lastBatchKey = null;
-    this.lastResultKey = null;
-    this.lastToolNames = [];
-    this.lastAllError = false;
-    this.identicalRuns = 0;
+    this.streak = null;
     this.firedText = null;
   }
 
@@ -160,18 +153,15 @@ export class AgentLoopGuard {
         return undefined;
       }
       const resultKey = toolResultKey(context.toolResults);
-      if (batchKey === this.lastBatchKey && resultKey === this.lastResultKey) {
-        this.identicalRuns += 1;
+      if (this.streak?.batchKey === batchKey && this.streak.resultKey === resultKey) {
+        this.streak.runs += 1;
       } else {
-        this.lastBatchKey = batchKey;
-        this.lastResultKey = resultKey;
-        this.lastToolNames = toolBatchNames(context.message);
-        this.lastAllError =
+        const allError =
           context.toolResults.length > 0 && context.toolResults.every((result) => result.isError === true);
-        this.identicalRuns = 1;
+        this.streak = { batchKey, resultKey, toolNames: toolBatchNames(context.message), allError, runs: 1 };
       }
-      if (this.identicalRuns < this.maxIdenticalBatches) return undefined;
-      this.firedText = buildLoopGuardNotice(this.lastToolNames, this.maxIdenticalBatches, this.lastAllError);
+      if (this.streak.runs < this.maxIdenticalBatches) return undefined;
+      this.firedText = buildLoopGuardNotice(this.streak.toolNames, this.maxIdenticalBatches, this.streak.allError);
       return { action: "end" };
     } catch {
       return undefined;

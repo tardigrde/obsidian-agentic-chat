@@ -44,25 +44,25 @@ export interface AgentPromptTurnRuntimeOptions {
  * public API; this class owns the sequence around a turn.
  */
 export class AgentPromptTurnRuntime {
-  private inFlight = false;
+  /** The accepted turn, until its run settles; aborting it ends the preparation. Null when idle. */
+  private turn: AbortController | null = null;
   private readonly idleWaiters: Array<() => void> = [];
-  private preparation: AbortController | null = null;
 
   constructor(private readonly options: AgentPromptTurnRuntimeOptions) {}
 
   /** Stop pressed before the model run: end discovery and skip the turn. */
   cancelPreparation(): void {
-    this.preparation?.abort();
+    this.turn?.abort();
   }
 
   /** True from the moment a turn is accepted until its run settles. */
   isInFlight(): boolean {
-    return this.inFlight;
+    return this.turn !== null;
   }
 
   /** Resolve once no turn is starting or running. Used by internal continuations. */
   async waitForIdle(): Promise<void> {
-    if (!this.inFlight) return;
+    if (!this.turn) return;
     await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
   }
 
@@ -76,16 +76,15 @@ export class AgentPromptTurnRuntime {
 
     // Synchronous guard: `isStreaming` only flips once prompt() starts, so two
     // sends could both pass the pre-flight check and race into `agent.prompt()`.
-    if (this.inFlight) {
+    if (this.turn) {
       const message = "A turn is already starting. Wait for it to finish before sending another message.";
       this.options.errors.setErrorMessage(message);
       this.options.notifyChange();
       return;
     }
-    this.inFlight = true;
-    this.options.onTurnStart?.();
     const preparation = new AbortController();
-    this.preparation = preparation;
+    this.turn = preparation;
+    this.options.onTurnStart?.();
     const sessionToken = expectedSessionToken ?? this.options.sessionToken?.();
     try {
       if (
@@ -129,9 +128,8 @@ export class AgentPromptTurnRuntime {
         this.options.notifyChange();
       }
     } finally {
-      if (this.preparation === preparation) this.preparation = null;
-      this.inFlight = false;
-      // Repaint after the in-flight flag clears (aborted preparation or turn end).
+      this.turn = null;
+      // Repaint after the turn clears (aborted preparation or turn end).
       this.options.notifyChange();
       for (const resolve of this.idleWaiters.splice(0)) resolve();
     }

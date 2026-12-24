@@ -16,8 +16,8 @@ export const DEFAULT_MAX_COMPOSER_HISTORY = 200;
 /** Shell-style composer history for Up/Down recall, independent from DOM state. */
 export class ComposerHistory {
   private history: string[];
-  private index: number | null = null;
-  private draft: string | null = null;
+  /** The entry on show and the text it replaced; null while the user types. */
+  private recalled: { index: number; draft: string } | null = null;
 
   constructor(
     initialHistory: string[] = [],
@@ -76,8 +76,7 @@ export class ComposerHistory {
   }
 
   resetNavigation(): void {
-    this.index = null;
-    this.draft = null;
+    this.recalled = null;
   }
 
   /**
@@ -89,24 +88,23 @@ export class ComposerHistory {
     if (!caretOnEdgeLine(state, direction)) return { handled: false };
 
     if (direction === -1) {
-      if (this.index === null) {
-        this.draft = state.value;
-        this.index = this.history.length - 1;
-      } else if (this.index > 0) {
-        this.index -= 1;
+      if (!this.recalled) {
+        this.recalled = { index: this.history.length - 1, draft: state.value };
+      } else if (this.recalled.index > 0) {
+        this.recalled.index -= 1;
       } else {
         return { handled: true };
       }
-      return { handled: true, value: this.history[this.index] };
+      return { handled: true, value: this.history[this.recalled.index] };
     }
 
-    if (this.index === null) return { handled: false };
-    if (this.index < this.history.length - 1) {
-      this.index += 1;
-      return { handled: true, value: this.history[this.index] };
+    if (!this.recalled) return { handled: false };
+    if (this.recalled.index < this.history.length - 1) {
+      this.recalled.index += 1;
+      return { handled: true, value: this.history[this.recalled.index] };
     }
 
-    const draft = this.draft ?? "";
+    const { draft } = this.recalled;
     this.resetNavigation();
     return { handled: true, value: draft };
   }
