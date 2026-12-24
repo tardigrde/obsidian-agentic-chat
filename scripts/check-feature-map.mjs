@@ -32,9 +32,9 @@ const SECTIONS = [
 ];
 const STATUSES = new Set(["covered", "partial", "NONE", "unreachable"]);
 /** A ref is `path#anchor`: the anchor is a symbol, id, row name, or test title in that file. */
-const REF_PATTERN = /`([A-Za-z0-9_./-]+\.(?:ts|mts|mjs|json|md))#([^`]+)`/g;
+const REF_PATTERN = /`([A-Za-z0-9_./-]+\.(?:ts|mts|mjs|svelte|json|md))#([^`]+)`/g;
 /** The old `path:line` form drifted on every edit; the checker rejects it. */
-const LINE_REF_PATTERN = /`([A-Za-z0-9_./-]+\.(?:ts|mts|mjs|json|md)):(\d+)`/g;
+const LINE_REF_PATTERN = /`([A-Za-z0-9_./-]+\.(?:ts|mts|mjs|svelte|json|md)):(\d+)`/g;
 const COVERED_LIES = ["no committed check", "unit only", "policy only"];
 
 /**

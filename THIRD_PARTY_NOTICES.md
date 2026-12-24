@@ -16,6 +16,7 @@ available in the linked projects and their npm packages.
 | [pstack](https://github.com/cursor/plugins/tree/main/pstack) | MIT |
 | [psychoscript](https://github.com/anomalyco/psychoscript) | MIT |
 | [acorn](https://github.com/acornjs/acorn) | MIT |
+| [Svelte](https://github.com/sveltejs/svelte) | MIT |
 
 Parts of the vault path, editing, search, truncation, and JSONL session
 implementation were adapted from
