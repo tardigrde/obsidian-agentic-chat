@@ -86,15 +86,15 @@
     "claim": "CMD-18",
     "bug": "the diagnostics tool sends the path and the query of an MCP server URL, where servers put keys",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "return output.replace(URL_PATTERN, \"$1$2\");",
-    "new": "return output;"
+    "old": ".replace(URL_PATTERN, \"$1$2\")",
+    "new": ""
   },
   {
     "id": "DIAG-private-path-kept",
     "claim": "CMD-18",
     "bug": "the diagnostics tool names an ignored note that an error text quotes",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "output = output.replaceAll(path, PRIVATE_PATH);",
-    "new": "void path;"
+    "old": "for (const path of paths) output = output.replace(path, `$1${PRIVATE_PATH}`);",
+    "new": ""
   }
 ]
