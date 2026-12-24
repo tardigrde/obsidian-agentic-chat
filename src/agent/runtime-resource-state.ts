@@ -24,6 +24,9 @@ import { LoadedToolSet, isDeferredToolName, partitionTools } from "./tool-loadin
 import { DEFAULT_MODE, type AgentMode } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { SKILL_TOOL_NAME } from "../tools/skill-tool";
+import { configuredSecretValues } from "../settings-secrets";
+import { collectDoctorInput, type DoctorSource } from "./doctor-input";
+import { doctorReportForModel } from "./doctor-for-model";
 import type { ScriptGate } from "../codemode/run-script-tool";
 import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
 
@@ -45,6 +48,8 @@ export interface AgentRuntimeResourceStateOptions {
   getMode?: () => AgentMode;
   /** The approval gate for script runs (the parent's tool-call controller). */
   scriptGate?: () => ScriptGate;
+  /** The chat the `diagnostics` tool reports on; without it there is no such tool. */
+  doctorSource?: DoctorSource;
 }
 
 /** What one turn sends: the system prompt and the tools, from one build. */
@@ -182,7 +187,18 @@ export class AgentRuntimeResourceState {
     return active;
   }
 
+  /** The `/doctor` data for the model, from the state this turn loaded: it reloads nothing and saves nothing. */
+  private diagnosticsReport(source: DoctorSource): string {
+    const settings = this.options.getSettings();
+    return doctorReportForModel(collectDoctorInput(source, settings, this.resources.plugins), {
+      secrets: configuredSecretValues(settings),
+      isIgnored: (path) => this.isPathIgnored(path),
+      loadedAt: this.reloadedAt,
+    });
+  }
+
   private build(settings: AgenticChatSettings, subagentTool?: AgentTool): AgentParentTools {
+    const source = this.options.doctorSource;
     return buildAgentParentTools({
       app: this.options.app,
       settings,
@@ -197,6 +213,7 @@ export class AgentRuntimeResourceState {
       loadedTools: this.loadedTools,
       now: this.options.now,
       scriptGate: this.options.scriptGate,
+      diagnosticsReport: source ? () => this.diagnosticsReport(source) : undefined,
     });
   }
 

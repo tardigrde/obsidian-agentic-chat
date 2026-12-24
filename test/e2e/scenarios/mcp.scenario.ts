@@ -45,6 +45,52 @@ export const mcpOnAddedServerOffersTool: Scenario = {
   },
 };
 
+const URL_SECRET = "url-key-55120";
+
+/** #768: the server fails after the user added it. The agent finds the reason itself, and the key in the server's URL stays out. */
+export const diagnosticsExplainsFailingServer: Scenario = {
+  id: "CMD-diagnostics-failing-mcp-server",
+  claims: ["CMD-16", "CMD-17", "CMD-18", "CMD-19"],
+  settings: { mcp: { enabled: true } },
+  vault: {},
+  turns: [
+    tool("search_tools", { query: "diagnostics" }, { id: "call_s1" }),
+    tool("diagnostics", {}, { id: "call_d1" }),
+    text("Your MCP server does not answer. Check its URL in Settings."),
+  ],
+  act: async () => {
+    const stub = await startMcpStub();
+    try {
+      await addServerInSettings(`${stub.url}?api_key=${URL_SECRET}`);
+      await stopMcpStub(stub.server);
+      await sendPrompt("why does my server not work?");
+      await waitForTranscript("Your MCP server does not answer.", 60_000);
+    } finally {
+      await removeStubPackage();
+      await stopMcpStub(stub.server);
+    }
+  },
+  expect: {
+    sees: ["Your MCP server does not answer."],
+    notSees: ["Doctor ·", URL_SECRET],
+    vault: {},
+    session: { toolResults: { call_s1: { isError: false }, call_d1: { isError: false } }, absent: [URL_SECRET, "wire-key"] },
+    wire: {
+      requests: 3,
+      toolsAbsent: ["diagnostics"],
+      bodyContains: [
+        { request: 2, text: "fails: the request failed (ERR_CONNECTION_REFUSED)." },
+        { request: 2, text: "Fix: Settings → MCP: check the URL and the key, then Test." },
+      ],
+      bodyAbsent: [URL_SECRET, "wire-key", "net::"],
+      custom: (requests) => {
+        const offered = (requests[1]?.body?.tools as Array<{ function?: { name?: string } }> | undefined) ?? [];
+        return offered.some((entry) => entry.function?.name === "diagnostics") ? [] : ["wire: search_tools did not load diagnostics"];
+      },
+    },
+  },
+};
+
 export const mcpOffHidesEnabledServer: Scenario = {
   id: "MCP-off-offers-no-tool",
   claims: ["MCP-1"],

@@ -128,6 +128,7 @@ describe("tool catalog", () => {
       artifactStore: noopArtifactStore,
       askUser: async () => "answer",
       subagentTool,
+      diagnosticsReport: () => "",
       scriptGate: () => ({
         gateScriptCall: async () => undefined,
         afterToolCall: async () => undefined,

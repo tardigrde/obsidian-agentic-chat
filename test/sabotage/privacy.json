@@ -72,5 +72,29 @@
     "path": "src/privacy/redaction.ts",
     "old": "    .replace(URL_USERINFO_PATTERN, `$1${REDACTED_VALUE}@`)\n",
     "new": ""
+  },
+  {
+    "id": "DIAG-stored-secret-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool sends a stored key that a name or a fix quotes to the model provider",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable)",
+    "new": "readable"
+  },
+  {
+    "id": "DIAG-url-path-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool sends the path and the query of an MCP server URL, where servers put keys",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "url: hostOnly(server.url),",
+    "new": "url: server.url,"
+  },
+  {
+    "id": "DIAG-server-error-text-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool sends the error text of a server, which can quote a key or an ignored note",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "error: failure(server.error, server.errorCategory)",
+    "new": "error: server.error"
   }
 ]

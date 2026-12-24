@@ -5,7 +5,7 @@ import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
 
 /** The tool interaction matrix of the plan (section 9), written by hand. */
 const SCRIPTABLE = ["read", "vault_inspect", "current_time", "web_search", "fetch_url"];
-const NOT_SCRIPTABLE = ["write", "edit", "rename", "delete", "set_properties", "download_file", "import_document", "subagent", "ask_user", "skill", "artifact", "search_tools", "run_script"];
+const NOT_SCRIPTABLE = ["write", "edit", "rename", "delete", "set_properties", "download_file", "import_document", "diagnostics", "subagent", "ask_user", "skill", "artifact", "search_tools", "run_script"];
 
 describe("which tools a script may call", () => {
   it("matches the interaction matrix for every built-in tool", () => {

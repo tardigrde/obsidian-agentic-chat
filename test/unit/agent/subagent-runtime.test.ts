@@ -317,6 +317,13 @@ describe("AgentSubagentRuntime", () => {
     expect(runtime.createChildAgent(role).state.tools.map((tool) => tool.name)).toEqual(["read"]);
   });
 
+  it("never gives a child the diagnostics tool or a way to load it, even when its role names them (#768)", () => {
+    const role = { ...SUBAGENT, toolAllowlist: ["diagnostics", "search_tools", "read"] };
+    const runtime = makeRuntime({ settings: settings({ experiments: { codemode: true } }), subagents: [role] });
+
+    expect(runtime.createChildAgent(role).state.tools.map((tool) => tool.name)).toEqual(["read"]);
+  });
+
   it("exposes enabled web and artifact lookup tools to allowlisted research children", () => {
     const subagent: Subagent = {
       name: "researcher",

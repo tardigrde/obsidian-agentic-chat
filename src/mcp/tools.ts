@@ -86,6 +86,8 @@ export interface McpServerDiagnostic {
   /** Tools the server listed before the filters; 0 when disabled or failed. */
   remoteToolCount: number;
   toolNames: string[];
+  /** Tools the server listed that the enabled/disabled filters hide. */
+  hiddenToolNames?: string[];
   errorCategory?: McpDiagnosticErrorCategory;
   error?: string;
 }
@@ -222,6 +224,7 @@ async function discoverServerTools(
         toolCount: tools.length,
         remoteToolCount: remoteTools.length,
         toolNames: filtered.map((tool) => tool.name),
+        hiddenToolNames: remoteTools.filter((tool) => !filtered.includes(tool)).map((tool) => tool.name),
       },
     };
   } catch (error) {

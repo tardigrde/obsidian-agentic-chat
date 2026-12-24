@@ -4,6 +4,7 @@
 - Date: 2026-11-16
 - Supersedes: [0002 — Do not merge granular tools](0002-do-not-merge-tools.md)
 - Amended 2026-11-27: `create_skill` was removed (#447). Deferred built-ins are now `import_document` and every MCP tool.
+- Amended 2026-12-24: `diagnostics` is a deferred built-in too (#768).
 
 ## Decision
 

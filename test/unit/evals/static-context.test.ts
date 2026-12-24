@@ -19,9 +19,13 @@ import { runAgentReplay } from "../../helpers/agent-replay";
  * with a mock YAML parser that read two built-in skills' folded descriptions
  * (`>-`) as the text ">-"; the mock now parses like Obsidian.
  * Tool advice goes in a description.
+ * 4,900 became 5,290 on 2026-12-24 (#768). `diagnostics` adds one line of 93
+ * chars to the "Deferred tools" section. This harness has no artifact store, so
+ * it had no such section before; it now counts all 390 chars, which the app
+ * already sent for `import_document`. The headroom is the same.
  */
 const MAX_TOOL_SCHEMA_TOKENS = 1850;
-const MAX_SYSTEM_PROMPT_CHARS = 4900;
+const MAX_SYSTEM_PROMPT_CHARS = 5290;
 
 const PROMPT_PHRASES = [
   "progress text alone ends the turn",

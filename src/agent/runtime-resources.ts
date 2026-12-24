@@ -13,6 +13,7 @@ import {
 import { createVaultTools } from "../tools/vault-tools";
 import { createWebTools } from "../tools/web-tools";
 import { createDocumentTools } from "../tools/document-tools";
+import { createDiagnosticsTool } from "../tools/diagnostics-tool";
 import { createObsidianBinaryFetcher, type WebBinaryFetcher, type WebFetcher } from "../tools/web-fetch";
 import { createAskUserTool, type AskUserHandler } from "../tools/ask-user-tool";
 import { createSkillTool } from "../tools/skill-tool";
@@ -291,6 +292,8 @@ export interface BuildAgentParentToolsOptions {
   loadedTools?: LoadedToolSet;
   /** Clock for `current_time`; tests inject a fixed one. */
   now?: () => Date;
+  /** The health report as text for the model; without it there is no `diagnostics` tool. */
+  diagnosticsReport?: () => string;
   /** The approval gate for script runs; without it there is no `run_script`. */
   scriptGate?: () => ScriptGate;
   /** Tests turn experiments on here; the default reads the settings and the device. */
@@ -328,6 +331,7 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     createCurrentTimeTool(options.now),
     // Deferred: listed in the system prompt, loaded by search_tools.
     ...createDocumentTools(options.app, options.artifactStore, options.resources.ignoreMatcher),
+    ...(options.diagnosticsReport ? [createDiagnosticsTool(options.diagnosticsReport)] : []),
     ...options.resources.mcpTools,
   ];
   const experimentOn = options.experimentOn ?? ((id: ExperimentId) => isExperimentOn(options.settings, id));

@@ -1,10 +1,6 @@
-import { deprecationsInUse } from "../../deprecations";
-import { experimentsOn } from "../../experiments-availability";
 import type { LoadedPlugin } from "../../plugins/loader";
-import { buildDoctorReport, doctorDiagnosticsSummary, type DoctorInput } from "../../agent/doctor-report";
-import { modelCatalogStatus } from "../../llm/pricing-cache";
-import { sumSubagentResultUsage } from "../../agent/session-usage";
-import { BUILTIN_SKILL_NAMES } from "../../skills/builtin-skills";
+import { buildDoctorReport, doctorDiagnosticsSummary } from "../../agent/doctor-report";
+import { collectDoctorInput } from "../../agent/doctor-input";
 import { errorMessage } from "../../utils/errors";
 import { formatDetailedUsage } from "../format";
 import { visibleCommands } from "../commands";
@@ -29,21 +25,7 @@ export async function runDoctor(ctx: SlashContext): Promise<void> {
     ctx.renderErrorMessage(`Doctor audit failed: ${errorMessage(error)}`);
     return;
   }
-  const input: DoctorInput = {
-    diagnostics: ctx.service.getRuntimeDiagnostics(),
-    plugins,
-    pluginsFolder: ctx.plugin.settings.plugins.folder || ".agentic-plugins",
-    catalog: modelCatalogStatus(),
-    sessionCostUsd: ctx.service.getSessionUsage().cost?.total ?? 0,
-    subagentCostUsd: sumSubagentResultUsage(ctx.service.getMessages()).usage.cost.total,
-    priceUnknown: ctx.service.isSessionPriceUnknown(),
-    hasApiKey: ctx.service.hasProviderKey(),
-    lostProfile: ctx.service.getActiveProfile().lost,
-    builtinSkillNames: BUILTIN_SKILL_NAMES,
-    deprecations: deprecationsInUse(),
-    capabilities: ctx.service.getActiveModelCapabilities(),
-    experimentsOn: experimentsOn(ctx.plugin.settings).map((experiment) => experiment.label),
-  };
+  const input = collectDoctorInput(ctx.service, ctx.plugin.settings, plugins);
   const report = buildDoctorReport(input);
   ctx.renderDoctorReport(report);
   try {

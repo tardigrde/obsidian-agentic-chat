@@ -322,6 +322,21 @@ describe("MCP tools", () => {
     expect(result.diagnostics[0]).toMatchObject({ status: "ok", toolCount: 0, remoteToolCount: 2 });
   });
 
+  it("names the tools the filter hides, for the diagnostics tool (#768)", async () => {
+    const result = await createMcpToolsWithDiagnostics(
+      mcpSettings({
+        servers: [createMcpServerSettings({ id: "docs", name: "Docs MCP", url: "https://mcp.example.com/mcp", disabledTools: ["write_*"] })],
+      }),
+      queuedFetcher([
+        rpc(1, { protocolVersion: "2025-11-25" }),
+        { status: 202, text: "", headers: {} },
+        rpc(2, { tools: [{ name: "read_file" }, { name: "write_file" }] }),
+      ]),
+    );
+
+    expect(result.diagnostics[0]).toMatchObject({ toolNames: ["read_file"], hiddenToolNames: ["write_file"] });
+  });
+
   it("probe respects deny-wins and allowlist filtering with diagnostics names", async () => {
     const result = await probeMcpServer(
       createMcpServerSettings({

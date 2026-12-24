@@ -32,7 +32,7 @@ You have these tool categories. Core tools are always in your tool list. Deferre
 - **Skills**: skill — a name loads the full body of any skill, including this one; a name and a path read a file inside a skill folder.
 - **Time**: current_time — local date, time, weekday, and time zone. The system prompt has no date; call it when a task depends on today.
 - **Tool search**: search_tools — load deferred tools by task or name.
-- **Deferred**: import_document (PDF/EPUB/DOCX/PPTX/XLSX to an artifact), and every MCP tool from configured MCP servers.
+- **Deferred**: import_document (PDF/EPUB/DOCX/PPTX/XLSX to an artifact), diagnostics (what is wrong with this plugin and how to fix it; the data of /doctor), and every MCP tool from configured MCP servers.
 
 ## Edit semantics
 
@@ -51,7 +51,7 @@ You have these tool categories. Core tools are always in your tool list. Deferre
 
 ## Deferred tools
 
-- Rarely used tools (MCP tools, import_document) are deferred: they are not in your tool list until you load them.
+- Rarely used tools (MCP tools, import_document, diagnostics) are deferred: they are not in your tool list until you load them.
 - Call \`search_tools\` with a short task description or a tool name. Matches load from your next step and stay loaded for the session; call them by their real names.
 - If a call fails with "not found" for a deferred tool, the tool is now loaded: call it again.
 
