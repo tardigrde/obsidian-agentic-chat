@@ -9,7 +9,9 @@ import { buildDoctorReport, type DoctorInput } from "./doctor-report";
  * to the model provider, so it holds less than the panel: no secret, no URL
  * past the host (servers put keys in the path and the query), and no private
  * path. An error text from outside can hold all three in any spelling, so it
- * is never sent: only the kind of failure and a known code. The report adds the
+ * is never sent: only the kind of failure and a known code. A name that the user
+ * or a server chose stays as it is, unless it holds a stored secret or is itself
+ * an ignored path: no rule can find a path inside free text. The report adds the
  * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
@@ -68,13 +70,15 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
     diagnostics: {
       ...diagnostics,
+      model: visible(diagnostics.model),
       resources: {
         ...diagnostics.resources,
         mcpServers: servers.map((server) => ({
           ...server,
+          url: hostOnly(server.url),
           ...(server.status === "error" ? { error: failure(server.error, server.errorCategory), errorCategory: undefined } : {}),
           // The server writes the scope; that one is set is enough here.
-          ...(server.oauth ? { oauth: { ...server.oauth, scope: server.oauth.scope ? "(set)" : "" } } : {}),
+          ...(server.oauth ? { oauth: { ...server.oauth, scope: server.oauth.scope ? "(set)" : "", authorizationServer: server.oauth.authorizationServer && hostOnly(server.oauth.authorizationServer) } } : {}),
         })),
       },
       // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
@@ -133,6 +137,16 @@ function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored
   if (start < 0) return item;
   const position = / at line \d+, column \d+/.exec(item.message.slice(start))?.[0] ?? "";
   return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
+}
+
+/** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
+function hostOnly(address: string): string {
+  try {
+    const { protocol, host } = new URL(address);
+    return host ? `${protocol}//${host}` : "(not a valid URL)";
+  } catch {
+    return "(not a valid URL)";
+  }
 }
 
 /** What the model reads in place of an error text from outside. */

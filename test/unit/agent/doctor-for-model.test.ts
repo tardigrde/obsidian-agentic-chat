@@ -201,6 +201,7 @@ describe("doctorReportForModel", () => {
   it("names no ignored path: not as a tool, a server, a sign-in scope, a profile, or a leftover folder", () => {
     const leftover = { ...plugin(BUILTIN_PACKAGE_NAME, "ok"), rootPath: ".agentic-plugins/Diary old" };
     const value = input({ plugins: withBuiltinPackage([leftover], {}) });
+    value.diagnostics.model = "Diary/Secret.md";
     value.lostProfile = 'This chat\'s model profile "Diary/Secret.md" has no API key.';
     value.diagnostics.resources.mcpServers = [
       { ...SERVER, serverName: "Diary/Secret.md" },
@@ -213,6 +214,35 @@ describe("doctorReportForModel", () => {
     expect(text).toContain("- MCP server: [private path]: ok (1 tools)");
     expect(text).toContain("scope=(set), issuer=https://login.example");
     expect(text).toContain("The folder [private path] is a leftover from an old version");
+  });
+
+  it.each([
+    ["no slashes", "https:mcp.example//s/path-key-1/mcp?k=query-key-1", "https://mcp.example"],
+    ["backslashes", "https:\\\\mcp.example\\s\\path-key-1", "https://mcp.example"],
+    ["a user and a port", "HTTPS://ann:pw-in-url@mcp.example:8443/path-key-1", "https://mcp.example:8443"],
+    ["no URL at all", "path-key-1", "(not a valid URL)"],
+  ])("shows only the host of a server or sign-in address spelled with %s", (_name, url, shown) => {
+    const value = input();
+    const oauth = { hasAccessToken: true, hasRefreshToken: false, expiresAt: null, scope: "", authorizationServer: url };
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, url, authType: "oauth", oauth }] as never;
+    const text = report(value);
+    expect(text).toContain(`- MCP URL: Notion: ${shown}\n`);
+    expect(text).toContain(`issuer=${shown}`);
+    expect(text).not.toMatch(/path-key|query-key|pw-in-url|ann/);
+  });
+
+  it("shows a name that a user or a server chose as it is when it only contains the text of an ignored path", () => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["find_in_Diary"] }] as never;
+    expect(report(value, { isIgnored: (path) => path.startsWith("Diary") })).toContain("- Docs: find_in_Diary");
+  });
+
+  it("keeps only the host of an address that a server has as its name", () => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: "https://ann:pw-in-url@mcp.example/path-key-1?k=query-key-1" }] as never;
+    const text = report(value);
+    expect(text).toContain('MCP server "https://mcp.example" fails:');
+    expect(text).not.toMatch(/path-key|query-key|pw-in-url/);
   });
 
   it("lists no enabled MCP tool: the model has its own tool list", () => {

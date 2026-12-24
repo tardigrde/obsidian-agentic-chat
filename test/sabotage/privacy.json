@@ -86,8 +86,8 @@
     "claim": "CMD-18",
     "bug": "the diagnostics tool sends the path and the query of an MCP server URL, where servers put keys",
     "path": "src/agent/doctor-for-model.ts",
-    "old": ".replace(URL_PATTERN, \"$1$2\")",
-    "new": ""
+    "old": "url: hostOnly(server.url),",
+    "new": "url: server.url,"
   },
   {
     "id": "DIAG-server-error-text-kept",
