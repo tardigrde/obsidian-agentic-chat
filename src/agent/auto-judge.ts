@@ -11,7 +11,7 @@ import {
   type AutoQuestionId,
   type AutoSkipCause,
 } from "./auto-mode";
-import { autoHistory } from "./auto-history";
+import { autoHistory, type Denials } from "./auto-history";
 import { askAutoModel, type AutoRequestOptions } from "./auto-request";
 
 const FAILURES_BEFORE_NOTICE = 3;
@@ -34,7 +34,7 @@ export type AutoCheck = (call: AutoCall & { id: string }, signal?: AbortSignal) 
 /** What a check reads at that moment. */
 export interface AutoCheckContext {
   messages: readonly AgentMessage[];
-  denials: ReadonlyMap<string, ReadonlySet<string>>;
+  denials: Denials;
   queued: readonly string[];
   /** The key and transport of the chat's own OpenRouter profile; undefined with another provider or no key. */
   request?: Omit<AutoRequestOptions, "signal">;

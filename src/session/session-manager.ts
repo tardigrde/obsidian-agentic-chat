@@ -1,7 +1,7 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
 import type { ThinkingChoice } from "../constants";
-import { deniedReasons } from "../agent/auto-history";
+import { deniedReasons, type Denials } from "../agent/auto-history";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
 import { agentProblemsFromEntries, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
@@ -577,7 +577,7 @@ export class ObsidianSessionManager {
   /** One approval record per tool call, from this session's audit events. */
   approvalRecords(): Map<string, ApprovalRecord> { return approvalRecordsFromEntries(this.entries); }
 
-  deniedReasons(): Map<string, Set<string>> { return deniedReasons(this.entries, this.leafId); }
+  deniedReasons(): Denials { return deniedReasons(this.entries, this.leafId); }
 
   /** The problems this session recorded (`agent-problems.ts`). */
   agentProblems(): AgentProblem[] { return agentProblemsFromEntries(this.entries); }

@@ -53,7 +53,7 @@ import { persistChildUsage, recordStoppedChild, type AgentProblem } from "./agen
 import { createReportDelivery, retainReportsForRewind, settleMessageUsage } from "./report-delivery-runtime";
 import type { SubagentReportDelivery } from "./subagent-reports";
 import type { AgentServiceOptions } from "./agent-service-options";
-import { conversationMessages, createUserMessage } from "./conversation-messages";
+import { conversationMessages, createMidTurnMessage, createUserMessage } from "./conversation-messages";
 import {
   AgentServiceListeners,
   type AgentServiceChangeListener,
@@ -700,7 +700,7 @@ export class AgentService {
       if (this.promptTurns.isInFlight()) {
         // A send now would hit the "turn is already starting" guard and the text would be lost.
         this.reports.resume();
-        this.heldSteers.push(createUserMessage(text, attached));
+        this.heldSteers.push(createMidTurnMessage(text, attached));
         onAccepted?.();
         this.notifyChange();
         return;
@@ -709,7 +709,7 @@ export class AgentService {
       return;
     }
 
-    const message = createUserMessage(text, attached);
+    const message = createMidTurnMessage(text, attached);
     this.reports.resume();
     const waiting = this.reports.takePending();
     // The model will hold this text: a note in it counts as sent at once (U4).

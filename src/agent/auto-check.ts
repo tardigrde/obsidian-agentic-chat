@@ -7,6 +7,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { createObsidianFetcher } from "../tools/web-fetch";
 import { normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
+import type { Denials } from "./auto-history";
 import { createAutoJudge, type AutoCheck, type AutoCheckContext } from "./auto-judge";
 import { AUTO_REQUEST_TIMEOUT_MS } from "./auto-request";
 import { HTTP_REFERER, X_TITLE } from "./stream-runtime";
@@ -17,7 +18,7 @@ export interface AutoCheckDeps {
   /** The profile the running turn uses: its provider already has this text, and its key pays for the check. */
   getProfileId: () => string;
   getMessages: () => readonly AgentMessage[];
-  getDenials: () => ReadonlyMap<string, ReadonlySet<string>>;
+  getDenials: () => Denials;
   getQueued: () => readonly string[];
   recordCost: (usd: number) => void;
   isCapped: () => boolean;

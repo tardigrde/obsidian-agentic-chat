@@ -368,6 +368,13 @@ describe("agentic-chat composer paths", function () {
     await expectUserSees('[data-ac="status"]');
     expect(await $('[data-ac="status"]').getText()).toContain("Rewind to here: sending removes this reply and");
     expect(await $(lastAnswer).isDisplayed()).toBe(false);
+    // A settings save redraws the bar. The part is still hidden, so the line must still say so.
+    await browser.executeObsidian(async ({ app }) => {
+      const { plugins } = app as unknown as { plugins: { plugins: Record<string, { saveSettings(): Promise<void> }> } };
+      await plugins.plugins["agentic-chat"].saveSettings();
+    });
+    await expectUserSees('[data-ac="status"]');
+    expect(await $('[data-ac="status"]').getText()).toContain("Rewind to here: sending removes this reply and");
     // An error that appears while editing (a blocked resend) stays readable.
     await browser.executeObsidian(({ app }) => {
       const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0].view as unknown as { renderErrorMessage(text: string): void };
