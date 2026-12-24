@@ -64,7 +64,7 @@ describe("cycle gate", () => {
     async () => {
       const root = fixture({
         "a.ts": 'import Row from "./row.svelte";\nexport const a = Row;\n',
-        "row.svelte": '<script lang="ts">\n  import { a } from "./a";\n</script>\n<p>{a}</p>\n',
+        "row.svelte": '<script lang="ts" generics="T extends Record<string, unknown>">\n  import { a } from "./a";\n</script>\n<p>{a}</p>\n',
       });
       const cycles = await findCycles(root);
       expect(cycles.map(cycleText)).toEqual(["a.ts > row.svelte"]);

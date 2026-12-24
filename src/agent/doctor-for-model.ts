@@ -1,7 +1,7 @@
 import type { McpErrorCategory } from "../mcp/errors";
 import type { PluginReportItem } from "../plugins/manifest";
-import { REDACTED_VALUE, redactText } from "../privacy/redaction";
-import { MIN_SECRET_LENGTH } from "../settings-secrets";
+import { isSensitiveKey, REDACTED_VALUE, redactText } from "../privacy/redaction";
+import { MIN_SECRET_LENGTH, secretParts } from "../settings-secrets";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
 
@@ -16,7 +16,7 @@ import { buildDoctorReport, type DoctorInput } from "./doctor-report";
  * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
-  /** Secret values the settings hold now, longest first. */
+  /** Secret values the settings hold now. The report adds those of package files and server addresses. */
   secrets: readonly string[];
   isIgnored: IgnoreMatcher;
   /** When plugins and MCP servers were last loaded. */
@@ -40,7 +40,10 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
   "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_SSL_PROTOCOL_ERROR",
   "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENOTFOUND", "ETIMEDOUT",
 ]);
+/** A web address connects without `//` and with `\\` too: `hostsOnly` writes it in full first. */
+const WEB_SCHEME = /\b(https?|wss?):[\\/]*(?=[^\s\\/])/gi;
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
+const hostsOnly = (text: string): string => text.replace(WEB_SCHEME, "$1://").replace(URL_PATTERN, "$1$2");
 
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
@@ -48,6 +51,8 @@ const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
 const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
 export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
+  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
+  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : name);
   // What is in an ignored folder is counted, not listed.
   const plugins = input.plugins
     .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
@@ -55,14 +60,13 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
       const forModel = (item: PluginReportItem): PluginReportItem => skillReportForModel(item, plugin.rootPath, options.isIgnored);
       return {
         ...plugin,
+        name: plugin.builtin ? plugin.name : visible(plugin.name),
         skills: plugin.skills.filter((skill) => !skill.filePath || !options.isIgnored(skill.filePath)),
         skillReports: plugin.skillReports.map(forModel),
         reports: plugin.reports.map(forModel),
       };
     });
   const privatePlugins = input.plugins.length - plugins.length;
-  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : name);
   const { diagnostics, catalog } = input;
   const servers = diagnostics.resources.mcpServers;
   const report = buildDoctorReport({
@@ -91,15 +95,19 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
   // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
-  const secrets = options.secrets.map(plain).filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH).sort((left, right) => right.length - left.length);
+  const allServers = [...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)];
+  const secrets = [...options.secrets, ...allServers.flatMap(serverSecretValues)]
+    .map(plain)
+    .filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH)
+    .sort((left, right) => right.length - left.length);
   const value = (text: string): string => {
     // Our own sentences put every name in quotes.
     const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
     // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
     // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
-    const readable = plain(named.replace(URL_PATTERN, "$1$2"));
-    const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable).replace(URL_PATTERN, "$1$2");
-    return redactText(known, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
+    const readable = plain(hostsOnly(named));
+    const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable);
+    return redactText(hostsOnly(known), { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
   const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ? label + value(visible(name)) : value(name)));
@@ -168,6 +176,33 @@ function decodeCodes(codes: string): string {
   } catch {
     return codes;
   }
+}
+
+/**
+ * The keys that no setting holds: in the headers of a package's `mcp.json`, and
+ * in a server's address. Most parts of an address are plain words (`mcp`,
+ * `readonly`), so a part counts only when its name says key, or when it looks
+ * like one.
+ */
+function serverSecretValues(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
+  const named: [string, string][] = Object.entries(server.headers ?? {});
+  const loose: string[] = [];
+  if (URL.canParse(server.url)) {
+    const { username, password, pathname, search, hash } = new URL(server.url);
+    named.push(["password", password]);
+    loose.push(username, ...pathname.split("/"), hash.slice(1));
+    // Not `searchParams`: it reads `+` as a space.
+    for (const pair of search.slice(1).split("&")) {
+      const at = pair.indexOf("=");
+      named.push([pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)]);
+    }
+  }
+  const keys = named.flatMap(([name, value]) => secretParts(value).filter((part) => isSensitiveKey(name) || /key$/i.test(name) || looksLikeKey(part)));
+  return [...keys, ...loose.filter(looksLikeKey)];
+}
+
+function looksLikeKey(text: string): boolean {
+  return text.length >= 16 && /\d/.test(text) && /[a-z]/i.test(text);
 }
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */

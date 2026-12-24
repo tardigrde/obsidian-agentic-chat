@@ -66,6 +66,13 @@ describe("complexity budget", () => {
     });
   });
 
+  it.each(['module lang="ts"', 'lang="ts" context = "module"', "context='module' lang=\"ts\""])("knows the module script of a component: <script %s>", (attributes) => {
+    const root = fixture({
+      "ui/row.svelte": `<script ${attributes}>\n  let shared = 0;\n</script>\n<script lang="ts" generics="T extends import('x').module | Set<T>">\n  let own = 0;\n</script>\n`,
+    });
+    expect(measure(root).mutableState).toEqual({ "src/ui/row.svelte": 1 });
+  });
+
   it("fails a new big file, a grown file, new state, and a new import edge", () => {
     const budget: ComplexityBudget = {
       maxNewFileLines: 10,

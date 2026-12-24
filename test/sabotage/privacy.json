@@ -96,5 +96,32 @@
     "path": "src/agent/doctor-for-model.ts",
     "old": "error: failure(server.error, server.errorCategory)",
     "new": "error: server.error"
+  },
+  {
+    "id": "DIAG-address-without-slashes-kept",
+    "claim": "CMD-18",
+    "fix": "review of e6ca15b (#821)",
+    "bug": "a server named by an address without // keeps its path and key in the diagnostics report",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "text.replace(WEB_SCHEME, \"$1://\").replace(",
+    "new": "text.replace("
+  },
+  {
+    "id": "DIAG-ignored-plugin-name-kept",
+    "claim": "CMD-18",
+    "fix": "review of e6ca15b (#821)",
+    "bug": "the diagnostics report names a plugin whose name is an ignored path",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "name: plugin.builtin ? plugin.name : visible(plugin.name),",
+    "new": "name: plugin.name,"
+  },
+  {
+    "id": "DIAG-server-key-kept",
+    "claim": "CMD-18",
+    "fix": "review of e6ca15b (#821)",
+    "bug": "a name that holds a key from a package file or a server address goes to the model provider",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "...allServers.flatMap(serverSecretValues)",
+    "new": ""
   }
 ]

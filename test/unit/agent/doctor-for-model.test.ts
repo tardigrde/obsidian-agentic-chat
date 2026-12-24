@@ -291,6 +291,32 @@ describe("doctorReportForModel", () => {
     expect(text).not.toMatch(/path-key|query-key|pw-in-url/);
   });
 
+  it.each(["https:mcp.example/path-key-1", "https:\\\\mcp.example\\path-key-1", "HTTPS:/ann:pw-in-url@mcp.example/path-key-1", "wss:mcp.example?k=query-key-1"])("keeps only the host of an address without //: %s", (serverName) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName }] as never;
+    const text = report(value);
+    expect(text).toMatch(/MCP server "(?:https|wss):\/\/mcp\.example" fails:/i);
+    expect(text).not.toMatch(/path-key|query-key|pw-in-url/);
+  });
+
+  it("names no plugin whose own name is an ignored path, in its row, its problem, or its fix", () => {
+    const text = report(input({ plugins: [plugin("Diary", "failed"), plugin("tasks", "ok")] }), { isIgnored: (path) => path === "Diary" });
+    expect(text).not.toContain("Diary");
+    expect(text).toContain('Agent plugin "[private path]" did not load. Fix: Open .agentic-plugins/[private path] and fix its plugin.json');
+    expect(text).toContain("- [private path]: on");
+    expect(text).toContain("- tasks: on");
+  });
+
+  it("cuts a key that only a package file or a server address holds out of every name", () => {
+    const headers = { Authorization: "Bearer pkg-bearer-key", "X-Api-Key": "pkg-key-1", "X-Region": "eu-west-1", "X-Trace": "pkg-trace-0123456789" };
+    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/context7-mcp/mcp", headers }] } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    const url = "https://ann:url-pw@b.example/s/0123456789abcdef-path/mcp?api_key=url-key-1&mode=readonly";
+    const hiddenToolNames = ["t-pkg-bearer-key", "t-pkg-key-1", "t-pkg-trace-0123456789", "t-url-pw", "t-0123456789abcdef-path", "t-url-key-1", "eu-west-1", "context7-mcp", "readonly"];
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, url, hiddenToolNames }] as never;
+    expect(report(value)).toContain(`- Docs: ${"t-[redacted], ".repeat(6)}eu-west-1, context7-mcp, readonly`);
+  });
+
   it("lists no enabled MCP tool: the model has its own tool list", () => {
     expect(report(input())).not.toContain("read_page");
   });

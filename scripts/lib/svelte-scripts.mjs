@@ -1,7 +1,10 @@
+const QUOTED = /"[^"]*"|'[^']*'/g;
+
 /** The TypeScript of a `.svelte` file, for the gates that parse source: each script block, and whether it is the module one. */
 export function svelteScripts(text) {
-  return [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map(([, attributes, code]) => ({
+  // A quoted attribute can hold `>`: generics="T extends Record<string, unknown>".
+  return [...text.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^"'>])*)>([\s\S]*?)<\/script>/g)].map(([, attributes, code]) => ({
     code,
-    module: /(?:^|\s)(?:module|context=["']module["'])(?=\s|$)/.test(attributes),
+    module: /\scontext\s*=\s*["']module["']/.test(attributes) || /\smodule(?=\s|$)/.test(attributes.replace(QUOTED, "")),
   }));
 }
