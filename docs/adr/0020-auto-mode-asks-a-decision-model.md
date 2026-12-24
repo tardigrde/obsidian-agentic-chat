@@ -72,10 +72,11 @@ The evals import this code from `src/`, so the text we measure is the text we sh
   compaction cannot drop a limit the user set.
 - What the user types in an `ask_user` answer or as a Deny reason is a user
   message too. A Deny reason counts only when the audit log has it for that card: a
-  tool result can hold the same words. A message sent into a running turn counts
-  before it reaches the chat model, and it answers no text of the assistant: the
-  user can write it for another reason. The saved message keeps a `midTurn` mark. A Deny reason is about its card: it does not
-  answer the assistant text before it.
+  tool result can hold the same words. A Deny reason is about its card: it does
+  not answer the assistant text before it.
+- A message sent into a running turn counts before it reaches the chat model. It
+  answers no text of the assistant: the user can write it for another reason. The
+  saved message keeps a `midTurn` mark, so this also holds after a reload.
 - A search or a listing shows at most 100 file names.
 - One check sends at most 200,000 characters. Above that, the user gets the card.
 - Everything the user did not write is marked as data.

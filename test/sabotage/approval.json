@@ -236,7 +236,7 @@
     "fix": "review of 31d235b (#816)",
     "bug": "In Auto mode, when one reply holds several MCP calls, the check of the second does not know that the user denied the first, or why.",
     "path": "src/agent/auto-history.ts",
-    "old": "if (result === undefined) return pendingSteps(step, denials);",
+    "old": "if (result === undefined) return pendingSteps(step, sinceReply.get(call.id));",
     "new": "if (result === undefined) return [step];"
   },
   {
