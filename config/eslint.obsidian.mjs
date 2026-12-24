@@ -16,6 +16,14 @@ import path from "node:path";
 import tsparser from "@typescript-eslint/parser";
 import { defineConfig } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
+import svelteParser from "svelte-eslint-parser";
+
+/** The plugin names only .ts and .js files; give its TypeScript rules our components too. */
+const recommended = [...obsidianmd.configs.recommended].map((config) =>
+  config.files?.some((glob) => typeof glob === "string" && glob.startsWith("**/*.{ts,"))
+    ? { ...config, files: [...config.files, "src/**/*.svelte"] }
+    : config,
+);
 
 export default defineConfig([
   {
@@ -30,9 +38,9 @@ export default defineConfig([
       "src/vendor/**",
     ],
   },
-  ...obsidianmd.configs.recommended,
+  ...recommended,
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.{ts,svelte}"],
     languageOptions: {
       parser: tsparser,
       globals: {
@@ -41,7 +49,7 @@ export default defineConfig([
         require: "readonly",
       },
       // Resolved from this file's folder (config/), not from the cwd.
-      parserOptions: { project: path.join(import.meta.dirname, "tsconfig.eslint.json"), tsconfigRootDir: path.join(import.meta.dirname, "..") },
+      parserOptions: { project: path.join(import.meta.dirname, "tsconfig.eslint.json"), tsconfigRootDir: path.join(import.meta.dirname, ".."), extraFileExtensions: [".svelte"] },
     },
     rules: {
       // minAppVersion is 1.13.0, so the plugin's recommended no-deprecated
@@ -83,5 +91,9 @@ export default defineConfig([
         },
       ],
     },
+  },
+  {
+    files: ["src/**/*.svelte"],
+    languageOptions: { parser: svelteParser, parserOptions: { parser: tsparser } },
   },
 ]);
