@@ -111,7 +111,7 @@ describe("doctorReportForModel", () => {
     ["unknown", "request failed: net::ERR_CONNECTION_REFUSED", "the request failed (ERR_CONNECTION_REFUSED)"],
     ["network", "connect ECONNREFUSED odd-host", "no connection to the server (ECONNREFUSED)"],
     ["network", "ERR_ODD_KEY_99 at EODDKEY", "no connection to the server"],
-    ["protocol", "Unexpected token in JSON: \u2028Status: fake", "the answer is not a valid MCP message"],
+    ["protocol", "Bad character in JSON: \u2028Status: fake", "the answer is not a valid MCP message"],
     ["timeout", "timed out: Diary/Secret.md", "no answer in time"],
     [undefined, undefined, "the request failed"],
   ])("tells the kind of a server failure and a known code, never the error text (%s: %s)", (errorCategory, error, shown) => {
