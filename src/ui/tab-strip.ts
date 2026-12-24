@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { onLongPress } from "./path-reveal";
 import { acHook } from "./test-hooks";
 import {
   fitTabs,
@@ -35,9 +36,12 @@ export interface TabStripActions {
   openHistory(): void;
 }
 
-/** Long-press on touch: hold this long without moving to rename a tab. */
-export const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP_PX = 8;
+/** The open rename: its tab's index and key, and `finish`, which commits or cancels it once. */
+interface TabRename {
+  index: number;
+  key: string | undefined;
+  finish: (commit: boolean) => void;
+}
 
 /**
  * Renders the tab header: a `tablist` of number-or-label tabs with status dots,
@@ -47,14 +51,12 @@ const LONG_PRESS_SLOP_PX = 8;
 export class TabStrip {
   private tabs: TabView[] = [];
   private activeIndex = 0;
-  private editingIndex: number | null = null;
-  /** Ends the open rename (commit or cancel); null when no rename is open. */
-  private finishEdit: ((commit: boolean) => void) | null = null;
+  private rename: TabRename | null = null;
   private menuOpen = false;
   /** What the strip last drew; a re-render with the same state keeps the nodes. */
   private renderedKey: string | null = null;
-  /** Cancels for pending long-press timers; a rebuild drops the old nodes, so it runs them. */
-  private readonly longPressCancels = new Set<() => void>();
+  /** One long-press cancel per drawn tab; a rebuild drops the old nodes, so it runs them. */
+  private readonly longPressCancels: Array<() => void> = [];
   private observer: ResizeObserver | null = null;
   private readonly cleanups: Array<() => void> = [];
 
@@ -93,17 +95,24 @@ export class TabStrip {
   dispose(): void {
     this.observer?.disconnect();
     this.observer = null;
-    for (const cancel of this.longPressCancels) cancel();
+    this.cancelLongPresses();
     for (const cleanup of this.cleanups.splice(0)) cleanup();
   }
 
   get isEditing(): boolean {
-    return this.editingIndex !== null;
+    return this.rename !== null;
+  }
+
+  private get editingIndex(): number | null {
+    return this.rename?.index ?? null;
+  }
+
+  private cancelLongPresses(): void {
+    for (const cancel of this.longPressCancels.splice(0)) cancel();
   }
 
   /** Re-render every tab. A rename in progress is kept until it commits. */
   render(tabs: TabView[], activeIndex: number, canAdd: boolean, maxTabs: number): void {
-    const editingKey = this.editingIndex === null ? undefined : this.tabs[this.editingIndex]?.key;
     const sameShape =
       activeIndex === this.activeIndex && tabs.length === this.tabs.length && tabs.every((tab, i) => tab.key === this.tabs[i]?.key);
     this.tabs = tabs;
@@ -113,12 +122,13 @@ export class TabStrip {
     const addLabel = canAdd ? "New tab" : `Up to ${maxTabs} tabs. Close one to open another.`;
     this.el.add.setAttr("title", addLabel);
     this.el.add.setAttr("aria-label", addLabel);
-    if (this.isEditing) {
+    const rename = this.rename;
+    if (rename) {
       // A status or label change waits: the rename re-renders when it ends.
       if (sameShape) return;
       // A tab closed or another tab became active under an open rename: save
       // it first, so it lands on the right tab (by key) and nothing freezes.
-      this.finishEdit?.(editingKey !== undefined && tabs.some((tab) => tab.key === editingKey));
+      rename.finish(tabs.some((tab) => tab.key === rename.key));
     }
     // Background tabs re-render on every stream event. Rebuilding unchanged
     // nodes would drop keyboard focus and lose a click between down and up.
@@ -130,7 +140,7 @@ export class TabStrip {
     const focused = Array.from(strip.querySelectorAll<HTMLElement>('[data-ac="tab"]')).indexOf(doc.activeElement as HTMLElement);
     // A rebuild replaces the node a finger may be holding: its lift never
     // arrives, so cancel the long-press here or a rename opens uninvited.
-    for (const cancel of this.longPressCancels) cancel();
+    this.cancelLongPresses();
     strip.empty();
     tabs.forEach((tab, index) => this.renderTab(strip, tab, index));
     if (focused >= 0) strip.querySelectorAll<HTMLElement>('[data-ac="tab"]')[Math.min(focused, tabs.length - 1)]?.focus();
@@ -220,31 +230,7 @@ export class TabStrip {
 
   /** Touch: hold 500 ms without moving to rename. A move or lift cancels it. */
   private wireLongPress(el: HTMLElement, index: number): void {
-    let timer: number | null = null;
-    let start: { x: number; y: number } | null = null;
-    const cancel = () => {
-      if (timer !== null) window.clearTimeout(timer);
-      timer = null;
-      start = null;
-      this.longPressCancels.delete(cancel);
-    };
-    el.addEventListener("pointerdown", (event) => {
-      if (event.pointerType !== "touch") return;
-      if (timer !== null) window.clearTimeout(timer);
-      start = { x: event.clientX, y: event.clientY };
-      this.longPressCancels.add(cancel);
-      timer = window.setTimeout(() => {
-        timer = null;
-        this.longPressCancels.delete(cancel);
-        this.beginRename(index);
-      }, LONG_PRESS_MS);
-    });
-    el.addEventListener("pointermove", (event) => {
-      if (!start) return;
-      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > LONG_PRESS_SLOP_PX) cancel();
-    });
-    el.addEventListener("pointerup", cancel);
-    el.addEventListener("pointercancel", cancel);
+    this.longPressCancels.push(onLongPress(el, () => this.beginRename(index)));
     // A touch long-press also opens the system context menu; the rename wins.
     el.addEventListener("contextmenu", (event) => {
       if (event.pointerType === "touch") event.preventDefault();
@@ -253,12 +239,11 @@ export class TabStrip {
 
   /** Turn the tab's label into an inline input. Enter or blur saves, Esc cancels. */
   beginRename(index: number): void {
-    if (this.editingIndex !== null) return;
+    if (this.rename) return;
     const tabEl = this.el.strip.querySelectorAll<HTMLElement>('[data-ac="tab"]')[index];
     const labelEl = tabEl?.querySelector<HTMLElement>(".agentic-chat-tab-label");
     if (!tabEl || !labelEl) return;
     this.closeMenu();
-    this.editingIndex = index;
     tabEl.addClass("is-editing");
     tabEl.removeClass("is-overflow");
     const current = this.tabs[index]?.label ?? "";
@@ -271,18 +256,11 @@ export class TabStrip {
     input.maxLength = 32;
     input.setAttribute("aria-label", `Name tab ${index + 1}`);
     acHook(input, "tab-input");
-    labelEl.replaceWith(input);
-    input.focus();
-    input.select();
-    let done = false;
-    const key = this.tabs[index]?.key;
     const finish = (commit: boolean) => {
-      if (done) return;
-      done = true;
-      this.finishEdit = null;
+      if (this.rename !== rename) return;
+      this.rename = null;
       // The tab may have moved (an earlier tab closed): rename it where it is now.
-      const now = key === undefined ? -1 : this.tabs.findIndex((tab) => tab.key === key);
-      this.editingIndex = null;
+      const now = this.tabs.findIndex((tab) => tab.key === rename.key);
       // The input replaced the label: draw the tabs again even if the state is the same.
       this.renderedKey = null;
       const value = input.value.trim();
@@ -290,7 +268,11 @@ export class TabStrip {
       // Re-render either way so the label (or the number) comes back.
       this.render(this.tabs, this.activeIndex, !this.el.add.disabled, this.tabs.length);
     };
-    this.finishEdit = finish;
+    const rename: TabRename = { index, key: this.tabs[index]?.key, finish };
+    this.rename = rename;
+    labelEl.replaceWith(input);
+    input.focus();
+    input.select();
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
       // An IME uses Enter/Escape to confirm or cancel its candidate; the rename must wait.

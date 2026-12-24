@@ -6,7 +6,7 @@ import { acHook } from "./test-hooks";
  * tap has no other action) shows the full text in a visible bubble.
  */
 
-/** Hold this long on a touch screen before the full text appears. */
+/** Hold this long on a touch screen for a long-press. */
 export const FULL_TEXT_LONG_PRESS_MS = 500;
 const MOVE_SLOP_PX = 8;
 const REVEAL_VISIBLE_MS = 4000;
@@ -58,6 +58,31 @@ export function showFullText(target: HTMLElement, text: string): void {
   }, REVEAL_VISIBLE_MS);
 }
 
+/** Touch: `onHold` runs after a hold without moving. A move or a lift cancels it, and so does the returned function. */
+export function onLongPress(el: HTMLElement, onHold: () => void): () => void {
+  const win = el.ownerDocument.defaultView ?? window;
+  let press: { x: number; y: number; timer: number } | null = null;
+  const cancel = (): void => {
+    if (press) win.clearTimeout(press.timer);
+    press = null;
+  };
+  el.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    cancel();
+    const timer = win.setTimeout(() => {
+      press = null;
+      onHold();
+    }, FULL_TEXT_LONG_PRESS_MS);
+    press = { x: event.clientX, y: event.clientY, timer };
+  });
+  el.addEventListener("pointermove", (event) => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > MOVE_SLOP_PX) cancel();
+  });
+  el.addEventListener("pointerup", cancel);
+  el.addEventListener("pointercancel", cancel);
+  return cancel;
+}
+
 export interface FullTextRevealOptions {
   /** Also show on a plain click, for elements whose click has no conflicting action. */
   tap?: boolean;
@@ -76,17 +101,9 @@ export function wireFullTextReveal(
   options: FullTextRevealOptions = {},
 ): void {
   if (!text) return;
-  const win = target.ownerDocument.defaultView;
-  let timer: number | null = null;
-  let start: { x: number; y: number } | null = null;
   let suppressClick = false;
   let lastPointerType: string | undefined;
 
-  const cancel = (): void => {
-    if (timer !== null) win?.clearTimeout(timer);
-    timer = null;
-    start = null;
-  };
   const reveal = (): void => {
     suppressClick = true;
     showFullText(target, text);
@@ -95,21 +112,8 @@ export function wireFullTextReveal(
   target.addEventListener("pointerdown", (event) => {
     suppressClick = false;
     lastPointerType = event.pointerType;
-    if (event.pointerType !== "touch") return;
-    cancel();
-    start = { x: event.clientX, y: event.clientY };
-    timer = win?.setTimeout(() => {
-      timer = null;
-      if (!start) return;
-      reveal();
-    }, FULL_TEXT_LONG_PRESS_MS) ?? null;
   });
-  target.addEventListener("pointermove", (event) => {
-    if (!start) return;
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_SLOP_PX) cancel();
-  });
-  target.addEventListener("pointerup", cancel);
-  target.addEventListener("pointercancel", cancel);
+  const cancel = onLongPress(target, reveal);
   target.addEventListener("contextmenu", (event) => {
     if (event.pointerType !== "touch") return;
     // A touch long-press also opens the system context menu; show our bubble instead.

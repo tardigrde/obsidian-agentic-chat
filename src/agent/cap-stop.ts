@@ -13,8 +13,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  */
 export class CapStopGate {
   private readonly pending = new Set<string>();
-  private stopped = false;
-  private announced = false;
+  /** This turn: under the cap, then over it (message shown, its tools still run), then aborted. */
+  private phase: "under" | "announced" | "stopped" = "under";
 
   /** Feed every `message_end`: an assistant reply opens its tool calls, a tool result closes one. */
   noteMessageEnd(message: AgentMessage): void {
@@ -39,13 +39,13 @@ export class CapStopGate {
   }
 
   markStopped(): void {
-    this.stopped = true;
+    this.phase = "stopped";
   }
 
   /** The cap message is shown once per turn, not at every message end. */
   announceOnce(): boolean {
-    if (this.announced) return false;
-    this.announced = true;
+    if (this.phase !== "under") return false;
+    this.phase = "announced";
     return true;
   }
 
@@ -55,7 +55,7 @@ export class CapStopGate {
    * Returns true when it dropped the text.
    */
   stripAbortError(message: AgentMessage): boolean {
-    if (!this.stopped || message.role !== "assistant" || message.stopReason !== "aborted") return false;
+    if (this.phase !== "stopped" || message.role !== "assistant" || message.stopReason !== "aborted") return false;
     if (!message.errorMessage) return false;
     delete (message as { errorMessage?: string }).errorMessage;
     return true;
@@ -64,7 +64,6 @@ export class CapStopGate {
   /** A new turn starts clean. */
   reset(): void {
     this.pending.clear();
-    this.stopped = false;
-    this.announced = false;
+    this.phase = "under";
   }
 }

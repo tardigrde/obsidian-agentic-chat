@@ -61,7 +61,6 @@ export interface TranscriptViewHost {
  */
 export class TranscriptView {
   bubble: AssistantBubble | null = null;
-  activity: ActivityLine | null = null;
   private retryNotice: string | undefined;
   private waitingBubble: AssistantBubble | null = null; // mounted by a redraw, before its message_start
   private turnSegments: ActivityLine[] = [];
@@ -133,7 +132,6 @@ export class TranscriptView {
     });
     this.allSegments.add(segment);
     segment.setNotice(this.retryNotice);
-    this.activity = segment;
     this.turnSegments.push(segment);
     this.segmentBubbles = [];
     return segment;
@@ -142,10 +140,9 @@ export class TranscriptView {
   /** The turn is over: settle its segments and put its sources under the answer. */
   finishTurn(): void {
     const segments = this.turnSegments;
-    if (segments.length === 0 && !this.activity) return;
+    if (segments.length === 0) return;
     // A call that never started (stopped first) still shows the text after it, at the end.
     for (const id of [...(this.textAfter?.texts.keys() ?? [])]) this.placeTextAfter(id);
-    this.activity = null;
     this.turnSegments = [];
     this.segmentBubbles = [];
     segments.forEach((segment, index) => segment.finish({ error: this.turnError && index === segments.length - 1 }));
@@ -156,6 +153,11 @@ export class TranscriptView {
     const answer = [...this.turnBubbles].reverse().find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);
     answer?.renderSourceChips(sources);
     this.turnBubbles = [];
+  }
+
+  /** The open segment is the turn's last one; none between turns. */
+  get activity(): ActivityLine | null {
+    return this.turnSegments.at(-1) ?? null;
   }
 
   /** The open segment of the turn in flight, if any. */
@@ -311,8 +313,6 @@ export class TranscriptView {
     this.destroyMountedBubbles();
     for (const segment of this.allSegments) segment.dispose();
     this.allSegments.clear();
-    this.activity?.dispose();
-    this.activity = null;
     this.turnSegments = [];
     this.bubble = null;
     this.textAfter = null;

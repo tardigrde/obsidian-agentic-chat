@@ -57,7 +57,6 @@ export interface AgentConversationCompactionOptions {
 export class AgentConversationCompaction {
   /** After a failed or no-gain automatic pass, wait for transcript growth (A06-M8). */
   private autoBackoff?: { token: number; retryAboveTokens: number };
-  private noticedBackoffToken?: number;
 
   constructor(private readonly options: AgentConversationCompactionOptions) {}
 
@@ -345,12 +344,12 @@ export class AgentConversationCompaction {
     kind: "failed" | "no_gain",
   ): void {
     const loadTokens = estimateContextUsage(messages) + overheadTokens;
+    const noticed = this.autoBackoff?.token === token;
     this.autoBackoff = {
       token,
       retryAboveTokens: loadTokens + Math.max(1_000, Math.floor(contextWindow * 0.05)),
     };
-    if (this.noticedBackoffToken === token) return;
-    this.noticedBackoffToken = token;
+    if (noticed) return;
     this.options.notify?.(
       kind === "no_gain"
         ? "Auto-compaction did not shrink the conversation. It will try again after the conversation grows; run /compact to try now."
@@ -364,23 +363,13 @@ export class AgentConversationCompaction {
     overheadTokens: number,
     _contextWindow: number,
   ): boolean {
-    if (!this.autoBackoff || this.autoBackoff.token !== token) {
-      this.autoBackoff = undefined;
-      this.noticedBackoffToken = undefined;
-      return false;
-    }
-    const loadTokens = estimateContextUsage(messages) + overheadTokens;
-    if (loadTokens > this.autoBackoff.retryAboveTokens) {
-      this.autoBackoff = undefined;
-      this.noticedBackoffToken = undefined;
-      return false;
-    }
-    return true;
+    if (this.autoBackoff?.token === token && estimateContextUsage(messages) + overheadTokens <= this.autoBackoff.retryAboveTokens) return true;
+    this.clearAutoBackoff();
+    return false;
   }
 
   private clearAutoBackoff(): void {
     this.autoBackoff = undefined;
-    this.noticedBackoffToken = undefined;
   }
 }
 
