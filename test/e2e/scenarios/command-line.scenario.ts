@@ -121,11 +121,11 @@ export const runASkill: Scenario = {
       await browser.waitUntil(
         async () => {
           const offered = await browser.execute((name) => Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item")).some((item) => item.innerText.includes(name)), SKILL);
-          // The menu is made when the text changes: type again, and look at the next poll.
+          // The menu is made 120 ms after the last change: type again, and look at the next poll, which must come later than that.
           if (!offered) await $('[data-ac="composer-input"]').setValue("/scenario");
           return offered;
         },
-        { timeout: 10_000, timeoutMsg: "the menu does not offer the new skill" },
+        { timeout: 10_000, interval: 500, timeoutMsg: "the menu does not offer the new skill" },
       );
       await submitComposer(`/skill ${SKILL}`);
       // The block is there before the answer: it says which skill runs.
