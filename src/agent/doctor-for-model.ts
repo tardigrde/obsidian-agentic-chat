@@ -16,7 +16,7 @@ import { buildDoctorReport, type DoctorInput } from "./doctor-report";
  * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
-  /** Secret values the settings hold now, longest first. */
+  /** Secret values the settings hold now. */
   secrets: readonly string[];
   isIgnored: IgnoreMatcher;
   /** When plugins and MCP servers were last loaded. */
@@ -42,12 +42,19 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
 ]);
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
 
+/** Where an address starts in a name. A web address connects without `//` and with `\\` too. */
+const ADDRESS = /(?:http|ws)s?:(?=\S)|(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i;
+/** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
+const KEY_RUN_CHARS = 8;
+
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
 /** The session file is in the plugin folder, which no tool can read; its name or id says nothing about a problem. */
 const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
 export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
+  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
+  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : addressToHost(name));
   // What is in an ignored folder is counted, not listed.
   const plugins = input.plugins
     .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
@@ -55,19 +62,20 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
       const forModel = (item: PluginReportItem): PluginReportItem => skillReportForModel(item, plugin.rootPath, options.isIgnored);
       return {
         ...plugin,
+        name: plugin.builtin ? plugin.name : visible(plugin.name),
         skills: plugin.skills.filter((skill) => !skill.filePath || !options.isIgnored(skill.filePath)),
         skillReports: plugin.skillReports.map(forModel),
         reports: plugin.reports.map(forModel),
       };
     });
   const privatePlugins = input.plugins.length - plugins.length;
-  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : name);
   const { diagnostics, catalog } = input;
   const servers = diagnostics.resources.mcpServers;
   const report = buildDoctorReport({
     ...input,
     plugins,
+    // A profile name can hold a quote, and this sentence has only one name in it.
+    lostProfile: input.lostProfile?.replace(/"([\s\S]+)"/, (_all, name: string) => `"${visible(name)}"`),
     pluginsFolder: visible(input.pluginsFolder),
     catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
     diagnostics: {
@@ -77,6 +85,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
         ...diagnostics.resources,
         mcpServers: servers.map((server) => ({
           ...server,
+          serverName: visible(server.serverName),
           url: hostOnly(server.url),
           ...(server.status === "error" ? { error: failure(server.error, server.errorCategory), errorCategory: undefined } : {}),
           // The server writes the scope; that one is set is enough here.
@@ -92,6 +101,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
   // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
   const secrets = options.secrets.map(plain).filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH).sort((left, right) => right.length - left.length);
+  const settingsRuns = keyRuns([...options.secrets, ...[...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)].flatMap(serverTexts)]);
   const value = (text: string): string => {
     // Our own sentences put every name in quotes.
     const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
@@ -99,7 +109,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
     const readable = plain(named.replace(URL_PATTERN, "$1$2"));
     const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable).replace(URL_PATTERN, "$1$2");
-    return redactText(known, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
+    return redactText(withoutKeyRuns(known, settingsRuns), { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
   const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ? label + value(visible(name)) : value(name)));
@@ -168,6 +178,56 @@ function decodeCodes(codes: string): string {
   } catch {
     return codes;
   }
+}
+
+/** A name ends at the host of an address in it. No rule can tell where the path stops: it can hold a space or a quote. */
+function addressToHost(name: string): string {
+  // A URL parser drops these too.
+  const text = plain(name).replace(/[\t\r\n]+/g, "");
+  const at = text.search(ADDRESS);
+  return at < 0 ? name : text.slice(0, at) + hostOnly(text.slice(at));
+}
+
+/** What a server's settings hold beside its host: a package file and an address can both have a key in them. */
+function serverTexts(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
+  const headers = Object.values(server.headers ?? {});
+  try {
+    const { username, password, pathname, search, hash } = new URL(server.url);
+    return [...headers, username, password, pathname + search + hash];
+  } catch {
+    return [...headers, server.url];
+  }
+}
+
+/** Every run of `KEY_RUN_CHARS` characters in the settings. */
+function keyRuns(texts: readonly string[]): ReadonlySet<string> {
+  const runs = new Set<string>();
+  for (const text of texts.map(plain)) {
+    for (let at = 0; at + KEY_RUN_CHARS <= text.length; at += 1) runs.add(text.slice(at, at + KEY_RUN_CHARS));
+  }
+  return runs;
+}
+
+/**
+ * Cuts what the text shares with the settings when it has a digit. A key can stand
+ * in a cookie, in JSON, or in a path, so nothing here reads the format around it.
+ * A harmless `eu-west-1` goes too; a key with no digit stays, unless the settings
+ * hold it as a secret.
+ */
+function withoutKeyRuns(text: string, runs: ReadonlySet<string>): string {
+  let result = "";
+  let shared = "";
+  let sharedEnd = 0;
+  for (let at = 0; at <= text.length; at += 1) {
+    if (runs.has(text.slice(at, at + KEY_RUN_CHARS))) sharedEnd = at + KEY_RUN_CHARS;
+    if (at < sharedEnd) {
+      shared += text.charAt(at);
+      continue;
+    }
+    result += (/\d/.test(shared) ? REDACTED_VALUE : shared) + text.charAt(at);
+    shared = "";
+  }
+  return result;
 }
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */

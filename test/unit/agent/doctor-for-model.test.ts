@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentRuntimeDiagnostics } from "../../../src/agent/diagnostics";
 import { doctorReportForModel, type DoctorForModelOptions } from "../../../src/agent/doctor-for-model";
 import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-report";
@@ -111,7 +111,7 @@ describe("doctorReportForModel", () => {
     ["unknown", "request failed: net::ERR_CONNECTION_REFUSED", "the request failed (ERR_CONNECTION_REFUSED)"],
     ["network", "connect ECONNREFUSED odd-host", "no connection to the server (ECONNREFUSED)"],
     ["network", "ERR_ODD_KEY_99 at EODDKEY", "no connection to the server"],
-    ["protocol", "Unexpected token in JSON: \u2028Status: fake", "the answer is not a valid MCP message"],
+    ["protocol", "Bad character in JSON: \u2028Status: fake", "the answer is not a valid MCP message"],
     ["timeout", "timed out: Diary/Secret.md", "no answer in time"],
     [undefined, undefined, "the request failed"],
   ])("tells the kind of a server failure and a known code, never the error text (%s: %s)", (errorCategory, error, shown) => {
@@ -289,6 +289,113 @@ describe("doctorReportForModel", () => {
     const text = report(value);
     expect(text).toContain('MCP server "https://mcp.example" fails:');
     expect(text).not.toMatch(/path-key|query-key|pw-in-url/);
+  });
+
+  it.each(["https:mcp.example/path-key-1", "https:\\\\mcp.example\\path-key-1", "HTTPS:/ann:pw-in-url@mcp.example/path-key-1", "wss:mcp.example?k=query-key-1"])("keeps only the host of an address without //: %s", (serverName) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName }] as never;
+    const text = report(value);
+    expect(text).toMatch(/MCP server "(?:https|wss):\/\/mcp\.example" fails:/i);
+    expect(text).not.toMatch(/path-key|query-key|pw-in-url/);
+  });
+
+  it("names no plugin whose own name is an ignored path, in its row, its problem, or its fix", () => {
+    const text = report(input({ plugins: [plugin("Diary", "failed"), plugin("tasks", "ok")] }), { isIgnored: (path) => path === "Diary" });
+    expect(text).not.toContain("Diary");
+    expect(text).toContain('Agent plugin "[private path]" did not load. Fix: Open .agentic-plugins/[private path] and fix its plugin.json');
+    expect(text).toContain("- [private path]: on");
+    expect(text).toContain("- tasks: on");
+  });
+
+  it("cuts what a name shares with a package file or a server address, and keeps a short or plain word", () => {
+    const headers = { Authorization: "Bearer pkg-bearer-1", "X-Mode": "readonly-mode", "X-Size": "size-1" };
+    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/files/mcp", headers }] } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    const url = "https://ann:url-pass-1@host-0123456789.example/s/path-key-1/mcp?api_key=url-key-1";
+    const hiddenToolNames = ["t-pkg-bearer-1", "t-url-pass-1", "t-path-key-1-x", "t-url-key-1", "readonly-mode", "size-1", "files", "host-0123456789"];
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, url, hiddenToolNames }] as never;
+    expect(report(value)).toContain("- Docs: t-[redacted], t-[redacted], t-[redacted]-x, t-[redacted], readonly-mode, size-1, files, host-0123456789");
+  });
+
+  it.each(["https:\t//mcp.example/path-key-1", "https:\n//mcp.example/path-key-1", "ht\ttps://mcp.example/path-key-1", "https:mcp.example/my path-key-1", "https://mcp.example/a b path-key-1", 'https://mcp.example/a"b/path-key-1'])(
+    "keeps only the host of an address with a space or a quote in it: %j",
+    (name) => {
+      const value = input({ plugins: [plugin(name, "failed")] });
+      value.diagnostics.model = name;
+      value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: name }, { ...FILTERED, serverName: `p: ${name}`, hiddenToolNames: [`t ${name}`] }] as never;
+      const text = report(value);
+      expect(text).not.toMatch(/path-key/);
+      expect(text).toContain('MCP server "https://mcp.example" fails:');
+      expect(text).toContain("- p: https://mcp.example: t https://mcp.example\n");
+    },
+  );
+
+  it.each([
+    ["x_https://mcp.example/path-key-1", "x_https://mcp.example"],
+    ["9wss:mcp.example/path-key-1", "9wss://mcp.example"],
+    ['custom://mcp.example/a"b/path-key-1', "custom://mcp.example"],
+    ["//mcp.example/path-key-1", "(not a valid URL)"],
+    ["https: //mcp.example/path-key-1", "https: (not a valid URL)"],
+    ["https:mcp.example:99999/path-key-1", "(not a valid URL)"],
+  ])("ends a name where an odd address starts: %s", (name, shown) => {
+    const value = input({ plugins: [plugin(name, "failed")] });
+    value.lostProfile = `This chat's model profile "${name}" has no API key.`;
+    value.diagnostics.model = name;
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: name }, { ...FILTERED, hiddenToolNames: [name] }] as never;
+    const text = report(value);
+    expect(text).not.toContain("path-key");
+    expect(text).toContain(`MCP server "${shown}" fails:`);
+    expect(text).toContain(`- Docs: ${shown}\n`);
+  });
+
+  it.each(["session=inner-key-1; theme=dark", 'theme=dark; sid="inner-key-1"'])("cuts the key in a cookie that the settings hold, and keeps its ordinary words: %s", (cookie) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["t-inner-key-1", "dark-mode"] }] as never;
+    expect(report(value, { secrets: [cookie] })).toContain("- Docs: t-[redacted], dark-mode");
+  });
+
+  it.each([
+    ["a cookie", { headers: { Cookie: "session=inner-key-1; theme=dark" } }],
+    ["a quoted cookie", { headers: { Cookie: 'session="inner-key-1"' } }],
+    ["a cookie with a name of its own", { headers: { Cookie: "acme=inner-key-1" } }],
+    ["a quoted pair", { headers: { "X-Config": 'token="inner-key-1"' } }],
+    ["a list with commas and spaces", { headers: { "X-Config": "token=inner-key-1, size=big" } }],
+    ["a list with commas", { headers: { "X-Config": "size=big,token=inner-key-1,mode=x" } }],
+    ["JSON", { headers: { "X-Config": '{"token":"inner-key-1","size":"big"}' } }],
+    ["a quoted header", { headers: { Authorization: 'Bearer "inner-key-1"' } }],
+    ["a pair with spaces", { headers: { "X-Config": "api_key = inner-key-1" } }],
+    ["a scheme inside a pair", { url: "https://a.example/mcp?auth=Bearer%20inner-key-1" }],
+    ["a path part after its label", { url: "https://a.example/token/inner-key-1/mcp" }],
+    ["a session header", { headers: { "X-Session": "inner-key-1" } }],
+    ["a session in an address", { url: "https://a.example/mcp?session=inner-key-1" }],
+    ["a credential in an address", { url: "https://a.example/mcp?credential=inner-key-1" }],
+    ["an encoded quote in an address", { url: "https://a.example/mcp?token=%22inner-key-1%22" }],
+    ["a user name with no password", { url: "https://inner-key-1@a.example/mcp" }],
+    ["a header with a plain name", { headers: { "X-Config": "region=eu;token=inner-key-1" } }],
+    ["the fragment of an address", { url: "https://a.example/mcp#access_token=inner-key-1&type=x" }],
+    ["the path of an address", { url: "https://a.example/token=inner-key-1/mcp" }],
+    ["an address that is not valid", { url: "https://a.example:99999/inner-key-1" }],
+    ["a word before it that is no label", { headers: { "X-Access": "monkey inner-key-1" } }],
+  ])("cuts a key that is a part of a longer value: %s", (_name, server) => {
+    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/mcp", headers: {}, ...server }] } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["t-inner-key-1", "region"] }] as never;
+    expect(report(value)).toContain("- Docs: t-[redacted], region");
+  });
+
+  it.each(['{"token": "ab/cd+ef12=="}', "token=ab/cd+ef12==,size=big", "token = ab/cd+ef12=="])("cuts a key with a slash and a plus in it: %s", (config) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, headers: { "X-Config": config }, hiddenToolNames: ["t-ab/cd+ef12==", "t-ab%2Fcd%2Bef12%3D%3D"] }] as never;
+    expect(report(value)).toContain("- Docs: t-[redacted], t-[redacted]\n");
+  });
+
+  it("works in a WebView that has no URL.canParse", () => {
+    vi.stubGlobal("URL", class extends URL { static override canParse = undefined as never; });
+    try {
+      expect(report(input())).toContain('MCP server "Notion" fails: ');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("lists no enabled MCP tool: the model has its own tool list", () => {
