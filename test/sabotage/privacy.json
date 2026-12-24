@@ -103,8 +103,8 @@
     "fix": "review of e6ca15b (#821)",
     "bug": "a server named by an address without // keeps its path and key in the diagnostics report",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "text.replace(WEB_SCHEME, \"$1://\").replace(",
-    "new": "text.replace("
+    "old": "(?:(?:https?|wss?):(?=\\S)|[a-z]",
+    "new": "(?:[a-z]"
   },
   {
     "id": "DIAG-ignored-plugin-name-kept",

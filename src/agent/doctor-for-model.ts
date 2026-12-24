@@ -40,11 +40,10 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
   "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_SSL_PROTOCOL_ERROR",
   "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENOTFOUND", "ETIMEDOUT",
 ]);
-/** A web address connects without `//` and with `\\` too: `hostsOnly` writes it in full first. */
-const WEB_SCHEME = /\b(https?|wss?):[\\/]*(?=[^\s\\/])/gi;
+/** A web address connects without `//` too. */
 const ADDRESS = /\b(?:(?:https?|wss?):(?=\S)|[a-z][a-z0-9+.-]*:\/\/)/i;
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
-const hostsOnly = (text: string): string => text.replace(WEB_SCHEME, "$1://").replace(URL_PATTERN, "$1$2");
+const hostsOnly = (text: string): string => text.replace(URL_PATTERN, "$1$2");
 
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
