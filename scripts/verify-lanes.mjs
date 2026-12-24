@@ -88,6 +88,7 @@ export function staticSteps() {
     step("typecheck", NODE, [TSC7, "-noEmit"]),
     step("e2e typecheck", NODE, [TSC7, "-p", "config/tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),
+    step("svelte typecheck", bin("svelte-check"), ["--tsconfig", "config/tsconfig.svelte.json", "--fail-on-warnings"]),
     step("lint", bin("eslint"), ["-c", "config/eslint.config.mjs", "."]),
     step("sonar", NODE, ["scripts/check-sonar.mjs"]),
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),

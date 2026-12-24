@@ -154,7 +154,7 @@ const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ["src/main.ts"],
   bundle: true,
-  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate, codemodeWorkerSource, svelteEsbuild],
+  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate, codemodeWorkerSource, svelteEsbuild({ production })],
   external: [
     "obsidian",
     "electron",

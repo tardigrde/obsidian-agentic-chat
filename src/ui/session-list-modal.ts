@@ -17,7 +17,7 @@ export class SessionListModal extends Modal {
 
   constructor(
     app: App,
-    private readonly sessions: SessionInfo[],
+    private sessions: SessionInfo[],
     private readonly activePath: string | null,
     private readonly callbacks: SessionListCallbacks,
   ) {
@@ -32,6 +32,10 @@ export class SessionListModal extends Modal {
       props: {
         modal: this,
         sessions: this.sessions,
+        // Keep the current list, for when this window opens again.
+        changed: (sessions: SessionInfo[]) => {
+          this.sessions = sessions;
+        },
         activePath: this.activePath,
         load: (session: SessionInfo) => {
           this.callbacks.load(session);

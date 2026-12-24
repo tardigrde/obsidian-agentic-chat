@@ -166,6 +166,15 @@
     "fix": "#818"
   },
   {
+    "id": "UI-history-reopen-shows-deleted",
+    "claim": "NONE",
+    "bug": "The history window keeps its first list, so a deleted conversation is back when the same window opens again.",
+    "path": "src/ui/session-list.svelte",
+    "old": "    changed(next);\n",
+    "new": "",
+    "fix": "#822 review"
+  },
+  {
     "id": "UI-blocked-send-loses-text-after-tab-switch",
     "claim": "NONE",
     "fix": "1.3.0 group G",

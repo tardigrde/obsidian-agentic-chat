@@ -10,6 +10,8 @@
   interface Props {
     modal: Modal;
     sessions: SessionInfo[];
+    /** Reports the list after a delete or a rename. */
+    changed: (sessions: SessionInfo[]) => void;
     activePath: string | null;
     load: (session: SessionInfo) => void;
     deleteSession: (session: SessionInfo) => Promise<void>;
@@ -19,8 +21,7 @@
   /** How long after the last keystroke the search re-filters the list. */
   const SEARCH_DEBOUNCE_MS = 150;
 
-  // `sessions` is reassigned here on a delete or a rename; the caller's array stays as it is.
-  let { modal, sessions, activePath, load, deleteSession, renameSession }: Props = $props();
+  let { modal, sessions, changed, activePath, load, deleteSession, renameSession }: Props = $props();
   let query = $state("");
   const rows = $derived(sessionRows(sessions, query, activePath));
 
@@ -28,6 +29,12 @@
   const searchable = untrack(() => sessions.length > 1);
   /** True while a delete confirm is open: a second tap must not stack another one. */
   let confirmingDelete = false;
+
+  /** Every change to the list goes through here; the caller's array stays as it is. */
+  function update(next: SessionInfo[]): void {
+    sessions = next;
+    changed(next);
+  }
 
   function searchField(input: HTMLInputElement): () => void {
     let timer: number | undefined;
@@ -57,14 +64,14 @@
     const index = sessions.findIndex((entry) => entry.path === session.path);
     if (!confirmed || index < 0) return;
     // Optimistically drop the row first: keeps the list responsive.
-    sessions = removeSessionByPath(sessions, session.path);
+    update(removeSessionByPath(sessions, session.path));
     try {
       await deleteSession(session);
     } catch (error) {
       console.error("Agentic chat: failed to delete session", error);
       // The optimistic removal was wrong — the session still exists. Put the
       // row back so the list matches reality and tell the user it failed.
-      sessions = restoreSessionAt(sessions, session, index);
+      update(restoreSessionAt(sessions, session, index));
       showErrorNotice("Failed to delete conversation.");
     }
   }
@@ -74,7 +81,7 @@
       await renameSession(session, name);
       // Only update the in-memory name once the rename actually persisted.
       Object.assign(session, applySessionRename(session, name));
-      sessions = [...sessions];
+      update([...sessions]);
     } catch (error) {
       console.error("Agentic chat: failed to rename session", error);
       showErrorNotice("Failed to rename conversation.");

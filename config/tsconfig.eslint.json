@@ -2,6 +2,7 @@
   "extends": "../tsconfig.json",
   "include": [
     "../src/**/*.ts",
+    "../src/**/*.svelte",
     "../test/**/*.ts",
     "../scripts/**/*.ts",
     "../config/vitest.config.ts",
