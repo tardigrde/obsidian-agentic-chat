@@ -61,6 +61,9 @@ export interface PreparedTurn {
 export class AgentRuntimeResourceState {
   private resources: AgentRuntimeResources = EMPTY_AGENT_RUNTIME_RESOURCES;
   private reloadedAt: string | null = null;
+  private reloadsStarted = 0;
+  /** The reload that `resources` comes from. */
+  private reloadShown = 0;
   private readonly loadedTools = new LoadedToolSet();
   private lastBuild: AgentParentTools | null = null;
   /** The subagent tool of the last turn, so a readout builds the same tool list. */
@@ -112,7 +115,8 @@ export class AgentRuntimeResourceState {
     // its load(): that reload prunes plugin settings and saves, and the runtime
     // reloads at startup and after every invalidation.
     const plugins = this.options.plugins?.peekLoaded() ?? undefined;
-    this.resources = await loadAgentRuntimeResources(
+    const reload = ++this.reloadsStarted;
+    const loaded = await loadAgentRuntimeResources(
       this.options.app,
       this.options.getSettings(),
       this.options.webFetch,
@@ -122,6 +126,10 @@ export class AgentRuntimeResourceState {
       this.options.plugins?.hasRetainedImportBackup?.() === true,
       signal,
     );
+    // Reloads can overlap: an older one that ends last must not bring back what it read before a change.
+    if (reload < this.reloadShown) return this.resources;
+    this.reloadShown = reload;
+    this.resources = loaded;
     this.reloadedAt = new Date().toISOString();
     return this.resources;
   }

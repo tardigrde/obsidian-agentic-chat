@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { rm } from "node:fs/promises";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { App, DataAdapter } from "obsidian";
@@ -120,6 +120,30 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.getSubagents()).toEqual([]);
     expect(state.isPathIgnored("Private/secret.md")).toBe(false);
     expect(state.prepareTurn(settings(), "test/model").tools.map((tool) => tool.name)).not.toContain("subagent");
+  });
+
+  it("keeps the newest load when an older reload ends last", async () => {
+    const app = await seededApp();
+    const { adapter } = app.vault;
+    const read = adapter.read.bind(adapter);
+    let finishOld = (): void => {};
+    let first = true;
+    adapter.read = async (path) => {
+      if (path !== "AGENTS.md" || !first) return read(path);
+      first = false;
+      await new Promise<void>((resolve) => (finishOld = resolve));
+      return "# Old instructions";
+    };
+    const { state } = makeState(app, settings());
+    const older = state.reload();
+    await vi.waitFor(() => expect(first).toBe(false));
+    await state.reload();
+    const newest = state.current;
+    finishOld();
+    // The caller of the older reload gets the newest state too.
+    expect(await older).toBe(newest);
+    expect(state.current).toBe(newest);
+    expect(newest.instructionsOverlay).toContain("be precise");
   });
 
   it("reloads skills, subagents, instructions, and ignore rules", async () => {
