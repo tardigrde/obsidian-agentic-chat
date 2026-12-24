@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
+import { svelteVite } from "../scripts/lib/svelte-plugin.mjs";
 
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
@@ -17,6 +18,7 @@ export default defineConfig({
     projects: [
       {
         // Logic, against the plain Obsidian mock. No DOM: rendering lives in the `ui` project.
+        plugins: [svelteVite],
         resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts"), "codemode-worker-source": here("../test/mocks/codemode-worker-source.ts") } },
         test: {
           name: "unit",
@@ -29,6 +31,7 @@ export default defineConfig({
       {
         // Rendering: a real DOM (happy-dom) with Obsidian's element helpers
         // (createDiv, addClass, setIcon, Modal, ItemView). See test/ui/support/.
+        plugins: [svelteVite],
         resolve: { alias: { obsidian: here("../test/ui/support/obsidian-dom.ts"), "codemode-worker-source": here("../test/mocks/codemode-worker-source.ts") } },
         test: {
           name: "ui",
