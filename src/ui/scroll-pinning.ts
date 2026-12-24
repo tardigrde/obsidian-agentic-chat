@@ -16,7 +16,7 @@ type ScheduledScroll = "none" | "follow" | "force";
 /** Keeps a message pane at the bottom until the reader scrolls away from it. */
 export class ScrollPin {
   private pinned = true;
-  private userIntent = false;
+  /** Runs for 250 ms after a user scroll gesture: only a scroll in that window may unpin. */
   private userIntentTimer: number | null = null;
   /**
    * The scroll queued for the next frame: `none`, `follow` (only if still
@@ -28,10 +28,8 @@ export class ScrollPin {
   constructor(private readonly el: HTMLElement) {}
 
   markUserScrollIntent(): void {
-    this.userIntent = true;
     this.dispose();
     this.userIntentTimer = window.setTimeout(() => {
-      this.userIntent = false;
       this.userIntentTimer = null;
     }, 250);
   }
@@ -39,7 +37,6 @@ export class ScrollPin {
   /** A fresh transcript opens pinned to the latest message (A02-M15). */
   reset(): void {
     this.pinned = true;
-    this.userIntent = false;
     this.dispose();
   }
 
@@ -48,7 +45,7 @@ export class ScrollPin {
       this.pinned = true;
       return;
     }
-    if (this.userIntent) this.pinned = false;
+    if (this.userIntentTimer !== null) this.pinned = false;
   }
 
   scrollToBottom(options: { force?: boolean } = {}): void {

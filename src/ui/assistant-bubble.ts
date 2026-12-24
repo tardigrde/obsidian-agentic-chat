@@ -40,9 +40,12 @@ export interface BubbleActions {
  *   thinking | thought ──error with an empty trace──▶ dropped
  *
  * `dropped` is terminal: a late delta must not mount an entry that can never
- * settle. The entry's DOM exists exactly in `thinking` and `thought`.
+ * settle. The entry, and the segment that holds its row, exist exactly in
+ * `thinking` and `thought`.
  */
-export type ReasoningPillPhase = "none" | "thinking" | "thought" | "dropped";
+type Reasoning =
+  | { phase: "none" | "dropped" }
+  | { phase: "thinking" | "thought"; entry: ReasoningEntry; segment: ActivityLine };
 
 /**
  * Owns the DOM of one assistant message: its text, error, sources, and turn
@@ -53,8 +56,7 @@ export class AssistantBubble {
   private readonly el: HTMLElement;
   private readonly textEl: HTMLElement;
   private readonly actionsEl: HTMLElement;
-  private reasoning: ReasoningEntry | null = null;
-  private reasoningPhaseValue: ReasoningPillPhase = "none";
+  private reasoning: Reasoning = { phase: "none" };
   private markdown = "";
   private copyText = "";
   // Where each step started: the bubble that owned the text before its call.
@@ -63,14 +65,11 @@ export class AssistantBubble {
   private pendingText = "";
   private pendingReasoning = "";
   private flushHandle: number | null = null;
-  private finalized = false;
   private retryMessageId: number | undefined;
 
   // Segments this message wrote steps into; a step's later events go to its own.
   private readonly segments: ActivityLine[] = [];
   private pastText = false;
-  // The segment that holds this message's reasoning row.
-  private reasoningSegment: ActivityLine | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -100,8 +99,13 @@ export class AssistantBubble {
   }
 
   /** Where this message's reasoning is in its lifecycle. */
-  get reasoningPhase(): ReasoningPillPhase {
-    return this.reasoningPhaseValue;
+  get reasoningPhase(): Reasoning["phase"] {
+    return this.reasoning.phase;
+  }
+
+  /** The reasoning rendered so far; the pending buffer is not in it. */
+  private get reasoningText(): string {
+    return "entry" in this.reasoning ? this.reasoning.entry.text : "";
   }
 
   /** Whether the message rendered any answer text. */
@@ -123,7 +127,7 @@ export class AssistantBubble {
   liveSnapshot(): { text: string; reasoning: string } {
     return {
       text: this.markdown || `${this.textEl.textContent ?? ""}${this.pendingText}`,
-      reasoning: `${this.reasoning?.text ?? ""}${this.pendingReasoning}`,
+      reasoning: `${this.reasoningText}${this.pendingReasoning}`,
     };
   }
 
@@ -139,29 +143,22 @@ export class AssistantBubble {
     if (this.markdown) return;
     this.pendingText += delta;
     // The answer has started, so the reasoning is done.
-    if (this.reasoningPhaseValue === "thinking") this.settleReasoning();
+    this.settleReasoning();
     this.scheduleFlush();
   }
 
   appendReasoning(delta: string): void {
     // After an error dropped the empty entry, a late delta must not remount it.
-    if (this.markdown || this.reasoningPhaseValue === "dropped") return;
-    if (this.reasoningPhaseValue === "none") this.ensureReasoning();
+    if (this.markdown || this.reasoning.phase === "dropped") return;
+    this.beginThinking();
     this.pendingReasoning += delta;
     this.scheduleFlush();
   }
 
   /** message_start: the message is thinking until text or reasoning arrives. */
   beginThinking(): void {
-    if (this.markdown || this.reasoningPhaseValue !== "none") return;
-    this.ensureReasoning();
-  }
-
-  private ensureReasoning(): void {
-    if (this.reasoningPhaseValue !== "none") return;
-    this.reasoningPhaseValue = "thinking";
-    this.reasoningSegment = this.activity;
-    this.reasoning = this.activity.addReasoning();
+    if (this.markdown || this.reasoning.phase !== "none") return;
+    this.reasoning = { phase: "thinking", entry: this.activity.addReasoning(), segment: this.activity };
   }
 
   private scheduleFlush(): void {
@@ -182,10 +179,10 @@ export class AssistantBubble {
       this.pendingText = "";
       changed = true;
     }
-    if (this.pendingReasoning && this.reasoning) {
-      this.reasoning.append(this.pendingReasoning);
+    if (this.pendingReasoning && "entry" in this.reasoning) {
+      this.reasoning.entry.append(this.pendingReasoning);
       this.pendingReasoning = "";
-      (this.reasoningSegment ?? this.activity).touch();
+      this.reasoning.segment.touch();
       changed = true;
     }
     if (changed) {
@@ -213,28 +210,28 @@ export class AssistantBubble {
    * entry next to the error. Remove the empty entry for good.
    */
   private dropEmptyReasoning(): void {
-    if (!this.reasoning || (this.reasoningPhaseValue !== "thinking" && this.reasoningPhaseValue !== "thought")) return;
+    if (!("entry" in this.reasoning)) return;
     // Deltas wait for the next frame; replay and a same-frame error reach here
     // before the flush, so count the buffer as content too.
-    if (this.pendingReasoning.trim() || this.reasoning.text.trim()) return;
-    this.reasoningPhaseValue = "dropped";
-    this.reasoning.remove();
-    this.reasoning = null;
-    (this.reasoningSegment ?? this.activity).touch();
+    if (this.pendingReasoning.trim() || this.reasoningText.trim()) return;
+    const { entry, segment } = this.reasoning;
+    this.reasoning = { phase: "dropped" };
+    entry.remove();
+    segment.touch();
   }
 
   /** Settle the reasoning entry (`Thought for 3s:`). Idempotent. */
   private settleReasoning(): void {
-    if (this.reasoningPhaseValue !== "thinking" || !this.reasoning) return;
-    this.reasoningPhaseValue = "thought";
-    this.reasoning.settle();
-    (this.reasoningSegment ?? this.activity).touch();
+    if (this.reasoning.phase !== "thinking") return;
+    this.reasoning = { ...this.reasoning, phase: "thought" };
+    this.reasoning.entry.settle();
+    this.reasoning.segment.touch();
   }
 
   startStep(id: string, name: string, rawArgs: string): void {
     this.stepAnchors.set(id, this.el);
     // A tool call means the text before it is done; settle the reasoning too.
-    if (this.reasoningPhaseValue === "thinking" && (this.pendingReasoning.trim() || this.reasoning?.text.trim())) this.settleReasoning();
+    if (this.pendingReasoning.trim() || this.reasoningText.trim()) this.settleReasoning();
     // Text then a tool call: the row belongs below the text, in a new segment.
     if (this.hasText && !this.pastText && this.actions.nextSegment) {
       this.pastText = true;
@@ -289,7 +286,7 @@ export class AssistantBubble {
     this.textEl.empty();
     this.textEl.removeClass("is-streaming");
     this.textEl.addClass("markdown-rendered");
-    this.finalizeChrome();
+    this.settleReasoning();
     await renderAssistantMarkdown(this.textEl, app, component, markdown, {
       allowRemoteImages: options.allowRemoteImages === true,
       onOpenExternalLink: this.actions.onOpenExternalLink,
@@ -305,12 +302,6 @@ export class AssistantBubble {
     }
     this.flushBuffers();
     this.syncTextEmpty();
-    this.finalizeChrome();
-  }
-
-  private finalizeChrome(): void {
-    if (this.finalized) return;
-    this.finalized = true;
     this.settleReasoning();
   }
 

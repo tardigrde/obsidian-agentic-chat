@@ -45,7 +45,7 @@ export interface TranscriptHistoryView {
   turnUsage: Usage | null;
   turnClock: number | undefined;
   bubble: AssistantBubble | null;
-  activity: ActivityLine | null;
+  readonly activity: ActivityLine | null;
   compactionCard: HTMLElement | null;
   lastCompactionCard: HTMLElement | null;
   resetSegments(): void;

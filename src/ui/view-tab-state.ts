@@ -31,36 +31,38 @@ export interface SavedTabsDeps {
 
 /** Keeps the view state in step with the open tabs, and restores it once. */
 export class SavedTabs {
-  /** False until Obsidian handed back the stored state, so a fresh view cannot overwrite it. */
-  private loaded = false;
-  /** The stored tabs while they load: the layout keeps them, not the half-built list. */
-  private restoring: ViewTabState | undefined;
+  /**
+   * `unread` until Obsidian handed back the stored state, so a fresh view cannot
+   * overwrite it. While the stored tabs load it holds them: the layout keeps them,
+   * not the half-built list. Then `live`, for good.
+   */
+  private phase: "unread" | ViewTabState | "live" = "unread";
   private saved = "";
 
   constructor(private readonly deps: SavedTabsDeps) {}
 
   state(): ViewTabState {
-    return this.restoring ?? this.open();
+    return typeof this.phase === "object" ? this.phase : this.open();
   }
 
   /** True while the stored tabs load: a send now would reach a tab the restore replaces. */
   isRestoring(): boolean {
-    return this.restoring !== undefined;
+    return typeof this.phase === "object";
   }
 
   async load(state: unknown): Promise<void> {
-    const stored = this.loaded ? undefined : parseViewTabState(state, MAX_TABS);
-    this.restoring = stored;
+    if (this.phase === "live") return;
+    const stored = parseViewTabState(state, MAX_TABS);
+    if (stored) this.phase = stored;
     try {
       if (stored) await this.deps.restore(stored);
     } finally {
-      this.restoring = undefined;
-      this.loaded = true;
+      this.phase = "live";
     }
   }
 
   changed(): void {
-    if (!this.loaded) return;
+    if (this.phase !== "live") return;
     const next = JSON.stringify(this.open());
     if (next === this.saved) return;
     this.saved = next;

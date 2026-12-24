@@ -27,37 +27,32 @@ export function rewindHint(after: readonly AgentMessage[]): string {
  * effects; this class owns which turn is being edited and what draft Esc restores.
  */
 export class PromptEditState {
-  private activeIndex: number | null = null;
-  private draftBeforeEdit: string | null = null;
+  /** The turn being edited and the composer text from before the edit; null when none is open. */
+  private edit: { index: number; draft: string } | null = null;
 
   get index(): number | null {
-    return this.activeIndex;
+    return this.edit?.index ?? null;
   }
 
   /** The composer text from before the edit, which Esc restores. */
   get draft(): string {
-    return this.draftBeforeEdit ?? "";
+    return this.edit?.draft ?? "";
   }
 
   get isEditing(): boolean {
-    return this.activeIndex !== null;
+    return this.edit !== null;
   }
 
   begin(index: number, currentDraft: string): BeginPromptEditResult {
-    if (this.activeIndex === index) return { started: false, index: this.activeIndex };
-    if (this.activeIndex === null) this.draftBeforeEdit = currentDraft;
-    this.activeIndex = index;
-    return { started: true, index: this.activeIndex };
+    if (this.edit?.index === index) return { started: false, index };
+    // A move to another turn keeps the draft from before the first edit.
+    this.edit = { index, draft: this.edit?.draft ?? currentDraft };
+    return { started: true, index };
   }
 
   end(restoreDraft: boolean): EndPromptEditResult {
-    const wasEditing = this.activeIndex !== null;
-    const draft = this.draftBeforeEdit;
-    this.activeIndex = null;
-    this.draftBeforeEdit = null;
-    return {
-      ended: wasEditing,
-      draftToRestore: wasEditing && restoreDraft ? draft : null,
-    };
+    const edit = this.edit;
+    this.edit = null;
+    return { ended: edit !== null, draftToRestore: edit && restoreDraft ? edit.draft : null };
   }
 }
