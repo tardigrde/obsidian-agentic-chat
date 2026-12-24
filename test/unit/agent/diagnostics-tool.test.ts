@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { makeGatewayService, vaultBackedApp } from "../../support/agent-service-harness";
 import { AgentRuntimeResourceState } from "../../../src/agent/runtime-resource-state";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { ReadMemo } from "../../../src/vault/read-memo";
 import { fail, text, tool } from "../../support/fake-gateway";
 
@@ -22,26 +23,40 @@ describe("the diagnostics tool", () => {
     expect(toolNames(second)).toContain("diagnostics");
   });
 
-  it("tells the model why the last run failed, asks nobody, and holds no key", async () => {
+  it("tells the model what is broken and the fix, asks nobody, and saves no report", async () => {
     const confirmToolCall = vi.fn(async () => ({ approved: false, remember: false }));
+    const { app, vault } = vaultBackedApp();
+    vault.addDiskOnlyFolder(".agentic-plugins/broken");
+    vault.addDiskOnlyFile(".agentic-plugins/broken/plugin.json", "{");
     const { service, gateway, adapter } = await makeGatewayService({
+      turns: SEARCH_THEN_CALL,
+      settings: { plugins: { ...DEFAULT_SETTINGS.plugins, enabled: { broken: true } } },
+      app,
+      confirmToolCall,
+    });
+    await service.sendPrompt("what is wrong?");
+    expect(service.getMessages().find((message) => message.role === "toolResult" && message.toolName === "diagnostics")).toMatchObject({ isError: false });
+    const sent = JSON.stringify(gateway.chatRequests.at(-1)?.body);
+    expect(sent).toContain("did not load. Fix: Open .agentic-plugins/broken and fix its plugin.json");
+    expect(confirmToolCall).not.toHaveBeenCalled();
+    const { files } = await adapter.list("sessions");
+    expect((await adapter.read(files[0])).split("\n").filter((line) => line.includes('"type":"diagnostics"'))).toEqual([]);
+  });
+
+  it("holds no error of an earlier run: it can quote a key that the settings no longer hold", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
       turns: [fail(400, "the key odd.gateway.key is not allowed here"), ...SEARCH_THEN_CALL],
       settings: { openaiCompatibleApiKey: "odd.gateway.key" },
       app: vaultBackedApp().app,
-      confirmToolCall,
     });
     await service.sendPrompt("hello");
+    expect(service.getError()).toContain("is not allowed here");
+    settings.openaiCompatibleApiKey = "new.gateway.key";
     await service.sendPrompt("why did that fail?");
-    const result = service.getMessages().find((message) => message.role === "toolResult" && message.toolName === "diagnostics");
-    const report = JSON.stringify(result);
-    expect(result).toMatchObject({ isError: false });
-    expect(report).toContain("The last run ended in an error:");
-    expect(report).toContain("is not allowed here");
-    expect(report).not.toContain("odd.gateway.key");
-    expect(confirmToolCall).not.toHaveBeenCalled();
-    expect(JSON.stringify(gateway.chatRequests.at(-1)?.body)).toContain("The last run ended in an error:");
-    const { files } = await adapter.list("sessions");
-    expect((await adapter.read(files[0])).split("\n").filter((line) => line.includes('"type":"diagnostics"'))).toEqual([]);
+    const sent = JSON.stringify(gateway.chatRequests.at(-1)?.body);
+    expect(sent).not.toContain("odd.gateway.key");
+    expect(sent).not.toContain("is not allowed here");
+    expect(sent).toContain("The error of an earlier message is not in this report");
   });
 
   it("only reads: no settings save, no reload of plugins or servers", async () => {

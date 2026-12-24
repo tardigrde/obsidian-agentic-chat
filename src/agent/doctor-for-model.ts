@@ -1,4 +1,3 @@
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { REDACTED_VALUE, isSensitiveKey, redactText } from "../privacy/redaction";
 import type { IgnoreMatcher } from "../vault/ignore";
 import type { LoadedPlugin } from "../plugins/loader";
@@ -67,7 +66,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     ],
     { ...options, secrets: [...options.secrets, ...servers.flatMap((server) => urlKeys(server.url, server.serverName)), ...headerKeys(input.plugins)] },
   );
-  const line = (text: string): string => redactText(text, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n]+/g, " ");
+  const line = (text: string): string => redactText(text, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   // Cut by value first: a pattern or a length limit could split a secret, and the rest would no longer match.
   const value = (text: string): string => line(cut(text));
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
@@ -80,6 +79,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     ...report.problems.map((problem) => `- ${problem.severity}: ${value(problem.text)} Fix: ${line(problem.fix)}`),
     "",
     `Plugins and MCP servers as loaded at ${options.loadedAt ?? "(not loaded yet)"}. They load again when the user sends the next message, so a fix shows then, not in this turn.`,
+    "The error of an earlier message is not in this report. The chat shows it to the user, so ask for it if you need it.",
     "",
     "## Overview",
     ...rows(report.essentials),
@@ -182,19 +182,4 @@ function withDecoded(parts: readonly string[]): string[] {
       return [part];
     }
   });
-}
-
-/**
- * The error of the run before this one. The agent clears its error when a run
- * starts, so inside a turn the report would never show why the last one failed.
- */
-export function previousRunError(messages: readonly AgentMessage[]): string | null {
-  let inThisRun = true;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    // A user message right after a tool result is a steer into the same run.
-    if (message.role === "user") inThisRun &&= messages[index - 1]?.role === "toolResult";
-    else if (!inThisRun && message.role === "assistant") return message.stopReason === "error" ? (message.errorMessage ?? null) : null;
-  }
-  return null;
 }

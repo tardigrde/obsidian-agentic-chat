@@ -26,7 +26,7 @@ import { isToolDenied } from "./approval-policy";
 import { SKILL_TOOL_NAME } from "../tools/skill-tool";
 import { configuredSecretValues } from "../settings-secrets";
 import { collectDoctorInput, type DoctorSource } from "./doctor-input";
-import { doctorReportForModel, previousRunError } from "./doctor-for-model";
+import { doctorReportForModel } from "./doctor-for-model";
 import type { ScriptGate } from "../codemode/run-script-tool";
 import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
 
@@ -191,8 +191,8 @@ export class AgentRuntimeResourceState {
   private diagnosticsReport(source: DoctorSource): string {
     const settings = this.options.getSettings();
     const input = collectDoctorInput(source, settings, this.resources.plugins);
-    const { state } = input.diagnostics;
-    state.lastError ??= previousRunError(source.getMessages());
+    // The error of a run can quote a key that the settings no longer hold, so no cut would find it.
+    input.diagnostics.state.lastError = null;
     return doctorReportForModel(input, {
       secrets: configuredSecretValues(settings),
       isIgnored: (path) => this.isPathIgnored(path),
