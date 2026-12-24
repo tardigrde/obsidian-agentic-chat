@@ -1,9 +1,9 @@
 import type { McpErrorCategory } from "../mcp/errors";
 import type { PluginReportItem } from "../plugins/manifest";
 import { REDACTED_VALUE, redactText } from "../privacy/redaction";
+import { MIN_SECRET_LENGTH } from "../settings-secrets";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
-import { parseUrl, plain, reportSecrets } from "./doctor-secrets";
 
 /**
  * The `/doctor` report as text for the model (the `diagnostics` tool). It goes
@@ -16,7 +16,7 @@ import { parseUrl, plain, reportSecrets } from "./doctor-secrets";
  * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
-  /** Secret values the settings hold now. The report adds those of package files and server addresses. */
+  /** Secret values the settings hold now. */
   secrets: readonly string[];
   isIgnored: IgnoreMatcher;
   /** When plugins and MCP servers were last loaded. */
@@ -40,10 +40,12 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
   "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_SSL_PROTOCOL_ERROR",
   "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENOTFOUND", "ETIMEDOUT",
 ]);
-/** A web address connects without `//` too. */
-const ADDRESS = /\b(?:(?:https?|wss?):(?=\S)|[a-z][a-z0-9+.-]*:\/\/)/i;
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
-const hostsOnly = (text: string): string => text.replace(URL_PATTERN, "$1$2");
+
+/** Where an address starts in a name. A web address connects without `//` and with `\\` too. */
+const ADDRESS = /(?:http|ws)s?:(?=\S)|(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i;
+/** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
+const KEY_RUN_CHARS = 8;
 
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
@@ -72,6 +74,8 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const report = buildDoctorReport({
     ...input,
     plugins,
+    // A profile name can hold a quote, and this sentence has only one name in it.
+    lostProfile: input.lostProfile?.replace(/"([\s\S]+)"/, (_all, name: string) => `"${visible(name)}"`),
     pluginsFolder: visible(input.pluginsFolder),
     catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
     diagnostics: {
@@ -95,15 +99,17 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const sections = report.sections
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
-  const secrets = reportSecrets(options.secrets, [...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)]);
+  // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
+  const secrets = options.secrets.map(plain).filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH).sort((left, right) => right.length - left.length);
+  const settingsRuns = keyRuns([...options.secrets, ...[...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)].flatMap(serverTexts)]);
   const value = (text: string): string => {
     // Our own sentences put every name in quotes.
     const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
     // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
     // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
-    const readable = plain(hostsOnly(named));
-    const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable);
-    return redactText(hostsOnly(known), { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
+    const readable = plain(named.replace(URL_PATTERN, "$1$2"));
+    const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable).replace(URL_PATTERN, "$1$2");
+    return redactText(withoutKeyRuns(known, settingsRuns), { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
   const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ? label + value(visible(name)) : value(name)));
@@ -149,24 +155,89 @@ function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored
   return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
 }
 
+/** Enough for every spelling a person or a server writes; a hostile one must not loop for long. */
+const MAX_DECODE_PASSES = 8;
+
 /**
- * A name that has an address in it ends at the host. No rule can tell where the
- * path stops: a URL parser drops a tab or a line break, and accepts a space.
+ * One spelling for a name and a secret: percent codes decoded, also when encoded
+ * many times, and letters composed. A code that is no text stays as it is. Other
+ * disguises (fullwidth, HTML codes, invisible characters) are out of scope: CMD-18.
  */
+function plain(text: string): string {
+  let current = text;
+  for (let pass = 0; pass < MAX_DECODE_PASSES && current.includes("%"); pass += 1) {
+    // `%25252B` is `+` encoded three times: `%25` is the percent sign itself.
+    current = current.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%").replace(/%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi, decodeCodes);
+  }
+  return current.normalize("NFC");
+}
+
+function decodeCodes(codes: string): string {
+  try {
+    return decodeURIComponent(codes);
+  } catch {
+    return codes;
+  }
+}
+
+/** A name ends at the host of an address in it. No rule can tell where the path stops: it can hold a space or a quote. */
 function addressToHost(name: string): string {
+  // A URL parser drops these too.
   const text = plain(name).replace(/[\t\r\n]+/g, "");
   const at = text.search(ADDRESS);
-  if (at < 0) return name;
-  const address = text.slice(at);
-  const origin = parseUrl(address)?.origin ?? "null";
-  return text.slice(0, at) + (origin === "null" ? hostsOnly(address.split(/\s/, 1)[0]) : origin);
+  return at < 0 ? name : text.slice(0, at) + hostOnly(text.slice(at));
+}
+
+/** What a server's settings hold beside its host: a package file and an address can both have a key in them. */
+function serverTexts(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
+  const headers = Object.values(server.headers ?? {});
+  try {
+    const { username, password, pathname, search, hash } = new URL(server.url);
+    return [...headers, username, password, pathname + search + hash];
+  } catch {
+    return [...headers, server.url];
+  }
+}
+
+/** Every run of `KEY_RUN_CHARS` characters in the settings. */
+function keyRuns(texts: readonly string[]): ReadonlySet<string> {
+  const runs = new Set<string>();
+  for (const text of texts.map(plain)) {
+    for (let at = 0; at + KEY_RUN_CHARS <= text.length; at += 1) runs.add(text.slice(at, at + KEY_RUN_CHARS));
+  }
+  return runs;
+}
+
+/**
+ * Cuts what the text shares with the settings when it has a digit. A key can stand
+ * in a cookie, in JSON, or in a path, so nothing here reads the format around it.
+ * A harmless `eu-west-1` goes too; a key with no digit stays, unless the settings
+ * hold it as a secret.
+ */
+function withoutKeyRuns(text: string, runs: ReadonlySet<string>): string {
+  let result = "";
+  let shared = "";
+  let sharedEnd = 0;
+  for (let at = 0; at <= text.length; at += 1) {
+    if (runs.has(text.slice(at, at + KEY_RUN_CHARS))) sharedEnd = at + KEY_RUN_CHARS;
+    if (at < sharedEnd) {
+      shared += text.charAt(at);
+      continue;
+    }
+    result += (/\d/.test(shared) ? REDACTED_VALUE : shared) + text.charAt(at);
+    shared = "";
+  }
+  return result;
 }
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
 function hostOnly(address: string): string {
-  const origin = parseUrl(address)?.origin ?? "null";
-  // The origin of an address that is not a web address is the text "null".
-  return origin === "null" ? "(not a valid URL)" : origin;
+  try {
+    const { protocol, host } = new URL(address);
+    return host ? `${protocol}//${host}` : "(not a valid URL)";
+  } catch {
+    return "(not a valid URL)";
+  }
 }
 
 /** What the model reads in place of an error text from outside. */

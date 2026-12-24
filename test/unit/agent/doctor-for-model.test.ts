@@ -307,14 +307,14 @@ describe("doctorReportForModel", () => {
     expect(text).toContain("- tasks: on");
   });
 
-  it("cuts a key that only a package file or a server address holds out of every name", () => {
-    const headers = { Authorization: "Bearer pkg-bearer-key", "X-Api-Key": "pkg-key-1", "X-Region": "eu-west-1", "X-Trace": "pkg-trace-0123456789" };
-    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/context7-mcp/mcp", headers }] } as unknown as LoadedPlugin;
+  it("cuts what a name shares with a package file or a server address, and keeps a short or plain word", () => {
+    const headers = { Authorization: "Bearer pkg-bearer-1", "X-Mode": "readonly-mode", "X-Size": "size-1" };
+    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/files/mcp", headers }] } as unknown as LoadedPlugin;
     const value = input({ plugins: [packaged] });
-    const url = "https://ann:url-pw@b.example/s/0123456789abcdef-path/mcp?api_key=url-key-1&mode=readonly";
-    const hiddenToolNames = ["t-pkg-bearer-key", "t-pkg-key-1", "t-pkg-trace-0123456789", "t-url-pw", "t-0123456789abcdef-path", "t-url-key-1", "eu-west-1", "context7-mcp", "readonly"];
+    const url = "https://ann:url-pass-1@host-0123456789.example/s/path-key-1/mcp?api_key=url-key-1";
+    const hiddenToolNames = ["t-pkg-bearer-1", "t-url-pass-1", "t-path-key-1-x", "t-url-key-1", "readonly-mode", "size-1", "files", "host-0123456789"];
     value.diagnostics.resources.mcpServers = [{ ...FILTERED, url, hiddenToolNames }] as never;
-    expect(report(value)).toContain(`- Docs: ${"t-[redacted], ".repeat(6)}eu-west-1, context7-mcp, readonly`);
+    expect(report(value)).toContain("- Docs: t-[redacted], t-[redacted], t-[redacted]-x, t-[redacted], readonly-mode, size-1, files, host-0123456789");
   });
 
   it.each(["https:\t//mcp.example/path-key-1", "https:\n//mcp.example/path-key-1", "ht\ttps://mcp.example/path-key-1", "https:mcp.example/my path-key-1", "https://mcp.example/a b path-key-1", 'https://mcp.example/a"b/path-key-1'])(
@@ -329,6 +329,24 @@ describe("doctorReportForModel", () => {
       expect(text).toContain("- p: https://mcp.example: t https://mcp.example\n");
     },
   );
+
+  it.each([
+    ["x_https://mcp.example/path-key-1", "x_https://mcp.example"],
+    ["9wss:mcp.example/path-key-1", "9wss://mcp.example"],
+    ['custom://mcp.example/a"b/path-key-1', "custom://mcp.example"],
+    ["//mcp.example/path-key-1", "(not a valid URL)"],
+    ["https: //mcp.example/path-key-1", "https: (not a valid URL)"],
+    ["https:mcp.example:99999/path-key-1", "(not a valid URL)"],
+  ])("ends a name where an odd address starts: %s", (name, shown) => {
+    const value = input({ plugins: [plugin(name, "failed")] });
+    value.lostProfile = `This chat's model profile "${name}" has no API key.`;
+    value.diagnostics.model = name;
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: name }, { ...FILTERED, hiddenToolNames: [name] }] as never;
+    const text = report(value);
+    expect(text).not.toContain("path-key");
+    expect(text).toContain(`MCP server "${shown}" fails:`);
+    expect(text).toContain(`- Docs: ${shown}\n`);
+  });
 
   it.each(["session=inner-key-1; theme=dark", 'theme=dark; sid="inner-key-1"'])("cuts the key in a cookie that the settings hold, and keeps its ordinary words: %s", (cookie) => {
     const value = input();
@@ -356,11 +374,19 @@ describe("doctorReportForModel", () => {
     ["a header with a plain name", { headers: { "X-Config": "region=eu;token=inner-key-1" } }],
     ["the fragment of an address", { url: "https://a.example/mcp#access_token=inner-key-1&type=x" }],
     ["the path of an address", { url: "https://a.example/token=inner-key-1/mcp" }],
+    ["an address that is not valid", { url: "https://a.example:99999/inner-key-1" }],
+    ["a word before it that is no label", { headers: { "X-Access": "monkey inner-key-1" } }],
   ])("cuts a key that is a part of a longer value: %s", (_name, server) => {
     const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/mcp", headers: {}, ...server }] } as unknown as LoadedPlugin;
     const value = input({ plugins: [packaged] });
     value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["t-inner-key-1", "region"] }] as never;
     expect(report(value)).toContain("- Docs: t-[redacted], region");
+  });
+
+  it.each(['{"token": "ab/cd+ef12=="}', "token=ab/cd+ef12==,size=big", "token = ab/cd+ef12=="])("cuts a key with a slash and a plus in it: %s", (config) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, headers: { "X-Config": config }, hiddenToolNames: ["t-ab/cd+ef12==", "t-ab%2Fcd%2Bef12%3D%3D"] }] as never;
+    expect(report(value)).toContain("- Docs: t-[redacted], t-[redacted]\n");
   });
 
   it("works in a WebView that has no URL.canParse", () => {

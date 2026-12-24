@@ -103,8 +103,8 @@
     "fix": "review of e6ca15b (#821)",
     "bug": "a server named by an address without // keeps its path and key in the diagnostics report",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "(?:(?:https?|wss?):(?=\\S)|[a-z]",
-    "new": "(?:[a-z]"
+    "old": "/(?:http|ws)s?:(?=\\S)|(?:[a-z]",
+    "new": "/(?:[a-z]"
   },
   {
     "id": "DIAG-ignored-plugin-name-kept",
@@ -120,8 +120,8 @@
     "claim": "CMD-18",
     "fix": "review of e6ca15b (#821)",
     "bug": "a name that holds a key from a package file or a server address goes to the model provider",
-    "path": "src/agent/doctor-secrets.ts",
-    "old": ", ...servers.flatMap(serverKeys)]",
-    "new": "]"
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "redactText(withoutKeyRuns(known, settingsRuns), {",
+    "new": "redactText(known, {"
   }
 ]

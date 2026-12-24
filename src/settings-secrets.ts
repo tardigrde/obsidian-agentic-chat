@@ -14,7 +14,11 @@ export const MIN_SECRET_LENGTH = 4;
 export function configuredSecretValues(settings: AgenticChatSettings): string[] {
   const values = new Set<string>();
   const add = (value: unknown): void => {
-    if (typeof value === "string") for (const part of secretParts(value)) values.add(part);
+    if (typeof value !== "string") return;
+    const text = value.trim();
+    for (const part of [text, text.slice(text.indexOf(":") + 1), text.split(/\s+/).at(-1) ?? ""]) {
+      if (part.length >= MIN_SECRET_LENGTH) values.add(part);
+    }
   };
   for (const slot of SETTINGS_SECRET_SLOTS) add(slot.valuePath.reduce<unknown>((holder, key) => field(holder, key), settings));
   for (const [id, profile] of Object.entries(settings.profiles ?? {})) {
@@ -25,12 +29,6 @@ export function configuredSecretValues(settings: AgenticChatSettings): string[] 
     for (const slot of MCP_SECRET_SLOTS) add(field(slot.scope === "oauth" ? state.oauth : state, slot.valueKey));
   }
   return [...values].sort((left, right) => right.length - left.length);
-}
-
-/** A header can hold a scheme or a name before the key: take the key alone too. */
-export function secretParts(value: string): string[] {
-  const text = value.trim();
-  return [text, text.slice(text.indexOf(":") + 1), text.split(/\s+/).at(-1) ?? ""].filter((part) => part.length >= MIN_SECRET_LENGTH);
 }
 
 function field(holder: unknown, key: string): unknown {
