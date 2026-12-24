@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentRuntimeDiagnostics } from "../../../src/agent/diagnostics";
 import { doctorReportForModel, type DoctorForModelOptions } from "../../../src/agent/doctor-for-model";
 import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-report";
@@ -315,6 +315,27 @@ describe("doctorReportForModel", () => {
     const hiddenToolNames = ["t-pkg-bearer-key", "t-pkg-key-1", "t-pkg-trace-0123456789", "t-url-pw", "t-0123456789abcdef-path", "t-url-key-1", "eu-west-1", "context7-mcp", "readonly"];
     value.diagnostics.resources.mcpServers = [{ ...FILTERED, url, hiddenToolNames }] as never;
     expect(report(value)).toContain(`- Docs: ${"t-[redacted], ".repeat(6)}eu-west-1, context7-mcp, readonly`);
+  });
+
+  it.each([
+    ["a cookie", { headers: { Cookie: "session=inner-key-1; theme=dark" } }],
+    ["a header with a plain name", { headers: { "X-Config": "region=eu;token=inner-key-1" } }],
+    ["the fragment of an address", { url: "https://a.example/mcp#access_token=inner-key-1&type=x" }],
+    ["the path of an address", { url: "https://a.example/token=inner-key-1/mcp" }],
+  ])("cuts a key that is a part of a longer value: %s", (_name, server) => {
+    const packaged = { ...plugin("p", "ok"), mcpServers: [{ id: "a", name: "A", url: "https://a.example/mcp", headers: {}, ...server }] } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["t-inner-key-1", "region"] }] as never;
+    expect(report(value)).toContain("- Docs: t-[redacted], region");
+  });
+
+  it("works in a WebView that has no URL.canParse", () => {
+    vi.stubGlobal("URL", class extends URL { static override canParse = undefined as never; });
+    try {
+      expect(report(input())).toContain('MCP server "Notion" fails: ');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("lists no enabled MCP tool: the model has its own tool list", () => {

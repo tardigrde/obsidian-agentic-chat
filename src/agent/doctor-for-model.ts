@@ -96,8 +96,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
   // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
   const allServers = [...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)];
-  const secrets = [...options.secrets, ...allServers.flatMap(serverSecretValues)]
-    .map(plain)
+  const secrets = [...new Set([...options.secrets, ...allServers.flatMap(serverSecretValues)].map(plain))]
     .filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH)
     .sort((left, right) => right.length - left.length);
   const value = (text: string): string => {
@@ -185,20 +184,26 @@ function decodeCodes(codes: string): string {
  * like one.
  */
 function serverSecretValues(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
-  const named: [string, string][] = Object.entries(server.headers ?? {});
-  const loose: string[] = [];
-  if (URL.canParse(server.url)) {
-    const { username, password, pathname, search, hash } = new URL(server.url);
-    named.push(["password", password]);
-    loose.push(username, ...pathname.split("/"), hash.slice(1));
-    // Not `searchParams`: it reads `+` as a space.
-    for (const pair of search.slice(1).split("&")) {
-      const at = pair.indexOf("=");
-      named.push([pair.slice(0, Math.max(at, 0)), pair.slice(at + 1)]);
-    }
-  }
-  const keys = named.flatMap(([name, value]) => secretParts(value).filter((part) => isSensitiveKey(name) || /key$/i.test(name) || looksLikeKey(part)));
-  return [...keys, ...loose.filter(looksLikeKey)];
+  const headers = Object.entries(server.headers ?? {}).flatMap(([name, value]) => keysIn(value, name));
+  const url = parseUrl(server.url);
+  if (!url) return headers;
+  // Not `searchParams`: it reads `+` as a space.
+  const parts = [url.username, ...url.pathname.split("/"), url.search.slice(1), url.hash.slice(1)];
+  return [...headers, ...keysIn(url.password, "password"), ...parts.flatMap((part) => keysIn(part))];
+}
+
+/** The value itself, and each value of the pairs in it: `session=<key>; theme=dark`. */
+function keysIn(text: string, name = ""): string[] {
+  const pairs = text.split(/[\s&;]+/).flatMap((piece) => {
+    const at = piece.indexOf("=");
+    const value = piece.slice(at + 1);
+    return at > 0 && (isKeyName(name) || isKeyName(piece.slice(0, at)) || looksLikeKey(value)) ? [value] : [];
+  });
+  return [...secretParts(text).filter((part) => isKeyName(name) || looksLikeKey(part)), ...pairs];
+}
+
+function isKeyName(name: string): boolean {
+  return isSensitiveKey(name) || /key$/i.test(name);
 }
 
 function looksLikeKey(text: string): boolean {
@@ -207,11 +212,16 @@ function looksLikeKey(text: string): boolean {
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
 function hostOnly(address: string): string {
+  const url = parseUrl(address);
+  return url?.host ? `${url.protocol}//${url.host}` : "(not a valid URL)";
+}
+
+/** Not `URL.canParse`: an older iOS WebView does not have it. */
+function parseUrl(address: string): URL | null {
   try {
-    const { protocol, host } = new URL(address);
-    return host ? `${protocol}//${host}` : "(not a valid URL)";
+    return new URL(address);
   } catch {
-    return "(not a valid URL)";
+    return null;
   }
 }
 
