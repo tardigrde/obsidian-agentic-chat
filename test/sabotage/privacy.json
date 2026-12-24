@@ -72,5 +72,29 @@
     "path": "src/privacy/redaction.ts",
     "old": "    .replace(URL_USERINFO_PATTERN, `$1${REDACTED_VALUE}@`)\n",
     "new": ""
+  },
+  {
+    "id": "DIAG-stored-secret-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool sends a stored key that an error text quotes to the model provider",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "    for (const secret of secrets) output = output.replaceAll(secret, REDACTED_VALUE);\n",
+    "new": ""
+  },
+  {
+    "id": "DIAG-url-path-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool sends the path and the query of an MCP server URL, where servers put keys",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "return output.replace(URL_PATTERN, \"$1$2\");",
+    "new": "return output;"
+  },
+  {
+    "id": "DIAG-private-path-kept",
+    "claim": "CMD-18",
+    "bug": "the diagnostics tool names an ignored note that an error text quotes",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "output = output.replaceAll(path, PRIVATE_PATH);",
+    "new": "void path;"
   }
 ]

@@ -17,6 +17,7 @@ const EXTRA_TOOLS: ReadonlyArray<Pick<ToolCatalogEntry, "name" | "label" | "expe
   { name: "web_search", label: "Web search" },
   { name: "fetch_url", label: "Fetch web page" },
   { name: "import_document", label: "Import document" },
+  { name: "diagnostics", label: "Diagnostics" },
   { name: "artifact", label: "Artifact" },
   { name: "skill", label: "Skill" },
   { name: "subagent", label: "Dispatch subagent" },

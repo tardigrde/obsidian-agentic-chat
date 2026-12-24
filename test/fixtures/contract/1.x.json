@@ -4,6 +4,7 @@
     "ask_user",
     "current_time",
     "delete",
+    "diagnostics",
     "download_file",
     "edit",
     "fetch_url",

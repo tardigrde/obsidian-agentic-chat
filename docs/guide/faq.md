@@ -76,7 +76,7 @@ press Enter while it works.
 | **MCP** | Model Context Protocol; tools on external servers, shown as `mcp__<server>__<tool>`. |
 | **Subagent / Explorer** | A child agent with its own context; Explorer does read-only recon. |
 | **Artifact** | A large tool output stored outside the chat; read slices with the `artifact` tool. |
-| **Deferred tool** | Loaded on demand via `search_tools`: MCP tools and `import_document`. |
+| **Deferred tool** | Loaded on demand via `search_tools`: MCP tools, `import_document`, and `diagnostics`. |
 | **Compaction** | Summarizing older turns (auto at 80%, or `/compact`). |
 | **Context window** | Tokens the model sees at once; the composer ring shows fill. |
 | **Effort** | Reasoning effort (`default`, `off`, `minimal` … `max`); more effort, more tokens. |

@@ -1,7 +1,9 @@
 # Troubleshoot
 
 Run `/doctor` first for configuration problems: it audits runtime health, agent
-plugins, and MCP servers in one panel.
+plugins, and MCP servers in one panel. You can also ask the agent what is wrong: it
+reads the same report with its `diagnostics` tool. After a fix, send a new message;
+the agent then sees the new state.
 
 ## No model answers
 

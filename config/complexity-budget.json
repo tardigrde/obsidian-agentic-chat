@@ -116,7 +116,6 @@
     "ui -> platform",
     "ui -> plugins",
     "ui -> session",
-    "ui -> skills",
     "ui -> tools",
     "ui -> utils",
     "ui -> vault",
