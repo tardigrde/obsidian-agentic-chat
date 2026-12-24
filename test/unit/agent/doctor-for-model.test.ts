@@ -237,6 +237,52 @@ describe("doctorReportForModel", () => {
     expect(report(value, { isIgnored: (path) => path.startsWith("Diary") })).toContain("- Docs: find_in_Diary");
   });
 
+  it.each([
+    ["percent-encoded", "caf\u00e9+key/99", "caf%C3%A9%2Bkey%2F99"],
+    ["percent-encoded in small letters", "caf\u00e9+key/99", "caf%c3%a9%2bkey%2f99"],
+    ["encoded in part, plain letters too", "caf\u00e9+key/99", "%63af\u00e9%2Bkey/99"],
+    ["encoded twice", "caf\u00e9+key/99", "caf%25C3%25A9%252Bkey%252F99"],
+    ["next to a byte that is not text", "caf\u00e9+key/99", "%FF%2Bcaf%C3%A9%2Bkey%2F99"],
+    ["with decomposed letters", "caf\u00e9+key/99", "cafe\u0301+key/99"],
+    ["decomposed and encoded", "caf\u00e9+key/99", "cafe%CC%81%2Bkey%2F99"],
+    ["saved decomposed, sent composed", "cafe\u0301+key/99", "caf\u00e9+key/99"],
+    ["saved encoded, sent plain", "odd%2Bkey%2F99", "odd+key/99"],
+  ])("cuts a saved key out of every name: %s", (_name, secret, spelling) => {
+    const value = input({ plugins: [plugin(`p-${spelling}`, "failed")] });
+    value.diagnostics.model = `m-${spelling}`;
+    value.lostProfile = `This chat's model profile "l-${spelling}" has no API key.`;
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: `s-${spelling}` }, { ...FILTERED, hiddenToolNames: [`t-${spelling}`] }] as never;
+    const text = report(value, { secrets: [secret] });
+    expect(text).not.toMatch(/key.{0,5}99/i);
+    for (const shown of ['plugin "p-', "openrouter \u00b7 m-", 'profile "l-', 'server "s-', "- Docs: t-"]) expect(text).toMatch(new RegExp(`${shown}.{0,4}\\[redacted\\]`));
+  });
+
+  it("reads a name that a server encoded thousands of times, without a crash", () => {
+    const value = input();
+    const name = `t-%${"25".repeat(50_000)}2Bkey-99`;
+    const codes = `t-${"%2".repeat(50_000)}`;
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: [name, codes] }] as never;
+    expect(report(value, { secrets: ["+key-99"] })).toContain("- Docs: t-[redacted], ");
+  });
+
+  it("keeps a name with percent signs readable, and cuts a key behind a space in an address", () => {
+    const value = input();
+    value.diagnostics.model = "100%-local 50%zz";
+    value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: "https://mcp.example/my%20path-key-1" }, { ...SERVER, serverName: "https%3A%2F%2Fmcp.example%2Fpath-key-2" }] as never;
+    const text = report(value, { secrets: ["%20%20%20%20"] });
+    expect(text).toContain("openrouter \u00b7 100%-local 50%zz");
+    expect(text).not.toContain("path-key");
+  });
+
+  it("does not name an ignored plugins folder, or an ignored path in encoded form", () => {
+    const value = { ...input({ plugins: [plugin("x", "ok")] }), pluginsFolder: "Diary/Plugins" };
+    value.plugins = [{ ...value.plugins[0], rootPath: "Diary/Plugins/x" }];
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["Diary%2FSecret.md"] }] as never;
+    const text = report(value, { isIgnored: (path) => path.startsWith("Diary/") });
+    expect(text).toContain("- Plugins: none in [private path]");
+    expect(text).not.toContain("Diary");
+  });
+
   it("keeps only the host of an address that a server has as its name", () => {
     const value = input();
     value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: "https://ann:pw-in-url@mcp.example/path-key-1?k=query-key-1" }] as never;

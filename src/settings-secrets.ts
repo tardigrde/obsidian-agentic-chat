@@ -3,7 +3,7 @@ import { MCP_SECRET_SLOTS, PROFILE_SECRET_SLOTS, SETTINGS_SECRET_SLOTS } from ".
 import type { AgenticChatSettings } from "./settings-schema";
 
 /** A shorter value is not a usable secret, and replacing it would only garble the text. */
-const MIN_SECRET_LENGTH = 4;
+export const MIN_SECRET_LENGTH = 4;
 
 /**
  * Every secret value the settings hold now (keys, tokens, passwords), longest

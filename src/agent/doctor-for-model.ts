@@ -1,6 +1,7 @@
 import type { McpErrorCategory } from "../mcp/errors";
 import type { PluginReportItem } from "../plugins/manifest";
 import { REDACTED_VALUE, redactText } from "../privacy/redaction";
+import { MIN_SECRET_LENGTH } from "../settings-secrets";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
 
@@ -61,12 +62,13 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     });
   const privatePlugins = input.plugins.length - plugins.length;
   // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(part)) ? PRIVATE_PATH : name);
+  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : name);
   const { diagnostics, catalog } = input;
   const servers = diagnostics.resources.mcpServers;
   const report = buildDoctorReport({
     ...input,
     plugins,
+    pluginsFolder: visible(input.pluginsFolder),
     catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
     diagnostics: {
       ...diagnostics,
@@ -88,11 +90,15 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const sections = report.sections
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
+  // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
+  const secrets = options.secrets.map(plain).filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH).sort((left, right) => right.length - left.length);
   const value = (text: string): string => {
     // Our own sentences put every name in quotes.
     const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
     // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
-    const known = options.secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), named).replace(URL_PATTERN, "$1$2");
+    // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
+    const readable = plain(named.replace(URL_PATTERN, "$1$2"));
+    const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable).replace(URL_PATTERN, "$1$2");
     return redactText(known, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
@@ -137,6 +143,30 @@ function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored
   if (start < 0) return item;
   const position = / at line \d+, column \d+/.exec(item.message.slice(start))?.[0] ?? "";
   return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
+}
+
+/** Enough for every spelling a person or a server writes; a hostile one must not loop for long. */
+const MAX_DECODE_PASSES = 8;
+
+/**
+ * One spelling for a name and a secret: percent codes decoded, also when encoded
+ * many times, and letters composed. A code that is no text stays as it is.
+ */
+function plain(text: string): string {
+  let current = text;
+  for (let pass = 0; pass < MAX_DECODE_PASSES && current.includes("%"); pass += 1) {
+    // `%25252B` is `+` encoded three times: `%25` is the percent sign itself.
+    current = current.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%").replace(/%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi, decodeCodes);
+  }
+  return current.normalize("NFC");
+}
+
+function decodeCodes(codes: string): string {
+  try {
+    return decodeURIComponent(codes);
+  } catch {
+    return codes;
+  }
 }
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
