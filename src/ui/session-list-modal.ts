@@ -1,4 +1,4 @@
-import { App, Modal, setIcon } from "obsidian";
+import { App, Modal, Scope, setIcon } from "obsidian";
 import type { SessionInfo } from "../session/session-manager";
 import { confirmWithModal } from "./confirm-modal";
 import {
@@ -29,6 +29,8 @@ export class SessionListModal extends Modal {
   private query = "";
   private listEl: HTMLElement | null = null;
   private searchTimer: number | null = null;
+  /** Gives Escape and the pointer back when the rename field goes away; safe to call twice. */
+  private releaseRename: (() => void) | null = null;
 
   constructor(
     app: App,
@@ -71,12 +73,14 @@ export class SessionListModal extends Modal {
 
   onClose(): void {
     if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
+    this.releaseRename?.();
     this.contentEl.empty();
   }
 
   private renderList(): void {
     const list = this.listEl;
     if (!list) return;
+    this.releaseRename?.();
     list.empty();
     if (!list.dataset.acArrows) {
       // Up and Down move focus between the loadable rows.
@@ -195,8 +199,6 @@ export class SessionListModal extends Modal {
       attr: { type: "text", value: current },
     });
     titleEl.firstChild?.remove();
-    input.focus();
-    input.select();
     // The rename commits on an explicit act: Enter or Escape, focus moving to
     // another element, or a click elsewhere in the modal. A blur that moves
     // focus nowhere (switching apps, a frame settling) does not (#426 item 9).
@@ -207,7 +209,7 @@ export class SessionListModal extends Modal {
     const commit = async (save: boolean): Promise<void> => {
       if (committed) return;
       committed = true;
-      this.modalEl.removeEventListener("pointerdown", clickAway, true);
+      release();
       const next = resolveSessionRename(session, input.value, save);
       if (next !== null) {
         try {
@@ -237,7 +239,24 @@ export class SessionListModal extends Modal {
     input.addEventListener("focusout", (event) => {
       if (event.relatedTarget) void commit(true);
     });
+    // Obsidian gives a key to the top scope before the page sees it, and the
+    // modal's scope closes the window on Escape. While the field is open, its
+    // own scope is on top; every other key still goes to the modal's scope.
+    const scope = new Scope(this.scope);
+    scope.register([], "Escape", (event) => {
+      if (event.isComposing) return;
+      void commit(false);
+      return false;
+    });
+    const release = (): void => {
+      this.modalEl.removeEventListener("pointerdown", clickAway, true);
+      this.app.keymap?.popScope(scope);
+    };
+    this.releaseRename = release;
     this.modalEl.addEventListener("pointerdown", clickAway, true);
+    this.app.keymap?.pushScope(scope);
+    input.focus();
+    input.select();
   }
 }
 

@@ -693,6 +693,24 @@ describe("agentic-chat mobile viewport", function () {
     await closeOpenModals();
   });
 
+  it("does not save a history rename that Escape cancels, and keeps the window open, at phone width", async function () {
+    await runSlashCommand("/sessions");
+    await $(".agentic-chat-session-row").waitForExist({ timeout: 10_000 });
+    await $(".modal-container .modal").waitForStable({ timeout: 5_000 });
+    const title = await $(".agentic-chat-session-row:has(.agentic-chat-session-rename) .agentic-chat-session-title");
+    const before = await title.getText();
+    await $(".agentic-chat-session-rename").click();
+    await $(".agentic-chat-session-rename-input").waitForExist();
+    await browser.keys("Typed by mistake");
+    await browser.keys("Escape");
+    await $(".agentic-chat-session-rename-input").waitForExist({ reverse: true, timeout: 5_000 });
+    // The old window slid out after the key: wait for the slide before the check.
+    await $(".modal-container .modal").waitForStable({ timeout: 5_000 });
+    await expect(title).toBeDisplayed();
+    expect(await title.getText()).toBe(before);
+    await closeOpenModals();
+  });
+
   it("gives the history rename and delete buttons a 44 px touch size on a phone (A03-M32)", async function () {
     await openChat();
     try {
