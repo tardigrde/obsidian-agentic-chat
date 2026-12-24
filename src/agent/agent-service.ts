@@ -278,7 +278,7 @@ export class AgentService {
       getMode: this.getMode,
       confirmToolCall: options.confirmToolCall,
       checkCall: createAutoCheck({
-        app: this.app, getSettings: this.getSettings, getProfileId: () => this.getActiveProfile().id,
+        app: this.app, getSettings: this.getSettings, getProfileId: () => this.chatModel.activeContext().modelConfig.profileId ?? this.getActiveProfile().id,
         getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(),
         recordCost: (usd) => this.recordSpend(usd), isCapped: () => spendCapBlockReason(this.spendCapInput()) !== undefined, onUnreachable: () => this.streamNotices.autoUnreachable(),
       }),

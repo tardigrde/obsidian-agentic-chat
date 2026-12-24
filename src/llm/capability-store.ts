@@ -19,7 +19,7 @@ import {
 
 /**
  * What the user's own gateway says about a model, probed in the background
- * and cached per base URL and model ID. A read never waits: it returns what
+ * and cached per profile, base URL and model ID. A read never waits: it returns what
  * is cached (or nothing) and starts a probe when the entry is missing or old.
  * Probes run when the model or base URL changes, or an entry expires; never
  * once per turn.
@@ -30,7 +30,8 @@ export type ProbedProvider = "openai-compatible" | "ollama";
 export interface CapabilityProbeEnv {
   /** The fetcher for the user's gateway (the proxy when one is set). */
   fetcher: () => WebFetcher;
-  apiKey: (provider: ProbedProvider, baseUrl: string) => string | undefined;
+  /** The key of the profile that asks: two profiles can share one gateway. */
+  apiKey: (provider: ProbedProvider, baseUrl: string, profileId?: string) => string | undefined;
   /** The configured proxy, so a changed proxy invalidates cached answers. */
   proxyUrl?: () => string;
   adapter?: DataAdapter;
@@ -107,31 +108,33 @@ export function onCapabilitiesChanged(listener: () => void): () => void {
 }
 
 /** The cached answer for a model; starts a background probe when it is missing or expired. */
-export function gatewayCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): ModelCapabilities | undefined {
+export function gatewayCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string, profileId?: string): ModelCapabilities | undefined {
   if (!modelId.trim()) return undefined;
-  const key = cacheKey(provider, baseUrl, modelId);
-  const entry = entryForEnvironment(provider, baseUrl, key);
-  if (!entry || isExpired(entry)) scheduleProbe(provider, baseUrl, modelId);
+  const key = cacheKey(provider, baseUrl, modelId, profileId);
+  const entry = entryForEnvironment(provider, baseUrl, key, profileId);
+  if (!entry || isExpired(entry)) scheduleProbe(provider, baseUrl, modelId, profileId);
   return entry?.capabilities;
 }
 
 /** Probe now and wait (tests). */
-export async function refreshCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<ModelCapabilities | undefined> {
-  await probe(provider, baseUrl, modelId);
-  return entries.get(cacheKey(provider, baseUrl, modelId))?.capabilities;
+export async function refreshCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string, profileId?: string): Promise<ModelCapabilities | undefined> {
+  await probe(provider, baseUrl, modelId, profileId);
+  return entries.get(cacheKey(provider, baseUrl, modelId, profileId))?.capabilities;
 }
 
 function isExpired(entry: Entry): boolean {
   return Date.now() - entry.fetchedAt > (entry.found ? HIT_TTL_MS : MISS_TTL_MS);
 }
 
-function cacheKey(provider: string, baseUrl: string, modelId: string): string {
-  // Never persist URL credentials in the capability cache key.
-  return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}|${modelId}`;
+function cacheKey(provider: string, baseUrl: string, modelId: string, profileId?: string): string {
+  return `${listKey(provider, baseUrl, profileId)}|${modelId}`;
 }
 
-function listKey(provider: string, baseUrl: string): string {
-  return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}`;
+function listKey(provider: string, baseUrl: string, profileId = provider): string {
+  // A starting profile (its id is the provider) keeps the plain key, so an older cache file still counts.
+  const asker = profileId === provider ? provider : `${provider}#${profileId}`;
+  // Never persist URL credentials in the capability cache key.
+  return `${asker}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}`;
 }
 
 /**
@@ -139,10 +142,10 @@ function listKey(provider: string, baseUrl: string): string {
  * when no list is cached (or it is stale), so callers cannot reject an id the
  * gateway may still serve.
  */
-export function gatewayModelListed(provider: ProbedProvider, baseUrl: string, modelId: string): boolean | undefined {
+export function gatewayModelListed(provider: ProbedProvider, baseUrl: string, modelId: string, profileId?: string): boolean | undefined {
   if (provider === "ollama") return undefined;
-  const entry = gatewayModelLists.get(listKey(provider, baseUrl));
-  if (!entry || entry.env !== environmentHash(provider, baseUrl)) return undefined;
+  const entry = gatewayModelLists.get(listKey(provider, baseUrl, profileId));
+  if (!entry || entry.env !== environmentHash(provider, baseUrl, profileId)) return undefined;
   if (Date.now() - entry.fetchedAt > HIT_TTL_MS) return undefined;
   return entry.ids.has(modelId);
 }
@@ -165,42 +168,40 @@ function modelIdsFromList(payload: unknown): string[] | undefined {
   return ids;
 }
 
-function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {
+function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string, profileId?: string): void {
   if (!env) return;
-  void probe(provider, baseUrl, modelId);
+  void probe(provider, baseUrl, modelId, profileId);
 }
 
 /** What a cached answer depends on besides the provider, base URL and model: a fixed key or proxy is a new setup. */
-function environmentHash(provider: ProbedProvider, baseUrl: string): number {
-  return fnv1a32(`${env?.apiKey(provider, baseUrl) ?? ""}\u0000${env?.proxyUrl?.() ?? ""}`);
+function environmentHash(provider: ProbedProvider, baseUrl: string, profileId?: string): number {
+  return fnv1a32(`${env?.apiKey(provider, baseUrl, profileId) ?? ""}\u0000${env?.proxyUrl?.() ?? ""}`);
 }
 
 /** The cached entry only when it came from the current key and proxy. */
-function entryForEnvironment(provider: ProbedProvider, baseUrl: string, key: string): Entry | undefined {
+function entryForEnvironment(provider: ProbedProvider, baseUrl: string, key: string, profileId?: string): Entry | undefined {
   const entry = entries.get(key);
-  return entry?.env === environmentHash(provider, baseUrl) ? entry : undefined;
+  return entry?.env === environmentHash(provider, baseUrl, profileId) ? entry : undefined;
 }
 
-function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<void> {
-  const key = cacheKey(provider, baseUrl, modelId);
-  const envHash = environmentHash(provider, baseUrl);
+function probe(provider: ProbedProvider, baseUrl: string, modelId: string, profileId?: string): Promise<void> {
+  const key = cacheKey(provider, baseUrl, modelId, profileId);
+  const envHash = environmentHash(provider, baseUrl, profileId);
   // A probe started before a key change has its own slot, so the new one runs too.
   const flightKey = `${key}|${envHash}`;
   const running = inFlight.get(flightKey);
   if (running) return running;
   const task = (async () => {
     await loaded;
-    const fresh = entryForEnvironment(provider, baseUrl, key);
+    const fresh = entryForEnvironment(provider, baseUrl, key, profileId);
     if (fresh && !isExpired(fresh)) return;
     const listIds = new Set<string>();
-    let listCacheKey: string | undefined;
-    const recordList = (cacheKey: string, ids: string[]): void => {
-      listCacheKey = cacheKey;
+    const recordList = (ids: string[]): void => {
       for (const id of ids) listIds.add(id);
     };
-    const answers = env ? await probeSources(env, provider, baseUrl, modelId, recordList) : [];
+    const answers = env ? await probeSources(env, { provider, baseUrl, modelId, profileId }, recordList) : [];
     // The key or proxy changed while this probe ran: its answer says nothing about the new setup.
-    if (envHash !== environmentHash(provider, baseUrl)) return;
+    if (envHash !== environmentHash(provider, baseUrl, profileId)) return;
     const fetchedAt = Date.now();
     const merged = mergeCapabilities(answers);
     // An answer with only undefined fields says nothing: judge by what it taught us.
@@ -209,8 +210,8 @@ function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Prom
     // answer and asks again after the shorter miss interval.
     const capabilities = found || !fresh?.found ? merged : fresh.capabilities;
     entries.set(key, { fetchedAt, found, capabilities, env: envHash });
-    if (listCacheKey !== undefined && listIds.size > 0) {
-      gatewayModelLists.set(listCacheKey, { fetchedAt, ids: listIds, env: envHash });
+    if (listIds.size > 0) {
+      gatewayModelLists.set(listKey(provider, baseUrl, profileId), { fetchedAt, ids: listIds, env: envHash });
     }
     await writeFile();
     changed();
@@ -228,13 +229,12 @@ type Answer = { source: CapabilitySource; answer: CapabilityAnswer | undefined }
  */
 async function probeSources(
   probeEnv: CapabilityProbeEnv,
-  provider: ProbedProvider,
-  baseUrl: string,
-  modelId: string,
-  recordModelList: (key: string, ids: string[]) => void,
+  question: { provider: ProbedProvider; baseUrl: string; modelId: string; profileId?: string },
+  recordModelList: (ids: string[]) => void,
 ): Promise<Answer[]> {
+  const { provider, baseUrl, modelId, profileId } = question;
   const fetcher = probeEnv.fetcher();
-  const key = probeEnv.apiKey(provider, baseUrl);
+  const key = probeEnv.apiKey(provider, baseUrl, profileId);
   const headers: Record<string, string> = key && key !== NO_API_KEY_PLACEHOLDER ? { Authorization: `Bearer ${key}` } : {};
   const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
   const base = provider === "ollama" ? trimTrailingSlashes(baseUrl).replace(/\/v1$/i, "") : trimTrailingSlashes(baseUrl);
@@ -251,7 +251,7 @@ async function probeSources(
   ]);
   const record = (payload: unknown): void => {
     const ids = modelIdsFromList(payload);
-    if (ids?.length) recordModelList(listKey(provider, base), ids);
+    if (ids?.length) recordModelList(ids);
   };
   record(list);
   record(lmStudio);

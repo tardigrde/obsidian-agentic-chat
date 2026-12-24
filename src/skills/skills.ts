@@ -28,7 +28,7 @@ export function buildSkillInvocation(skill: Skill, argString?: string): string {
   if (!trimmed) return formatSkillInvocation(skill);
   if (ARG_PLACEHOLDER.test(skill.content)) {
     const substituted = substituteArgs(skill.content, parseCommandArgs(trimmed));
-    return formatSkillInvocation({ ...skill, content: substituted });
+    return formatSkillInvocation({ ...skill, content: substituted }, undefined, trimmed);
   }
   return formatSkillInvocation(skill, trimmed);
 }

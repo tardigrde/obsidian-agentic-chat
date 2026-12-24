@@ -153,12 +153,15 @@ function plainBaseUrl(url: string): string {
   }
 }
 
-/** The key for a background question to a gateway: of a profile with exactly that base URL, a real key first. */
-export function apiKeyForGateway(settings: AgenticChatSettings, provider: ProviderId, baseUrl: string): string | undefined {
+/**
+ * The key for a background question to a gateway: of the profile that asks, or
+ * else of any profile with exactly that base URL, a real key first.
+ */
+export function apiKeyForGateway(settings: AgenticChatSettings, provider: ProviderId, baseUrl: string, profileId?: string): string | undefined {
   // Ollama is asked at its root, and streams through `<root>/v1`.
   const target = plainBaseUrl(provider === "ollama" ? `${trimTrailingChar(baseUrl, "/").replace(/\/v1$/i, "")}/v1` : baseUrl);
   let keyless: string | undefined;
-  for (const id of profileIds(settings)) {
+  for (const id of [...(profileId ? [profileId] : []), ...profileIds(settings)]) {
     const config = profileModelConfig(settings, id);
     if (config?.provider !== provider || plainBaseUrl(modelBaseUrl(config)) !== target) continue;
     const key = apiKeyForProfile(settings, id);

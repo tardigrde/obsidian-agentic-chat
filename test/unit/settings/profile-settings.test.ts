@@ -226,6 +226,19 @@ describe("which key a request gets (#806 review)", () => {
     Object.assign(custom(settings, id), { baseUrl: url, apiKey: "real-key" });
     expect(apiKeyForGateway(settings, "openai-compatible", url)).toBe("real-key");
   });
+
+  it("a background question for a profile uses that profile's key, not another one on the same URL", () => {
+    const url = "https://gw.example/v1";
+    const settings = fresh({ openaiCompatibleBaseUrl: url });
+    settings.openaiCompatibleApiKey = "old-key";
+    const id = addProfile(settings, "openai-compatible");
+    Object.assign(custom(settings, id), { baseUrl: url, apiKey: "work-key" });
+    expect(apiKeyForGateway(settings, "openai-compatible", url, id)).toBe("work-key");
+    expect(apiKeyForGateway(settings, "openai-compatible", url, "openai-compatible")).toBe("old-key");
+    expect(apiKeyForGateway(settings, "openai-compatible", "https://other.example/v1", id)).toBeUndefined();
+    custom(settings, id).apiKey = "";
+    expect(apiKeyForGateway(settings, "openai-compatible", url, id)).toBe("old-key");
+  });
 });
 
 describe("profile URLs (#806 review)", () => {

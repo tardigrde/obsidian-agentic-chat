@@ -37,6 +37,10 @@ or leave the card. It never denies a call.
 - At the chat's spend cap there is no check, only the card.
 - A subagent or a script cannot show a card. Their calls are not sent to Jev and
   behave as in Safe.
+- When one reply holds several calls, the check of a later one knows a denial of
+  an earlier one, and its reason, from the card.
+- A turn stays with the model profile it started on, and so do its checks. With a
+  local model, a profile picked during the turn sends nothing to OpenRouter.
 - A call that the user just denied gets its card without a check when the agent
   repeats it, also with another spelling of the path, until the user writes again. The reason typed on that card is not
   writing again, and neither is a message with only an attachment. In the evals Jev was not sure enough
@@ -61,7 +65,7 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 | The whole pending call, with its new text | Matching lines of a vault search: file names only |
 | What a write does: it creates a note, or it replaces one | Text of earlier writes and edits, also malformed ones: the size only |
 | | An assistant text that the user did not answer |
-| | The text of a skill the user ran: its name and the user's words only |
+| | The text of a skill the user ran: its name and the user's words only, also when the skill has `$ARGUMENTS` |
 | | The system prompt and `AGENTS.md` |
 
 - User messages come from the session log, not from the compacted context, so
@@ -69,7 +73,8 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 - What the user types in an `ask_user` answer or as a Deny reason is a user
   message too. A Deny reason counts only when the audit log has it for that card: a
   tool result can hold the same words. A message sent into a running turn counts
-  before it reaches the chat model. A Deny reason is about its card: it does not
+  before it reaches the chat model, and it answers no text of the assistant: the
+  user can write it for another reason. A Deny reason is about its card: it does not
   answer the assistant text before it.
 - A search or a listing shows at most 100 file names.
 - One check sends at most 200,000 characters. Above that, the user gets the card.

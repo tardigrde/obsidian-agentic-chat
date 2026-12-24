@@ -252,6 +252,7 @@ export function modelCapabilities(config: ModelConfig): ModelCapabilities {
         config.openaiCompatibleBaseUrlCredentials,
       ),
       config.modelId,
+      config.profileId,
     );
     if (gateway) answers.push(...answersFrom(gateway));
   }
@@ -260,6 +261,7 @@ export function modelCapabilities(config: ModelConfig): ModelCapabilities {
       "ollama",
       urlWithUserinfo(normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials),
       config.modelId,
+      config.profileId,
     );
     if (gateway) answers.push(...answersFrom(gateway));
     return mergeCapabilities(answers);

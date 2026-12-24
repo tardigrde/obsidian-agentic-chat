@@ -104,7 +104,7 @@ export function resolveChildModel(active: ChildModelContext, request: ChildModel
         normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
         config.openaiCompatibleBaseUrlCredentials,
       );
-      if (gatewayModelListed("openai-compatible", baseUrl, requestedModel) === false) {
+      if (gatewayModelListed("openai-compatible", baseUrl, requestedModel, config.profileId) === false) {
         throw new Error(`subagent: model "${requestedModel}" is not in this gateway's cached model list.`);
       }
     }

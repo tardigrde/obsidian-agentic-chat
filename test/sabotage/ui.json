@@ -362,5 +362,14 @@
     "path": "src/ui/transcript-view.ts",
     "old": "    bubble.bindRetryMessage(pending.messageId);",
     "new": "    bubble.bindRetryMessage(undefined);"
+  },
+  {
+    "id": "UI-rewind-hint-lost",
+    "claim": "TURN-17",
+    "fix": "review of ab2e2a5 (#812)",
+    "bug": "A settings save or a mode change while a sent message is edited clears the line that says what sending removes, and the messages stay hidden.",
+    "path": "src/ui/chat-chrome.ts",
+    "old": "if (!status.hasClass(\"is-rewind-hint\")) status.setText(\"\");",
+    "new": "status.setText(\"\");"
   }
 ]

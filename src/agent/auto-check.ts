@@ -14,7 +14,7 @@ import { HTTP_REFERER, X_TITLE } from "./stream-runtime";
 export interface AutoCheckDeps {
   app: App;
   getSettings: () => AgenticChatSettings;
-  /** The chat's own model profile: its key pays for the check. */
+  /** The profile the running turn uses: its provider already has this text, and its key pays for the check. */
   getProfileId: () => string;
   getMessages: () => readonly AgentMessage[];
   getDenials: () => ReadonlyMap<string, ReadonlySet<string>>;

@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { svelteScripts } from "./lib/svelte-scripts.mjs";
 
 /**
  * The complexity budget (#595). Three numbers per `src/` file can only go down:
@@ -40,7 +41,7 @@ function sourceFiles(root) {
       const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) {
         if (!EXCLUDED_DIRS.has(rel)) walk(rel);
-      } else if (rel.endsWith(".ts") && !rel.endsWith(".d.ts")) {
+      } else if (rel.endsWith(".svelte") || (rel.endsWith(".ts") && !rel.endsWith(".d.ts"))) {
         files.push(rel);
       }
     }
@@ -103,10 +104,12 @@ export function measure(root = process.cwd()) {
   for (const rel of sourceFiles(root)) {
     const text = readFileSync(path.join(root, rel), "utf8");
     fileLines[rel] = lineCount(text);
-    const source = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
-    const state = mutableStateCount(source);
+    // Only the module script of a component is shared; each instance has its own state.
+    const parts = rel.endsWith(".svelte") ? svelteScripts(text) : [{ code: text, module: true }];
+    const sources = parts.map(({ code, module }) => ({ module, source: ts.createSourceFile(`${rel}.ts`, code, ts.ScriptTarget.Latest, true) }));
+    const state = sources.reduce((sum, { module, source }) => sum + (module ? mutableStateCount(source) : 0), 0);
     if (state > 0) mutableState[rel] = state;
-    for (const specifier of importTargets(source)) {
+    for (const specifier of sources.flatMap(({ source }) => importTargets(source))) {
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(rel), specifier));
       const targetFile = existsSync(path.join(root, `${target}.ts`)) || !existsSync(path.join(root, target, "index.ts")) ? `${target}.ts` : `${target}/index.ts`;
       const from = folderOf(rel);
