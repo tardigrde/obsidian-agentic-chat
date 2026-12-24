@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 /**
  * A minimal MCP server over HTTP on a free loopback port: initialize, one tool
@@ -17,6 +17,8 @@ export interface McpStubOptions {
   oauth?: boolean;
   /** Seconds an issued access token lives. 30 is inside the plugin's 60 s refresh margin, so the next request refreshes. */
   accessTtlSeconds?: number;
+  /** The `resource_metadata` address in the 401 challenge. Default: the stub's own, which the plugin does not trust (it is not https). */
+  challengeUrl?: string;
 }
 
 export interface McpStubHandle {
@@ -30,6 +32,8 @@ export interface McpStubHandle {
   bearers: string[];
   /** Every request the stub got: "METHOD /path". */
   requests: string[];
+  /** The headers of each MCP request, in order. */
+  headers: IncomingHttpHeaders[];
 }
 
 export const MCP_STUB_CODE = "stub-code";
@@ -38,6 +42,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
   const grants: McpStubHandle["grants"] = [];
   const bearers: string[] = [];
   const requests: string[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   let issued = 0;
   let accessToken = "";
   let refreshToken = "";
@@ -104,6 +109,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
     });
     request.on("end", () => {
       if (options.oauth && handleOAuth(request, response, path, body)) return;
+      headers.push(request.headers);
       if (request.method !== "POST") {
         response.writeHead(405);
         response.end();
@@ -113,7 +119,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
       bearers.push(bearer);
       if (options.oauth && (!accessToken || bearer !== accessToken)) {
         json(response, 401, { error: "unauthorized" }, {
-          "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`,
+          "www-authenticate": `Bearer resource_metadata="${options.challengeUrl ?? `${base}/.well-known/oauth-protected-resource`}"`,
         });
         return;
       }
@@ -159,7 +165,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("MCP stub did not bind");
       base = `http://127.0.0.1:${address.port}`;
-      resolve({ server, url: `${base}/mcp`, code: MCP_STUB_CODE, grants, bearers, requests });
+      resolve({ server, url: `${base}/mcp`, code: MCP_STUB_CODE, grants, bearers, requests, headers });
     });
   });
 }

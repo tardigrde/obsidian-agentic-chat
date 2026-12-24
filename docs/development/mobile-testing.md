@@ -28,8 +28,9 @@ runtime is still Electron: it cannot prove the mobile plugin loader, WebView
 APIs, iOS/Android secret storage, OS keyboard/touch, file providers, or device
 proxy routing.
 
-The same pass runs the acceptance scenarios that say `phone: true`
-(`npm run verify -- app --mobile scenarios`): a real turn at 390 px through the
+The lane also runs the scenarios of `acceptance.e2e.ts` that say `phone: true`
+or `phone: "only"`. The phone scenarios of `scenarios.e2e.ts` run in the
+`release` lane, or with `npm run verify -- app --mobile scenarios`: a real turn at 390 px through the
 fake gateway, with the vault, session, and wire checks. See
 [Acceptance scenarios](./sabotage.md#acceptance-scenarios).
 
