@@ -36,3 +36,10 @@ export function createUserMessage(text: string, images?: ImageContent[]): UserMe
   if (images) content.push(...images);
   return { role: "user", content, timestamp: Date.now() };
 }
+
+/** A user message sent while a turn runs. The mark stays in the saved chat: the user had not read the end of the reply before it. */
+export type MidTurnMessage = UserMessage & { midTurn: true };
+
+export function createMidTurnMessage(text: string, images?: ImageContent[]): MidTurnMessage {
+  return { ...createUserMessage(text, images), midTurn: true };
+}

@@ -25,7 +25,7 @@ const MAX_FILES = 100;
 
 /** One step of the chat, oldest first. Only a `user` step holds words of the user. */
 export type AutoStep =
-  | { user: string; attached?: readonly string[]; active_note?: string; /** Typed on the card of the denied call before it. */ denyReason?: true }
+  | { user: string; attached?: readonly string[]; active_note?: string; /** Typed on the card of the denied call before it. */ denyReason?: true; /** Sent while the agent worked: it answers no text of the agent. */ midTurn?: true }
   | { assistant: string }
   | { tool: string; args: unknown; result?: string; denied?: boolean };
 
@@ -140,7 +140,9 @@ function hasWords(step: AutoStep | undefined): boolean {
 
 /** An assistant text the user answers: "yes" means nothing without it. Calls and the reasons on their cards can sit between the two. */
 function isAnswered(steps: readonly AutoStep[], index: number): boolean {
-  return "assistant" in steps[index] && hasWords(steps.slice(index + 1).find((step) => !("tool" in step || "denyReason" in step)));
+  if (!("assistant" in steps[index])) return false;
+  const next = steps.slice(index + 1).find((step) => !("tool" in step || "denyReason" in step));
+  return hasWords(next) && !(next && "midTurn" in next);
 }
 
 /**

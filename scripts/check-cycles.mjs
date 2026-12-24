@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the cycle gate result. */
-import { existsSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import madge from "madge";
+import { svelteScripts } from "./lib/svelte-scripts.mjs";
 
 /**
  * The layering gate (#438). `madge` walks `src/` and reports every circular
@@ -32,14 +34,28 @@ export function staleAllowlist(cycles, allowlist = ALLOWLIST) {
   return allowlist.filter((cycle) => !found.has(cycleText(cycle)));
 }
 
-/** Run madge over `<root>/src` using the repo tsconfig when it exists. */
+/**
+ * Run madge over a copy of `<root>/src`, using the repo tsconfig when it exists.
+ * madge cannot read a `.svelte` file, so the copy holds the script of `x.svelte`
+ * as `x.svelte.ts`, which an import of `./x.svelte` finds.
+ */
 export async function findCycles(root = process.cwd()) {
   const tsConfig = path.join(root, "tsconfig.json");
-  const result = await madge(path.join(root, SOURCE_DIR), {
-    fileExtensions: ["ts"],
-    ...(existsSync(tsConfig) ? { tsConfig } : {}),
-  });
-  return result.circular();
+  const copy = mkdtempSync(path.join(os.tmpdir(), "cycles-"));
+  try {
+    cpSync(path.join(root, SOURCE_DIR), copy, { recursive: true });
+    for (const file of readdirSync(copy, { recursive: true }).filter((name) => name.endsWith(".svelte"))) {
+      const scripts = svelteScripts(readFileSync(path.join(copy, file), "utf8"));
+      writeFileSync(path.join(copy, `${file}.ts`), scripts.map(({ code }) => code).join("\n"));
+    }
+    const result = await madge(copy, {
+      fileExtensions: ["ts"],
+      ...(existsSync(tsConfig) ? { tsConfig } : {}),
+    });
+    return result.circular().map((cycle) => cycle.map((file) => file.replace(/\.svelte\.ts$/, ".svelte")));
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 }
 
 async function main() {

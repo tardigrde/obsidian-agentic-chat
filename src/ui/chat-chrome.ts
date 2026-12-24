@@ -140,7 +140,13 @@ export class ChatChrome {
     const error = service.getError();
     // Preparation is in flight before streaming starts: Stop/Escape must work there too.
     this.setRunning(service.isTurnInFlight());
-    if (error && !service.isTurnInFlight()) this.deps.elements.statusEl().setText("");
+    if (error && !service.isTurnInFlight()) this.clearStatus();
+  }
+
+  /** The line of an open edit stays: it says what the send removes, and that part is hidden now. */
+  private clearStatus(): void {
+    const status = this.deps.elements.statusEl();
+    if (!status.hasClass("is-rewind-hint")) status.setText("");
   }
 
   /** The session total in the composer bar, subagents included (U4 #8). An unknown price shows `$?`, never `$0.00`. */
@@ -223,7 +229,7 @@ export class ChatChrome {
     line?.toggleClass("is-running", running);
     const announce = line?.querySelector(".agentic-chat-sr-only");
     if (announce && announce.textContent !== (running ? "Working…" : "")) announce.textContent = running ? "Working…" : "";
-    if (!running) this.deps.elements.statusEl().setText("");
+    if (!running) this.clearStatus();
   }
 
   /** Render the send button from {@link composerSendState}; on each running change and each input. */

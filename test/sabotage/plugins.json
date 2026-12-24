@@ -31,5 +31,14 @@
     "path": "src/settings-tab-plugins.ts",
     "old": "    const skillCount = plugin.builtin ? builtinSkills(settings.web.enabled).length : plugin.skills.length;",
     "new": "    const skillCount = plugin.skills.length;"
+  },
+  {
+    "id": "PLUGINS-older-reload-wins",
+    "claim": "NONE",
+    "fix": "e17e6299 (#763)",
+    "bug": "Two reloads overlap and the older one ends last: a skill that the user just made is gone from the chat until the next reload.",
+    "path": "src/agent/runtime-resource-state.ts",
+    "old": "if (reload < this.reloadShown) return this.resources;",
+    "new": ""
   }
 ]

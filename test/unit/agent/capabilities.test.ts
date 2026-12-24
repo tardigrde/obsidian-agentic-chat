@@ -385,4 +385,25 @@ describe("gateway model list cache (F5)", () => {
     expect(gatewayModelListed("openai-compatible", BASE, "new-c")).toBe(true);
     expect(gatewayModelListed("openai-compatible", BASE, "old-a")).toBe(false);
   });
+
+  it("two profiles on one gateway each ask with their own key and keep their own answer", async () => {
+    const keys: Array<string | undefined> = [];
+    const fetcher = async (request: { url: string; headers?: Record<string, string> }) => {
+      if (new URL(request.url).pathname !== "/v1/models") return missing;
+      keys.push(request.headers?.Authorization);
+      if (request.headers?.Authorization !== "Bearer work-key") return { status: 401, text: "", headers: {} };
+      return ok({ data: [{ id: "m", context_length: 64_000 }] });
+    };
+    const apiKey = (_provider: string, _url: string, profileId?: string) => (profileId === "p-work" ? "work-key" : "old-key");
+    configureCapabilityProbe({ fetcher: () => fetcher as never, apiKey });
+    expect((await refreshCapabilities("openai-compatible", BASE, "m"))?.contextWindow).toBeUndefined();
+    expect((await refreshCapabilities("openai-compatible", BASE, "m", "p-work"))?.contextWindow).toBe(64_000);
+    expect(gatewayModelListed("openai-compatible", BASE, "other", "p-work")).toBe(false);
+    expect(gatewayModelListed("openai-compatible", BASE, "other")).toBeUndefined();
+    // Reading one and then the other asks nothing again: neither answer replaced the other.
+    expect(gatewayCapabilities("openai-compatible", BASE, "m")?.contextWindow).toBeUndefined();
+    expect(gatewayCapabilities("openai-compatible", BASE, "m", "p-work")?.contextWindow).toBe(64_000);
+    await Promise.resolve();
+    expect(keys).toEqual(["Bearer old-key", "Bearer work-key"]);
+  });
 });

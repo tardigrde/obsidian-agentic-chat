@@ -40,6 +40,7 @@ function fakeEl(): FakeEl {
     }),
     removeClasses: vi.fn(),
     addClass: vi.fn(),
+    hasClass: () => false,
     createSpan: vi.fn(() => fakeEl()),
   };
   el.parentElement = {

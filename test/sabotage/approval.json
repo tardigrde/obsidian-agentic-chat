@@ -220,5 +220,41 @@
     "path": "src/agent/auto-mode.ts",
     "old": "return canonicalVaultPath(normalizeVaultPath(path)).toLowerCase();",
     "new": "return path;"
+  },
+  {
+    "id": "AUTO-skill-arguments-lost",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, a limit that the user types after a /skill whose text has $ARGUMENTS never reaches the decision model.",
+    "path": "src/skills/skills.ts",
+    "old": "content: substituted }, undefined, trimmed)",
+    "new": "content: substituted })"
+  },
+  {
+    "id": "AUTO-parallel-denial-unseen",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, when one reply holds several MCP calls, the check of the second does not know that the user denied the first, or why.",
+    "path": "src/agent/auto-history.ts",
+    "old": "if (result === undefined) return pendingSteps(step, sinceReply.get(call.id));",
+    "new": "if (result === undefined) return [step];"
+  },
+  {
+    "id": "AUTO-steer-answers-the-agent",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, any message sent while the agent works makes its own claim (\"you confirmed this\") count as a text the user answered.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "return hasWords(next) && !(next && \"midTurn\" in next);",
+    "new": "return hasWords(next);"
+  },
+  {
+    "id": "AUTO-switch-sends-local-turn",
+    "claim": "NONE",
+    "fix": "review of d4fa372 (#806)",
+    "bug": "In Auto mode, picking an OpenRouter profile while a local model works sends the rest of that turn to OpenRouter.",
+    "path": "src/agent/agent-service.ts",
+    "old": "this.chatModel.activeContext().modelConfig.profileId ?? this.getActiveProfile().id",
+    "new": "this.getActiveProfile().id"
   }
 ]

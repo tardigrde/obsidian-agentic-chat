@@ -33,7 +33,7 @@ function judge(...replies: JevReply[]) {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const messages = [{ role: "user", content: "go", timestamp: 1 } as AgentMessage];
   const check = createAutoJudge({
-    getContext: () => ({ messages, denials: new Map(), queued: [...queued], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
+    getContext: () => ({ messages, denials: { all: new Map(), sinceReply: new Map() }, queued: [...queued], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
     recordCost: (usd) => costs.push(usd),
     isCapped: () => capped(),
     onUnreachable,
@@ -142,7 +142,7 @@ describe("Auto mode: the check of one chat", () => {
       getSettings: () => live,
       getProfileId: () => live.provider,
       getMessages: () => [{ role: "user", content: "go", timestamp: 1 } as AgentMessage],
-      getDenials: () => new Map(),
+      getDenials: () => ({ all: new Map(), sinceReply: new Map() }),
       getQueued: () => [],
       recordCost: () => {},
       isCapped: () => false,

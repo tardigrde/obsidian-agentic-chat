@@ -54,6 +54,18 @@ describe("complexity budget", () => {
     expect(measured.importEdges).toEqual(["(root) -> agent", "(root) -> ui", "ui -> agent"]);
   });
 
+  it("measures a Svelte component: its lines, the state of its module script, and its imports", () => {
+    const root = fixture({
+      "ui/row.svelte": '<script module lang="ts">\n  let shared = 0;\n</script>\n<script lang="ts">\n  import { b } from "../agent/b";\n  let own = $state(b);\n</script>\n<p>{own}{shared}</p>\n',
+      "agent/b.ts": "export const b = 1;\n",
+    });
+    expect(measure(root)).toEqual({
+      fileLines: { "src/agent/b.ts": 1, "src/ui/row.svelte": 8 },
+      mutableState: { "src/ui/row.svelte": 1 },
+      importEdges: ["ui -> agent"],
+    });
+  });
+
   it("fails a new big file, a grown file, new state, and a new import edge", () => {
     const budget: ComplexityBudget = {
       maxNewFileLines: 10,

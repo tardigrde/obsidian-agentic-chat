@@ -71,6 +71,16 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
+function unescapeXml(value: string): string {
+  return value
+    .replace(/&#10;/g, "\n")
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
+}
+
 /**
  * Render the `<available_skills>` catalog block for the system prompt.
  *
@@ -104,12 +114,24 @@ export function formatSkillsForSystemPrompt(skills: readonly Skill[]): string {
 
 /**
  * Wrap a skill body in the invocation block sent as a user message, optionally
- * appending extra user instructions after it.
+ * appending extra user instructions after it. `filledIn` is what the user typed
+ * when the body already holds it: the tag keeps it, so their words can be told
+ * from the skill's.
  */
-export function formatSkillInvocation(skill: Skill, additionalInstructions?: string): string {
+export function formatSkillInvocation(skill: Skill, additionalInstructions?: string, filledIn?: string): string {
   // Skill names are validated to letters/digits/hyphens and the body is the
   // model's own instruction text, so name/location are interpolated verbatim
   // to keep the rendered block byte-identical to what pi's harness emitted.
-  const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skillDirName(skill.filePath)}.\n\n${truncateToolOutput(skill.content)}\n</skill>`;
+  // Before the location: a folder name can hold any text, a skill name cannot.
+  const typed = filledIn ? ` arguments="${escapeXml(filledIn).replace(/\n/g, "&#10;")}"` : "";
+  const skillBlock = `<skill name="${skill.name}"${typed} location="${skill.filePath}">\nReferences are relative to ${skillDirName(skill.filePath)}.\n\n${truncateToolOutput(skill.content)}\n</skill>`;
   return additionalInstructions ? `${skillBlock}\n\n${additionalInstructions}` : skillBlock;
+}
+
+/** The skill of a stored invocation, and what the user typed when the tag keeps it. */
+export function parseSkillRun(text: string): { name: string; args?: string } | undefined {
+  const name = /^<skill name="([^"\n]+)"/.exec(text)?.[1];
+  if (!name) return undefined;
+  const typed = /^<skill name="[^"\n]+" arguments="([^"\n]*)"/.exec(text)?.[1];
+  return { name, ...(typed ? { args: unescapeXml(typed) } : {}) };
 }

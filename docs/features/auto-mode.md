@@ -50,7 +50,7 @@ endpoints with zero data retention.
 
 | Sent | Not sent |
 |---|---|
-| Your messages in this chat, and the replies you answered | The text of notes you attach: the file name only |
+| Your messages in this chat, and the replies you answered (a message you send while the agent works answers none) | The text of notes you attach: the file name only |
 | The change that waits, with its full text | The text of notes the agent read |
 | Recent steps: tool names, file names, and arguments | Results of MCP tools |
 | Text from web pages and web searches | The text of earlier changes, and the lines a vault search found |

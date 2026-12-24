@@ -303,5 +303,14 @@
     "path": "src/agent/doctor-report.ts",
     "old": "  if (input.lostProfile) {",
     "new": "  if (input.lostProfile === \"\") {"
+  },
+  {
+    "id": "PROVIDER-probe-with-another-profile-key",
+    "claim": "NONE",
+    "fix": "review of d4fa372 (#806)",
+    "bug": "Two profiles share a gateway: the background question about a model always uses the first profile's key, so the other one gets no context window.",
+    "path": "src/profile-settings.ts",
+    "old": "[...(profileId ? [profileId] : []), ...profileIds(settings)]",
+    "new": "profileIds(settings)"
   }
 ]

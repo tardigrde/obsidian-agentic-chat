@@ -35,6 +35,9 @@ describe("AgentService", () => {
     expect(service.getMessages().map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
     expect(userTexts(service.getMessages())).toEqual(["initial request", "keep citations strict"]);
     await expect(persistedMessageRoles(adapter, service)).resolves.toEqual(["user", "assistant", "user", "assistant"]);
+    // Auto mode needs this after a reload too: the user had not read the first answer.
+    const saved = parseSessionEntries(await adapter.read(service.getSessionInfo()?.path as string));
+    expect(saved.flatMap((entry) => (entry.type === "message" ? ["midTurn" in entry.message] : []))).toEqual([false, false, true, false]);
   });
 
   it("detaches a streaming agent before creating the next session file", async () => {

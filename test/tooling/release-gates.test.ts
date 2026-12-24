@@ -53,6 +53,12 @@ describe("release gates can fail", () => {
     expect(run(MOBILE, dir)).toMatchObject({ status: 1, output: expect.stringContaining("src/planted.ts") });
 
     rmSync(path.join(dir, "src", "planted.ts"));
+    const component = path.join(dir, "src", "planted.svelte");
+    writeFileSync(component, '<script lang="ts">\n  // process.env is fine in a comment\n</script>\n<button onclick={() => window.open("x")}>x</button>\n');
+    expect(run(MOBILE, dir)).toMatchObject({ status: 1, output: expect.stringContaining("src/planted.svelte:4 uses window.open") });
+    expect(run(MOBILE, dir).output).not.toContain("process");
+    rmSync(component);
+
     const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8"));
     writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ...manifest, isDesktopOnly: true }));
     expect(run(MOBILE, dir)).toMatchObject({ status: 1, output: expect.stringContaining("isDesktopOnly=false") });

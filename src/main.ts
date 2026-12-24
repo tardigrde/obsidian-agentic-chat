@@ -115,7 +115,7 @@ export default class AgenticChatPlugin extends Plugin {
     // Ask the user's own gateway what the model can do (levels, context), in the background.
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
-      apiKey: (provider, baseUrl) => apiKeyForGateway(this.settings, provider, baseUrl),
+      apiKey: (provider, baseUrl, profileId) => apiKeyForGateway(this.settings, provider, baseUrl, profileId),
       proxyUrl: () => this.settings.network.proxyUrl ?? "",
       adapter: this.app.vault.adapter,
       path: `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/capabilities-cache.json`,

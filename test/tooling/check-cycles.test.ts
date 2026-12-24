@@ -60,6 +60,19 @@ describe("cycle gate", () => {
   );
 
   it(
+    "detects a cycle through a Svelte component",
+    async () => {
+      const root = fixture({
+        "a.ts": 'import Row from "./row.svelte";\nexport const a = Row;\n',
+        "row.svelte": '<script lang="ts">\n  import { a } from "./a";\n</script>\n<p>{a}</p>\n',
+      });
+      const cycles = await findCycles(root);
+      expect(cycles.map(cycleText)).toEqual(["a.ts > row.svelte"]);
+    },
+    30_000,
+  );
+
+  it(
     "passes the real source tree with no cycles and no allowlist",
     async () => {
       expect(await findCycles(repoRoot)).toEqual([]);

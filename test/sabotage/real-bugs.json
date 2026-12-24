@@ -4010,7 +4010,7 @@
     "fix": "v4.1 (A12-M24)",
     "bug": "a cached probe miss survives a fixed API key or proxy, so fallback levels stay for an hour.",
     "path": "src/llm/capability-store.ts",
-    "old": "  return entry?.env === environmentHash(provider, baseUrl) ? entry : undefined;",
+    "old": "  return entry?.env === environmentHash(provider, baseUrl, profileId) ? entry : undefined;",
     "new": "  return entry;"
   },
   {
