@@ -212,8 +212,9 @@ function looksLikeKey(text: string): boolean {
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
 function hostOnly(address: string): string {
-  const url = parseUrl(address);
-  return url?.host ? `${url.protocol}//${url.host}` : "(not a valid URL)";
+  const origin = parseUrl(address)?.origin ?? "null";
+  // The origin of an address that is not a web address is the text "null".
+  return origin === "null" ? "(not a valid URL)" : origin;
 }
 
 /** Not `URL.canParse`: an older iOS WebView does not have it. */
