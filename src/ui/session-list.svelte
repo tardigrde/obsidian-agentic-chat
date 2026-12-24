@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { App } from "obsidian";
+  import type { Modal } from "obsidian";
   import { flushSync, untrack } from "svelte";
   import type { SessionInfo } from "../session/session-manager";
   import { confirmWithModal } from "./confirm-modal";
@@ -8,8 +8,7 @@
   import { applySessionRename, emptySessionMessage, removeSessionByPath, restoreSessionAt, sessionRows } from "./session-list-state";
 
   interface Props {
-    app: App;
-    modalEl: HTMLElement;
+    modal: Modal;
     sessions: SessionInfo[];
     activePath: string | null;
     load: (session: SessionInfo) => void;
@@ -21,7 +20,7 @@
   const SEARCH_DEBOUNCE_MS = 150;
 
   // `sessions` is reassigned here on a delete or a rename; the caller's array stays as it is.
-  let { app, modalEl, sessions, activePath, load, deleteSession, renameSession }: Props = $props();
+  let { modal, sessions, activePath, load, deleteSession, renameSession }: Props = $props();
   let query = $state("");
   const rows = $derived(sessionRows(sessions, query, activePath));
 
@@ -46,7 +45,7 @@
     confirmingDelete = true;
     let confirmed: boolean;
     try {
-      confirmed = await confirmWithModal(app, {
+      confirmed = await confirmWithModal(modal.app, {
         title: "Delete conversation?",
         message: `"${title}" moves to the vault trash. If the trash fails, it is deleted for good.`,
         confirmText: "Delete",
@@ -102,7 +101,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="agentic-chat-session-rows" onkeydown={moveRowFocus}>
   {#each rows as row (row.session.path)}
-    <SessionListRow {row} {modalEl} {load} {rename} remove={confirmDelete} />
+    <SessionListRow {row} {modal} {load} {rename} remove={confirmDelete} />
   {:else}
     <p class="agentic-chat-session-empty">{emptySessionMessage(sessions.length)}</p>
   {/each}

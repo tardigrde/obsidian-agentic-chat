@@ -157,6 +157,15 @@
     "fix": "#426 item 9"
   },
   {
+    "id": "UI-rename-escape-closes-history",
+    "claim": "NONE",
+    "bug": "Escape in the inline session rename goes to the modal: the history window closes, and at phone width the typed name is saved.",
+    "path": "src/ui/session-list-row.svelte",
+    "old": "    modal.app.keymap?.pushScope(scope);\n",
+    "new": "",
+    "fix": "#818"
+  },
+  {
     "id": "UI-blocked-send-loses-text-after-tab-switch",
     "claim": "NONE",
     "fix": "1.3.0 group G",

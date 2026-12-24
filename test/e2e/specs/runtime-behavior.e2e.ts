@@ -197,6 +197,20 @@ describe("agentic-chat runtime behavior", function () {
     await closeOpenModals();
   });
 
+  it("Escape cancels a rename and keeps the history window open; the next Escape closes it", async function () {
+    await searchSessions("Alpha");
+    const title = await $(".agentic-chat-session-row .agentic-chat-session-title").getText();
+    await $(".agentic-chat-session-row .agentic-chat-session-rename").click();
+    await $(".agentic-chat-session-rename-input").waitForExist();
+    await browser.keys("Alpha typed by mistake");
+    await browser.keys("Escape");
+    await $(".agentic-chat-session-rename-input").waitForExist({ reverse: true, timeout: 5_000 });
+    await expect($(".agentic-chat-session-row .agentic-chat-session-title")).toBeDisplayed();
+    expect(await $(".agentic-chat-session-row .agentic-chat-session-title").getText()).toBe(title);
+    await browser.keys("Escape");
+    await $(".agentic-chat-session-list").waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
   it("reopens, renames, and deletes persisted sessions without a model call", async function () {
     await expect($('[data-ac="messages"]')).toHaveText(/beta seeded answer line 20/);
     expect(await transcriptIsPinned()).toBe(true);

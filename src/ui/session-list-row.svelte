@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { setIcon } from "obsidian";
+  import { type Modal, Scope, setIcon } from "obsidian";
   import { flushSync } from "svelte";
   import type { SessionInfo } from "../session/session-manager";
   import { resolveSessionRename, sessionRenameDraft, type SessionRowState } from "./session-list-state";
 
   interface Props {
     row: SessionRowState;
-    modalEl: HTMLElement;
+    modal: Modal;
     load: (session: SessionInfo) => void;
     /** Saves the name and reports its own failure. */
     rename: (session: SessionInfo, name: string) => Promise<void>;
     remove: (session: SessionInfo, title: string) => Promise<void>;
   }
 
-  let { row, modalEl, load, rename, remove }: Props = $props();
+  let { row, modal, load, rename, remove }: Props = $props();
   // An unreadable file or one from a newer format can only be deleted: it
   // cannot load here, and a rename appends to a file this build cannot read.
   const loadable = $derived(!row.session.unreadable && row.session.newerVersion === undefined);
@@ -48,6 +48,7 @@
     const commit = async (save: boolean): Promise<void> => {
       if (committed) return;
       committed = true;
+      release();
       const next = resolveSessionRename(row.session, input.value, save);
       if (next !== null) await rename(row.session, next);
       draft = null;
@@ -67,10 +68,24 @@
     input.addEventListener("focusout", (event) => {
       if (event.relatedTarget) void commit(true);
     });
-    modalEl.addEventListener("pointerdown", clickAway, true);
+    // Obsidian gives a key to the top scope before the page sees it, and the
+    // modal's scope closes the window on Escape. While the field is open, its
+    // own scope is on top; every other key still goes to the modal's scope.
+    const scope = new Scope(modal.scope);
+    scope.register([], "Escape", (event) => {
+      if (event.isComposing) return;
+      void commit(false);
+      return false;
+    });
+    const release = (): void => {
+      modal.modalEl.removeEventListener("pointerdown", clickAway, true);
+      modal.app.keymap?.popScope(scope);
+    };
+    modal.modalEl.addEventListener("pointerdown", clickAway, true);
+    modal.app.keymap?.pushScope(scope);
     input.focus();
     input.select();
-    return () => modalEl.removeEventListener("pointerdown", clickAway, true);
+    return release;
   }
 
   const icon = (name: string) => (button: HTMLElement): void => setIcon(button, name);

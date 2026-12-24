@@ -30,8 +30,7 @@ export class SessionListModal extends Modal {
     this.list = mount(SessionList, {
       target: this.contentEl,
       props: {
-        app: this.app,
-        modalEl: this.modalEl,
+        modal: this,
         sessions: this.sessions,
         activePath: this.activePath,
         load: (session: SessionInfo) => {
