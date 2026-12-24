@@ -20,7 +20,7 @@ export function configuredSecretValues(settings: AgenticChatSettings): string[] 
       if (part.length >= MIN_SECRET_LENGTH) values.add(part);
     }
   };
-  for (const slot of SETTINGS_SECRET_SLOTS) add(slot.valuePath.reduce<unknown>(field, settings));
+  for (const slot of SETTINGS_SECRET_SLOTS) add(slot.valuePath.reduce<unknown>((holder, key) => field(holder, key), settings));
   for (const [id, profile] of Object.entries(settings.profiles ?? {})) {
     if (!isModelProfile(id, profile)) continue;
     add(profile.apiKey);
