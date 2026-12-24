@@ -8,7 +8,7 @@ for a first change.
 
 | Command | Needs |
 | --- | --- |
-| `npm ci`, `npm run verify -- check --no-app` | git, Node 24+, npm 11+. Nothing else. |
+| `npm ci`, `npm run verify -- check --no-app` | git, Node 26+, npm 11+. Nothing else. |
 | `npm run verify -- app <spec>` | On Linux: `xvfb` (the run uses a hidden display). The first run downloads Obsidian and chromedriver into `.obsidian-cache` (network needed). |
 | `npm run verify -- eval --canary` (or other eval args; bare `eval` only prints the plan) | Your provider key as `AGENTIC_CHAT_API_KEY`, in the environment or in `.env` passed with `--env-file .env`. It drives real Obsidian, so it also needs `xvfb` on Linux. |
 | `npm run delegate -- ...` | A local `opencode` install. `work` and `sandbox` also need bubblewrap (`bwrap`); `work` also needs `OPENCODE_GO_API_KEY`, in the environment or in the main checkout's `.env`. Optional: maintainers use it; contributors can skip it. |
@@ -16,7 +16,7 @@ for a first change.
 
 ## Setup
 
-You need git and Node 24 with npm 11 (`.nvmrc`; `engines` in `package.json`).
+You need git and Node 26 with npm 11 (`.nvmrc`; `engines` in `package.json`).
 `mise` or `nvm` will pick the version. Then:
 
 ```bash

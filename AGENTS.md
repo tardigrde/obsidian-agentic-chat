@@ -110,7 +110,7 @@ Answer them in the PR.
 
 ## Environment
 
-- Node 24+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not fix it.
+- Node 26+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not fix it.
 - Vault, hot reload, providers, env vars: [development guide](docs/development/index.md).
   Scripts have no default vault: pass one (`~/MyTestVault`).
 - One task, one branch, one worktree: `npm run worktree:new -- <name>`
