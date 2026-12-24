@@ -58,7 +58,13 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key)) }));
   const servers = input.diagnostics.resources.mcpServers;
   const cut = privateCutter(
-    [...report.problems.map((problem) => problem.text), ...report.notes, ...sections.flatMap((section) => section.rows.flat())],
+    [
+      ...report.problems.map((problem) => problem.text),
+      ...report.notes,
+      ...report.essentials.flat(),
+      ...sections.flatMap((section) => [section.summary, ...section.rows.flat()]),
+      ...servers.flatMap((server) => server.hiddenToolNames ?? []),
+    ],
     { ...options, secrets: [...options.secrets, ...servers.flatMap((server) => urlKeys(server.url, server.serverName)), ...headerKeys(input.plugins)] },
   );
   const line = (text: string): string => redactText(text, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n]+/g, " ");
@@ -80,12 +86,13 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
     ...report.notes.map((note) => `- Note: ${value(note)}`),
     ...(privatePlugins > 0 ? [`- Note: ${privatePlugins} agent plugin(s) in an ignored folder are not shown.`] : []),
   ];
-  for (const section of sections) lines.push("", `## ${section.title} (${value(section.summary)})`, ...rows(section.rows));
+  // Before the details: the tool cuts a long report at its end.
   const hidden = servers.filter((server) => server.hiddenToolNames?.length);
   if (hidden.length > 0) {
     // Each name on its own: one value is cut at a length that a large server's list passes.
     lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(server.serverName)}: ${(server.hiddenToolNames ?? []).map(value).join(", ")}`));
   }
+  for (const section of sections) lines.push("", `## ${section.title} (${value(section.summary)})`, ...rows(section.rows));
   return lines.join("\n");
 }
 
@@ -99,11 +106,11 @@ function withoutIgnoredSkill(item: PluginReportItem, rootPath: string, isIgnored
 function privateCutter(texts: readonly string[], options: DoctorForModelOptions): (text: string) => string {
   const paths = privatePathPatterns(texts.join("\n"), options);
   // Longest first: a short value inside a long one would leave the rest of the long one.
-  const secrets = [...options.secrets].sort(longestFirst);
+  const secrets = options.secrets.map((secret) => secret.normalize("NFC")).sort(longestFirst);
   return (text) => {
-    let output = text;
+    let output = text.normalize("NFC");
     for (const secret of secrets) output = output.replaceAll(secret, REDACTED_VALUE);
-    output = output.replace(URL_PATTERN, "$1$2").normalize("NFC");
+    output = output.replace(URL_PATTERN, "$1$2");
     for (const path of paths) output = output.replace(path, `$1${PRIVATE_PATH}`);
     return output;
   };
@@ -162,7 +169,7 @@ function headerKeys(plugins: readonly LoadedPlugin[]): string[] {
   return plugins
     .flatMap((plugin) => plugin.mcpServers.flatMap((server) => Object.entries(server.headers)))
     .filter(([name]) => isSensitiveKey(name) || /key/i.test(name))
-    .flatMap(([, value]) => [value, ...value.split(/[\s;,=]+/)])
+    .flatMap(([, value]) => [value, ...value.split(/[\s;,=:]+/)])
     .filter((part) => URL_KEY_PATTERN.test(part));
 }
 

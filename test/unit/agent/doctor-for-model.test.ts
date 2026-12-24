@@ -77,10 +77,10 @@ describe("doctorReportForModel", () => {
     const text = report(input());
     expect(text.match(/^## .*$/gm)?.map((line) => line.replace(/ \(.*$/, ""))).toEqual([
       "## Overview",
+      "## MCP tools the user's filter hides",
       "## Session and cost",
       "## Plugins",
       "## MCP",
-      "## MCP tools the user's filter hides",
     ]);
     expect(text).toContain("Deprecated, removed in 2.0.0: the old setting. Use the new one.");
     expect(text).toContain("- MCP auth: Notion: type=header, approval=ask");
@@ -159,6 +159,31 @@ describe("doctorReportForModel", () => {
     const own = { ...plugin("mine", "ok"), mcpServers: [{ headers }] } as unknown as LoadedPlugin;
     const text = report(input({ plugins: [own], lastError: "key odd-header-key and session cookie-77 refused; send application/json to list_pull_requests" }));
     expect(text).toContain("key [redacted] and session [redacted] refused; send application/json to list_pull_requests");
+  });
+
+  it.each(["NFC", "NFD"] as const)("cuts a stored secret that the error spells in another Unicode form than %s", (form) => {
+    const secret = "caf\u00e9-secret-1234";
+    const text = report(input({ lastError: `the key ${secret.normalize(form === "NFC" ? "NFD" : "NFC")} was refused` }), { secrets: [secret.normalize(form)] });
+    expect(text).toContain("the key [redacted] was refused");
+  });
+
+  it("cuts the password of a sign-in that a package sends in a header", () => {
+    const own = { ...plugin("mine", "ok"), mcpServers: [{ headers: { Authorization: "Basic user:p4ssword99" } }] } as unknown as LoadedPlugin;
+    expect(report(input({ plugins: [own], lastError: "login p4ssword99 refused" }))).toContain("login [redacted] refused");
+  });
+
+  it("cuts a private path from every field, also a hidden tool name and the model", () => {
+    const value = input();
+    value.diagnostics.model = "Diary/Secret.md";
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["Diary/Secret.md", "write_page"] } as never];
+    const text = report(value, { vaultPaths: () => ["Diary/Secret.md"], isIgnored: (path) => path.startsWith("Diary") });
+    expect(text).toContain("- Docs: [private path], write_page");
+    expect(text).not.toContain("Secret");
+  });
+
+  it("gives the hidden tools before the details, so the length limit of the tool cuts them last", () => {
+    const text = report(input());
+    expect(text.indexOf("## MCP tools the user's filter hides")).toBeLessThan(text.indexOf("## Session and cost"));
   });
 
   it("cuts the path of a private note out of an error, and keeps a public one", () => {
