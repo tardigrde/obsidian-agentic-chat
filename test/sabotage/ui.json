@@ -151,7 +151,7 @@
     "id": "UI-rename-commits-on-blur-to-nowhere",
     "claim": "NONE",
     "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
-    "path": "src/ui/session-list-modal.ts",
+    "path": "src/ui/session-list-row.svelte",
     "old": "      if (event.relatedTarget) void commit(true);",
     "new": "      void commit(true);",
     "fix": "#426 item 9"
@@ -160,8 +160,8 @@
     "id": "UI-rename-escape-closes-history",
     "claim": "NONE",
     "bug": "Escape in the inline session rename goes to the modal: the history window closes, and at phone width the typed name is saved.",
-    "path": "src/ui/session-list-modal.ts",
-    "old": "    this.app.keymap?.pushScope(scope);\n",
+    "path": "src/ui/session-list-row.svelte",
+    "old": "    modal.app.keymap?.pushScope(scope);\n",
     "new": "",
     "fix": "#818"
   },
