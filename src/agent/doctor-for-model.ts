@@ -1,9 +1,9 @@
 import type { McpErrorCategory } from "../mcp/errors";
 import type { PluginReportItem } from "../plugins/manifest";
-import { isSensitiveKey, REDACTED_VALUE, redactText } from "../privacy/redaction";
-import { MIN_SECRET_LENGTH, secretParts } from "../settings-secrets";
+import { REDACTED_VALUE, redactText } from "../privacy/redaction";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
+import { parseUrl, plain, reportSecrets } from "./doctor-secrets";
 
 /**
  * The `/doctor` report as text for the model (the `diagnostics` tool). It goes
@@ -42,6 +42,7 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
 ]);
 /** A web address connects without `//` and with `\\` too: `hostsOnly` writes it in full first. */
 const WEB_SCHEME = /\b(https?|wss?):[\\/]*(?=[^\s\\/])/gi;
+const ADDRESS = /\b(?:(?:https?|wss?):(?=\S)|[a-z][a-z0-9+.-]*:\/\/)/i;
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
 const hostsOnly = (text: string): string => text.replace(WEB_SCHEME, "$1://").replace(URL_PATTERN, "$1$2");
 
@@ -52,7 +53,7 @@ const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
 export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
   // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : name);
+  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : addressToHost(name));
   // What is in an ignored folder is counted, not listed.
   const plugins = input.plugins
     .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
@@ -81,6 +82,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
         ...diagnostics.resources,
         mcpServers: servers.map((server) => ({
           ...server,
+          serverName: visible(server.serverName),
           url: hostOnly(server.url),
           ...(server.status === "error" ? { error: failure(server.error, server.errorCategory), errorCategory: undefined } : {}),
           // The server writes the scope; that one is set is enough here.
@@ -94,11 +96,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const sections = report.sections
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
-  // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
-  const allServers = [...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)];
-  const secrets = [...new Set([...options.secrets, ...allServers.flatMap(serverSecretValues)].map(plain))]
-    .filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH)
-    .sort((left, right) => right.length - left.length);
+  const secrets = reportSecrets(options.secrets, [...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)]);
   const value = (text: string): string => {
     // Our own sentences put every name in quotes.
     const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
@@ -152,62 +150,17 @@ function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored
   return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
 }
 
-/** Enough for every spelling a person or a server writes; a hostile one must not loop for long. */
-const MAX_DECODE_PASSES = 8;
-
 /**
- * One spelling for a name and a secret: percent codes decoded, also when encoded
- * many times, and letters composed. A code that is no text stays as it is. Other
- * disguises (fullwidth, HTML codes, invisible characters) are out of scope: CMD-18.
+ * A name that has an address in it ends at the host. No rule can tell where the
+ * path stops: a URL parser drops a tab or a line break, and accepts a space.
  */
-function plain(text: string): string {
-  let current = text;
-  for (let pass = 0; pass < MAX_DECODE_PASSES && current.includes("%"); pass += 1) {
-    // `%25252B` is `+` encoded three times: `%25` is the percent sign itself.
-    current = current.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%").replace(/%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi, decodeCodes);
-  }
-  return current.normalize("NFC");
-}
-
-function decodeCodes(codes: string): string {
-  try {
-    return decodeURIComponent(codes);
-  } catch {
-    return codes;
-  }
-}
-
-/**
- * The keys that no setting holds: in the headers of a package's `mcp.json`, and
- * in a server's address. Most parts of an address are plain words (`mcp`,
- * `readonly`), so a part counts only when its name says key, or when it looks
- * like one.
- */
-function serverSecretValues(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
-  const headers = Object.entries(server.headers ?? {}).flatMap(([name, value]) => keysIn(value, name));
-  const url = parseUrl(server.url);
-  if (!url) return headers;
-  // Not `searchParams`: it reads `+` as a space.
-  const parts = [url.username, ...url.pathname.split("/"), url.search.slice(1), url.hash.slice(1)];
-  return [...headers, ...keysIn(url.password, "password"), ...parts.flatMap((part) => keysIn(part))];
-}
-
-/** The value itself, and each value of the pairs in it: `session=<key>; theme=dark`. */
-function keysIn(text: string, name = ""): string[] {
-  const pairs = text.split(/[\s&;]+/).flatMap((piece) => {
-    const at = piece.indexOf("=");
-    const value = piece.slice(at + 1);
-    return at > 0 && (isKeyName(name) || isKeyName(piece.slice(0, at)) || looksLikeKey(value)) ? [value] : [];
-  });
-  return [...secretParts(text).filter((part) => isKeyName(name) || looksLikeKey(part)), ...pairs];
-}
-
-function isKeyName(name: string): boolean {
-  return isSensitiveKey(name) || /key$/i.test(name);
-}
-
-function looksLikeKey(text: string): boolean {
-  return text.length >= 16 && /\d/.test(text) && /[a-z]/i.test(text);
+function addressToHost(name: string): string {
+  const text = plain(name).replace(/[\t\r\n]+/g, "");
+  const at = text.search(ADDRESS);
+  if (at < 0) return name;
+  const address = text.slice(at);
+  const origin = parseUrl(address)?.origin ?? "null";
+  return text.slice(0, at) + (origin === "null" ? hostsOnly(address.split(/\s/, 1)[0]) : origin);
 }
 
 /** Parsed, not matched: `https:host/path` and `https:\\host` connect too. */
@@ -215,15 +168,6 @@ function hostOnly(address: string): string {
   const origin = parseUrl(address)?.origin ?? "null";
   // The origin of an address that is not a web address is the text "null".
   return origin === "null" ? "(not a valid URL)" : origin;
-}
-
-/** Not `URL.canParse`: an older iOS WebView does not have it. */
-function parseUrl(address: string): URL | null {
-  try {
-    return new URL(address);
-  } catch {
-    return null;
-  }
 }
 
 /** What the model reads in place of an error text from outside. */

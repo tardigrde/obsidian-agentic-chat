@@ -317,8 +317,42 @@ describe("doctorReportForModel", () => {
     expect(report(value)).toContain(`- Docs: ${"t-[redacted], ".repeat(6)}eu-west-1, context7-mcp, readonly`);
   });
 
+  it.each(["https:\t//mcp.example/path-key-1", "https:\n//mcp.example/path-key-1", "ht\ttps://mcp.example/path-key-1", "https:mcp.example/my path-key-1", "https://mcp.example/a b path-key-1", 'https://mcp.example/a"b/path-key-1'])(
+    "keeps only the host of an address with a space or a quote in it: %j",
+    (name) => {
+      const value = input({ plugins: [plugin(name, "failed")] });
+      value.diagnostics.model = name;
+      value.diagnostics.resources.mcpServers = [{ ...SERVER, serverName: name }, { ...FILTERED, serverName: `p: ${name}`, hiddenToolNames: [`t ${name}`] }] as never;
+      const text = report(value);
+      expect(text).not.toMatch(/path-key/);
+      expect(text).toContain('MCP server "https://mcp.example" fails:');
+      expect(text).toContain("- p: https://mcp.example: t https://mcp.example\n");
+    },
+  );
+
+  it.each(["session=inner-key-1; theme=dark", 'theme=dark; sid="inner-key-1"'])("cuts the key in a cookie that the settings hold, and keeps its ordinary words: %s", (cookie) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["t-inner-key-1", "dark-mode"] }] as never;
+    expect(report(value, { secrets: [cookie] })).toContain("- Docs: t-[redacted], dark-mode");
+  });
+
   it.each([
     ["a cookie", { headers: { Cookie: "session=inner-key-1; theme=dark" } }],
+    ["a quoted cookie", { headers: { Cookie: 'session="inner-key-1"' } }],
+    ["a cookie with a name of its own", { headers: { Cookie: "acme=inner-key-1" } }],
+    ["a quoted pair", { headers: { "X-Config": 'token="inner-key-1"' } }],
+    ["a list with commas and spaces", { headers: { "X-Config": "token=inner-key-1, size=big" } }],
+    ["a list with commas", { headers: { "X-Config": "size=big,token=inner-key-1,mode=x" } }],
+    ["JSON", { headers: { "X-Config": '{"token":"inner-key-1","size":"big"}' } }],
+    ["a quoted header", { headers: { Authorization: 'Bearer "inner-key-1"' } }],
+    ["a pair with spaces", { headers: { "X-Config": "api_key = inner-key-1" } }],
+    ["a scheme inside a pair", { url: "https://a.example/mcp?auth=Bearer%20inner-key-1" }],
+    ["a path part after its label", { url: "https://a.example/token/inner-key-1/mcp" }],
+    ["a session header", { headers: { "X-Session": "inner-key-1" } }],
+    ["a session in an address", { url: "https://a.example/mcp?session=inner-key-1" }],
+    ["a credential in an address", { url: "https://a.example/mcp?credential=inner-key-1" }],
+    ["an encoded quote in an address", { url: "https://a.example/mcp?token=%22inner-key-1%22" }],
+    ["a user name with no password", { url: "https://inner-key-1@a.example/mcp" }],
     ["a header with a plain name", { headers: { "X-Config": "region=eu;token=inner-key-1" } }],
     ["the fragment of an address", { url: "https://a.example/mcp#access_token=inner-key-1&type=x" }],
     ["the path of an address", { url: "https://a.example/token=inner-key-1/mcp" }],

@@ -120,8 +120,8 @@
     "claim": "CMD-18",
     "fix": "review of e6ca15b (#821)",
     "bug": "a name that holds a key from a package file or a server address goes to the model provider",
-    "path": "src/agent/doctor-for-model.ts",
-    "old": "...allServers.flatMap(serverSecretValues)",
-    "new": ""
+    "path": "src/agent/doctor-secrets.ts",
+    "old": ", ...servers.flatMap(serverKeys)]",
+    "new": "]"
   }
 ]
