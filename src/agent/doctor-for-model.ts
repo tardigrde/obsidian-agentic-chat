@@ -58,6 +58,8 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
       };
     });
   const privatePlugins = input.plugins.length - plugins.length;
+  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
+  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(part)) ? PRIVATE_PATH : name);
   const { diagnostics, catalog } = input;
   const servers = diagnostics.resources.mcpServers;
   const report = buildDoctorReport({
@@ -68,9 +70,12 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
       ...diagnostics,
       resources: {
         ...diagnostics.resources,
-        mcpServers: servers.map((server) =>
-          server.status === "error" ? { ...server, error: failure(server.error, server.errorCategory), errorCategory: undefined } : server,
-        ),
+        mcpServers: servers.map((server) => ({
+          ...server,
+          ...(server.status === "error" ? { error: failure(server.error, server.errorCategory), errorCategory: undefined } : {}),
+          // The server writes the scope; that one is set is enough here.
+          ...(server.oauth ? { oauth: { ...server.oauth, scope: server.oauth.scope ? "(set)" : "" } } : {}),
+        })),
       },
       // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
       state: { ...diagnostics.state, lastError: null },
@@ -78,14 +83,16 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   });
   const sections = report.sections
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
-    .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key)) }));
+    .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
   const value = (text: string): string => {
+    // Our own sentences put every name in quotes.
+    const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
     // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
-    const known = options.secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), text).replace(URL_PATTERN, "$1$2");
+    const known = options.secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), named).replace(URL_PATTERN, "$1$2");
     return redactText(known, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
-  const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ?? "") + value(name));
+  const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ? label + value(visible(name)) : value(name)));
   const rows = (entries: ReadonlyArray<[string, string]>): string[] => entries.map(([key, text]) => `- ${rowKey(key)}: ${value(text)}`);
 
   const lines = [
@@ -104,7 +111,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const hidden = servers.filter((server) => server.hiddenToolNames?.length);
   if (hidden.length > 0) {
     // Each name on its own: one value is cut at a length that a large server's list passes.
-    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(server.serverName)}: ${(server.hiddenToolNames ?? []).map((name) => (options.isIgnored(name) ? PRIVATE_PATH : value(name))).join(", ")}`));
+    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(visible(server.serverName))}: ${(server.hiddenToolNames ?? []).map((name) => value(visible(name))).join(", ")}`));
   }
   for (const section of sections) lines.push("", `## ${section.title} (${value(section.summary)})`, ...rows(section.rows));
   return lines.join("\n");
@@ -118,6 +125,9 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
 function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored: IgnoreMatcher): PluginReportItem {
   const file = /^skills\/[^/]+\/SKILL\.md/.exec(item.message)?.[0];
   if (file && isIgnored(`${rootPath}/${file}`)) return { ...item, message: "a skill with an ignored path did not load." };
+  // The text of withBuiltinPackage in src/plugins/builtin-package.ts.
+  const leftover = /^The folder (.+) is a leftover/.exec(item.message)?.[1];
+  if (leftover && isIgnored(leftover)) return { ...item, message: item.message.replace(leftover, PRIVATE_PATH) };
   const problem = "frontmatter is not valid YAML";
   const start = item.message.indexOf(`${problem} (`);
   if (start < 0) return item;

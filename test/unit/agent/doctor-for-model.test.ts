@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AgentRuntimeDiagnostics } from "../../../src/agent/diagnostics";
 import { doctorReportForModel, type DoctorForModelOptions } from "../../../src/agent/doctor-for-model";
 import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-report";
+import { withBuiltinPackage } from "../../../src/plugins/builtin-package";
+import { BUILTIN_PACKAGE_NAME } from "../../../src/plugins/builtin-package";
 import type { LoadedPlugin } from "../../../src/plugins/loader";
 
 /** #768: the `/doctor` report as the `diagnostics` tool gives it to the model. */
@@ -194,6 +196,27 @@ describe("doctorReportForModel", () => {
     const value = input();
     value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["Diary/Secret.md", "write_page"] } as never];
     expect(report(value, { isIgnored: (path) => path.startsWith("Diary") })).toContain("- Docs: [private path], write_page");
+  });
+
+  it("names no ignored path: not as a tool, a server, a sign-in scope, a profile, or a leftover folder", () => {
+    const leftover = { ...plugin(BUILTIN_PACKAGE_NAME, "ok"), rootPath: ".agentic-plugins/Diary old" };
+    const value = input({ plugins: withBuiltinPackage([leftover], {}) });
+    value.lostProfile = 'This chat\'s model profile "Diary/Secret.md" has no API key.';
+    value.diagnostics.resources.mcpServers = [
+      { ...SERVER, serverName: "Diary/Secret.md" },
+      { ...SERVER, serverName: "notes: Diary/Secret.md" },
+      { ...FILTERED, serverName: "Diary", toolNames: ["Diary/Secret.md"], authType: "oauth", oauth: { hasAccessToken: true, hasRefreshToken: false, expiresAt: null, scope: "Diary/Secret.md", authorizationServer: "https://login.example/Diary" } },
+    ] as never;
+    const text = report(value, { isIgnored: (path) => /^(\.agentic-plugins\/)?diary/i.test(path) });
+    expect(text).not.toMatch(/diary|secret/i);
+    expect(text).toContain('MCP server "[private path]" fails: the sign-in');
+    expect(text).toContain("- MCP server: [private path]: ok (1 tools)");
+    expect(text).toContain("scope=(set), issuer=https://login.example");
+    expect(text).toContain("The folder [private path] is a leftover from an old version");
+  });
+
+  it("lists no enabled MCP tool: the model has its own tool list", () => {
+    expect(report(input())).not.toContain("read_page");
   });
 
   it("gives the hidden tools before the details, so the length limit of the tool cuts them last", () => {
