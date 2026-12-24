@@ -150,7 +150,8 @@ const MAX_DECODE_PASSES = 8;
 
 /**
  * One spelling for a name and a secret: percent codes decoded, also when encoded
- * many times, and letters composed. A code that is no text stays as it is.
+ * many times, and letters composed. A code that is no text stays as it is. Other
+ * disguises (fullwidth, HTML codes, invisible characters) are out of scope: CMD-18.
  */
 function plain(text: string): string {
   let current = text;
