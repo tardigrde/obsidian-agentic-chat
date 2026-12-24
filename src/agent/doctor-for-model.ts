@@ -1,35 +1,42 @@
-import { REDACTED_VALUE, isSensitiveKey, redactText } from "../privacy/redaction";
-import type { IgnoreMatcher } from "../vault/ignore";
-import type { LoadedPlugin } from "../plugins/loader";
+import type { McpErrorCategory } from "../mcp/errors";
 import type { PluginReportItem } from "../plugins/manifest";
+import { REDACTED_VALUE, redactText } from "../privacy/redaction";
+import type { IgnoreMatcher } from "../vault/ignore";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
 
 /**
  * The `/doctor` report as text for the model (the `diagnostics` tool). It goes
  * to the model provider, so it holds less than the panel: no secret, no URL
  * past the host (servers put keys in the path and the query), and no private
- * path. It adds the names of the MCP tools the user's filter hides.
+ * path. An error text from outside can hold all three in any spelling, so it
+ * is never sent: only the kind of failure and a known code. The report adds the
+ * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
   /** Secret values the settings hold now, longest first. */
   secrets: readonly string[];
   isIgnored: IgnoreMatcher;
-  /** Vault file paths; a private one is cut from error text that names it. */
-  vaultPaths: () => readonly string[];
   /** When plugins and MCP servers were last loaded. */
   loadedAt: string | null;
 }
 
 const PRIVATE_PATH = "[private path]";
 const MAX_VALUE_CHARS = 2_000;
-/** A shorter path part is a route (`mcp`, `sse`, `v1`), unless it mixes in a digit. */
-const URL_KEY_PATTERN = /^(?:.{8,}|(?=.*\d).{4,})$/su;
-const MIN_PASSWORD_CHARS = 4;
-/** `/` as an error can spell it: `//`, `\`, `/./`, or after the dot or space Windows drops from a name. */
-const SEPARATOR = String.raw`[. ]{0,8}[\\/](?:\.?[\\/])*`;
-const SEPARATORS = new RegExp(SEPARATOR, "g");
-/** The files of an agent plugin. A report names them in every setup, so they tell nothing about the vault. */
-const PACKAGE_FILES = ["plugin.json", "mcp.json", "skill.md"];
+const FAILURES: Record<McpErrorCategory, string> = {
+  auth: "the sign-in or the key is missing or refused",
+  http: "the server answered with an error",
+  network: "no connection to the server",
+  protocol: "the answer is not a valid MCP message",
+  timeout: "no answer in time",
+  unknown: "the request failed",
+};
+/** A fixed list: a free `ERR_...` pattern would pass text that the server chose. */
+const NETWORK_CODES: ReadonlySet<string> = new Set([
+  "ERR_ADDRESS_UNREACHABLE", "ERR_CERT_AUTHORITY_INVALID", "ERR_CERT_COMMON_NAME_INVALID", "ERR_CERT_DATE_INVALID",
+  "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_TIMED_OUT", "ERR_INTERNET_DISCONNECTED",
+  "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_SSL_PROTOCOL_ERROR",
+  "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENOTFOUND", "ETIMEDOUT",
+]);
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
 
 /** The model has its own tool list, and raw event names do not explain a problem. */
@@ -42,44 +49,51 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const plugins = input.plugins
     .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
     .map((plugin) => {
-      const hideSkill = (item: PluginReportItem): PluginReportItem => withoutIgnoredSkill(item, plugin.rootPath, options.isIgnored);
+      const forModel = (item: PluginReportItem): PluginReportItem => skillReportForModel(item, plugin.rootPath, options.isIgnored);
       return {
         ...plugin,
         skills: plugin.skills.filter((skill) => !skill.filePath || !options.isIgnored(skill.filePath)),
-        skillReports: plugin.skillReports.map(hideSkill),
-        reports: plugin.reports.map(hideSkill),
+        skillReports: plugin.skillReports.map(forModel),
+        reports: plugin.reports.map(forModel),
       };
     });
   const privatePlugins = input.plugins.length - plugins.length;
-  const report = buildDoctorReport({ ...input, plugins });
+  const { diagnostics, catalog } = input;
+  const servers = diagnostics.resources.mcpServers;
+  const report = buildDoctorReport({
+    ...input,
+    plugins,
+    catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
+    diagnostics: {
+      ...diagnostics,
+      resources: {
+        ...diagnostics.resources,
+        mcpServers: servers.map((server) =>
+          server.status === "error" ? { ...server, error: failure(server.error, server.errorCategory), errorCategory: undefined } : server,
+        ),
+      },
+      // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
+      state: { ...diagnostics.state, lastError: null },
+    },
+  });
   const sections = report.sections
     .filter((section) => !SKIPPED_SECTIONS.has(section.title))
     .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key)) }));
-  const servers = input.diagnostics.resources.mcpServers;
-  const cut = privateCutter(
-    [
-      ...report.problems.map((problem) => problem.text),
-      ...report.notes,
-      ...report.essentials.flat(),
-      ...sections.flatMap((section) => [section.summary, ...section.rows.flat()]),
-      ...servers.flatMap((server) => server.hiddenToolNames ?? []),
-    ],
-    { ...options, secrets: [...options.secrets, ...servers.flatMap((server) => urlKeys(server.url, server.serverName)), ...headerKeys(input.plugins)] },
-  );
-  const line = (text: string): string => redactText(text, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
-  // Cut by value first: a pattern or a length limit could split a secret, and the rest would no longer match.
-  const value = (text: string): string => line(cut(text));
+  const value = (text: string): string => {
+    // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
+    const known = options.secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), text).replace(URL_PATTERN, "$1$2");
+    return redactText(known, { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
+  };
   // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
   const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ?? "") + value(name));
   const rows = (entries: ReadonlyArray<[string, string]>): string[] => entries.map(([key, text]) => `- ${rowKey(key)}: ${value(text)}`);
 
   const lines = [
     report.problems.length === 0 ? "Status: no problems found." : `Status: ${report.problems.length} problem(s).`,
-    // A fix is our own text and the path of a plugin that is not ignored: a cut could only garble it.
-    ...report.problems.map((problem) => `- ${problem.severity}: ${value(problem.text)} Fix: ${line(problem.fix)}`),
+    ...report.problems.map((problem) => `- ${problem.severity}: ${value(problem.text)} Fix: ${value(problem.fix)}`),
     "",
     `Plugins and MCP servers as loaded at ${options.loadedAt ?? "(not loaded yet)"}. They load again when the user sends the next message, so a fix shows then, not in this turn.`,
-    "The error of an earlier message is not in this report. The chat shows it to the user, so ask for it if you need it.",
+    "The error of an earlier message and the full error text of a server are not in this report. The chat and /doctor show them to the user, so ask for them if you need them.",
     "",
     "## Overview",
     ...rows(report.essentials),
@@ -90,96 +104,29 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const hidden = servers.filter((server) => server.hiddenToolNames?.length);
   if (hidden.length > 0) {
     // Each name on its own: one value is cut at a length that a large server's list passes.
-    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(server.serverName)}: ${(server.hiddenToolNames ?? []).map(value).join(", ")}`));
+    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(server.serverName)}: ${(server.hiddenToolNames ?? []).map((name) => (options.isIgnored(name) ? PRIVATE_PATH : value(name))).join(", ")}`));
   }
   for (const section of sections) lines.push("", `## ${section.title} (${value(section.summary)})`, ...rows(section.rows));
   return lines.join("\n");
 }
 
-/** The loader names a skill it skipped as `skills/<name>/SKILL.md`; an ignored one still counts, but has no name. */
-function withoutIgnoredSkill(item: PluginReportItem, rootPath: string, isIgnored: IgnoreMatcher): PluginReportItem {
-  const file = /^skills\/[^/]+\/SKILL\.md/.exec(item.message)?.[0];
-  return file && isIgnored(`${rootPath}/${file}`) ? { ...item, message: "a skill with an ignored path did not load." } : item;
-}
-
-/** Cuts what is known by value: private vault paths the report names, secrets, and everything in a URL but its host. */
-function privateCutter(texts: readonly string[], options: DoctorForModelOptions): (text: string) => string {
-  const paths = privatePathPatterns(texts.join("\n"), options);
-  // Longest first: a short value inside a long one would leave the rest of the long one.
-  const secrets = options.secrets.map((secret) => secret.normalize("NFC")).sort(longestFirst);
-  return (text) => {
-    let output = text.normalize("NFC");
-    for (const secret of secrets) output = output.replaceAll(secret, REDACTED_VALUE);
-    output = output.replace(URL_PATTERN, "$1$2");
-    for (const path of paths) output = output.replace(path, `$1${PRIVATE_PATH}`);
-    return output;
-  };
-}
-
-const longestFirst = (left: string, right: string): number => right.length - left.length;
-const foldPath = (text: string): string => text.normalize("NFC").toLowerCase().replace(SEPARATORS, "/");
-const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-const foldedName = (path: string): string => foldPath(fileName(path));
-/** A note in a folder can be named without `.md`; at the root that would be a plain word. */
-const noteForm = (path: string): string => (path.includes("/") ? path.replace(/\.md$/i, "") : path);
-/** `a/b/c.md` gives `a/` and `a/b/`. */
-const parentFolders = (path: string): string[] => [...path.matchAll(/\//g)].map((slash) => path.slice(0, slash.index + 1));
-
 /**
- * One pattern for each private path the text names. An error can spell a path
- * in its own way (case, slashes, no `.md`) or give only the file name or the
- * folder. A file name that a public file has too stays: it tells nothing.
+ * The loader names a skill it skipped as `skills/<name>/SKILL.md`; an ignored
+ * one still counts, but has no name. A YAML error quotes lines of the file, so
+ * only its position stays.
  */
-function privatePathPatterns(text: string, options: DoctorForModelOptions): RegExp[] {
-  const folded = foldPath(text);
-  const named = (form: string): boolean => folded.includes(foldPath(form));
-  const paths = options.vaultPaths();
-  const notes = paths.filter((path) => named(noteForm(path)) && options.isIgnored(path)).map(noteForm);
-  const folders = [...new Set(paths.flatMap(parentFolders))].filter((folder) => named(folder) && options.isIgnored(folder.slice(0, -1)));
-  const withNamedFile = paths.filter((path) => folded.includes(foldedName(path)));
-  const publicNames = new Set([...PACKAGE_FILES, ...withNamedFile.filter((path) => !options.isIgnored(path)).map(foldedName)]);
-  const names = withNamedFile.filter((path) => !publicNames.has(foldedName(path))).map(fileName);
-  return [...new Set([...notes, ...folders, ...names])].sort(longestFirst).map(pathPattern);
+function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored: IgnoreMatcher): PluginReportItem {
+  const file = /^skills\/[^/]+\/SKILL\.md/.exec(item.message)?.[0];
+  if (file && isIgnored(`${rootPath}/${file}`)) return { ...item, message: "a skill with an ignored path did not load." };
+  const problem = "frontmatter is not valid YAML";
+  const start = item.message.indexOf(`${problem} (`);
+  if (start < 0) return item;
+  const position = / at line \d+, column \d+/.exec(item.message.slice(start))?.[0] ?? "";
+  return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
 }
 
-/** A path does not start inside a word (`day.md` in `Monday.md`); a script without cased letters may have no space before it. */
-function pathPattern(form: string): RegExp {
-  const parts = form.normalize("NFC").split("/").map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
-  return new RegExp(`(^|[^\\p{Lu}\\p{Ll}\\p{Lt}\\p{N}])${parts.join(SEPARATOR)}(?:\\.md)?`, "giu");
-}
-
-/** The parts of a server URL that can be a key: a server's error text may quote them without the host. */
-function urlKeys(value: string, serverName: string): string[] {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return [];
-  }
-  const query = url.search.slice(1).split("&").map((pair) => pair.slice(pair.indexOf("=") + 1));
-  const parts = withDecoded([...url.pathname.split("/"), url.username, ...query]).concat(...url.searchParams.values());
-  return [
-    ...parts.filter((part) => URL_KEY_PATTERN.test(part) && !serverName.includes(part)),
-    ...withDecoded([url.password]).filter((part) => part.length >= MIN_PASSWORD_CHARS),
-  ];
-}
-
-/** The keys that a package sends in its own headers (`X-Api-Key`, `Cookie`): they are in mcp.json, not in the settings. */
-function headerKeys(plugins: readonly LoadedPlugin[]): string[] {
-  return plugins
-    .flatMap((plugin) => plugin.mcpServers.flatMap((server) => Object.entries(server.headers)))
-    .filter(([name]) => isSensitiveKey(name) || /key/i.test(name))
-    .flatMap(([, value]) => [value, ...value.split(/[\s;,=:]+/)])
-    .filter((part) => URL_KEY_PATTERN.test(part));
-}
-
-/** Each part as the URL has it, and as a server reads it. */
-function withDecoded(parts: readonly string[]): string[] {
-  return parts.flatMap((part) => {
-    try {
-      return [part, decodeURIComponent(part)];
-    } catch {
-      return [part];
-    }
-  });
+/** What the model reads in place of an error text from outside. */
+function failure(error = "", category: McpErrorCategory = "unknown"): string {
+  const code = /\bHTTP [1-5]\d\d\b/.exec(error)?.[0] ?? error.match(/\b[A-Z_]+\b/g)?.find((word) => NETWORK_CODES.has(word));
+  return code ? `${FAILURES[category]} (${code})` : FAILURES[category];
 }

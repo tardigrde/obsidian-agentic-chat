@@ -79,10 +79,10 @@ export const diagnosticsExplainsFailingServer: Scenario = {
       requests: 3,
       toolsAbsent: ["diagnostics"],
       bodyContains: [
-        { request: 2, text: "request failed: net::ERR_CONNECTION_REFUSED" },
+        { request: 2, text: "fails: the request failed (ERR_CONNECTION_REFUSED)." },
         { request: 2, text: "Fix: Settings → MCP: check the URL and the key, then Test." },
       ],
-      bodyAbsent: [URL_SECRET, "wire-key"],
+      bodyAbsent: [URL_SECRET, "wire-key", "net::"],
       custom: (requests) => {
         const offered = (requests[1]?.body?.tools as Array<{ function?: { name?: string } }> | undefined) ?? [];
         return offered.some((entry) => entry.function?.name === "diagnostics") ? [] : ["wire: search_tools did not load diagnostics"];

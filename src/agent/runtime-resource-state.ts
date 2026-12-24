@@ -190,13 +190,9 @@ export class AgentRuntimeResourceState {
   /** The `/doctor` data for the model, from the state this turn loaded: it reloads nothing and saves nothing. */
   private diagnosticsReport(source: DoctorSource): string {
     const settings = this.options.getSettings();
-    const input = collectDoctorInput(source, settings, this.resources.plugins);
-    // The error of a run can quote a key that the settings no longer hold, so no cut would find it.
-    input.diagnostics.state.lastError = null;
-    return doctorReportForModel(input, {
+    return doctorReportForModel(collectDoctorInput(source, settings, this.resources.plugins), {
       secrets: configuredSecretValues(settings),
       isIgnored: (path) => this.isPathIgnored(path),
-      vaultPaths: () => this.options.app.vault.getFiles().map((file) => file.path),
       loadedAt: this.reloadedAt,
     });
   }

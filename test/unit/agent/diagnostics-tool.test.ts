@@ -56,7 +56,7 @@ describe("the diagnostics tool", () => {
     const sent = JSON.stringify(gateway.chatRequests.at(-1)?.body);
     expect(sent).not.toContain("odd.gateway.key");
     expect(sent).not.toContain("is not allowed here");
-    expect(sent).toContain("The error of an earlier message is not in this report");
+    expect(sent).toContain("The error of an earlier message and the full error text of a server are not in this report.");
   });
 
   it("only reads: no settings save, no reload of plugins or servers", async () => {

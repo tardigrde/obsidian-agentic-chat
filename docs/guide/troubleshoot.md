@@ -3,8 +3,8 @@
 Run `/doctor` first for configuration problems: it audits runtime health, agent
 plugins, and MCP servers in one panel. You can also ask the agent what is wrong: it
 reads the same report with its `diagnostics` tool, but not the error of your last
-message: paste that one into the chat, without your key. After a fix, send a new message;
-the agent then sees the new state.
+message or the full error text of a server: paste those into the chat, without your
+key. After a fix, send a new message; the agent then sees the new state.
 
 ## No model answers
 

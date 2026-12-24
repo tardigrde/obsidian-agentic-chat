@@ -11,7 +11,7 @@ const MAX_REPORT_CHARS = 20_000;
 
 /**
  * The `diagnostics` tool: what `/doctor` shows the user, for the model.
- * Read-only and deferred. Server names and error texts come from other
+ * Read-only and deferred. Server and tool names come from other
  * systems, so the report is marked untrusted.
  */
 export function createDiagnosticsTool(report: () => string): AgentTool<typeof DiagnosticsParameters> {

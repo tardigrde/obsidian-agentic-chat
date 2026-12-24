@@ -49,5 +49,5 @@ The model sees these only after `search_tools` loads them, which keeps the tool 
 | Tool | What it does |
 | --- | --- |
 | `import_document` | Extract PDF, EPUB, DOCX, PPTX, or XLSX text into artifacts with citations. PDFs use the pdf.js that Obsidian ships; a PDF over 50 MB (20 MB on mobile), or one whose text is unreadable (custom font encodings, scans), is refused, not stored. |
-| `diagnostics` | Checks the state of Agentic Chat: each problem with its fix, then model, cost, plugins, MCP servers and their errors, and the MCP tools your filter hides. The same data as `/doctor`, for the model only. It leaves out the error of your last message, keys, URLs past the host, and ignored paths. Read-only. |
+| `diagnostics` | Checks the state of Agentic Chat: each problem with its fix, then model, cost, plugins, MCP servers with the kind of failure and the status code, and the MCP tools your filter hides. The same data as `/doctor`, for the model only. It leaves out the error of your last message, the full error text of a server, keys, URLs past the host, and ignored paths. Read-only. |
 | `mcp__<id>__<tool>` | Opt-in remote MCP tools behind the approval gate. |
