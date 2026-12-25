@@ -24,6 +24,12 @@ export function resolveComposerAction(source: ComposerSubmitSource, isStreaming:
   return source === "button" ? "queue" : "steer";
 }
 
+/** True for empty text or only bare @ mention tokens (CH-140-2). */
+export function isBareMention(text: string): boolean {
+  const trimmed = text.trim();
+  return !trimmed || /^(?:@\s*)+$/.test(trimmed);
+}
+
 /**
  * `# <text>` on one line saves a standing instruction. Anything else that starts
  * with `#` (pasted markdown, a `##` heading, a tag) is an ordinary message.

@@ -142,4 +142,5 @@ removed. Esc, or **Cancel** beside the status line, brings it back and nothing
 changes. Files that the agent changed stay changed (use `/undo` for them). The
 edited text is sent as a prompt, so a `/` command in it does not run. A just-sent
 message can be clicked at once, and editing a turn brings back its attached notes
-as chips. Enter resends.
+as chips. Enter resends. If a subagent reports back while you edit, the agent goes
+on: you see its work and its approval cards, and you can send the edit when it is done.

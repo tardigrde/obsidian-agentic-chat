@@ -39,6 +39,11 @@ export class PromptEditState {
     return this.edit?.draft ?? "";
   }
 
+  /** The status line of the open edit; empty when none is open. */
+  hint(messages: () => readonly AgentMessage[]): string {
+    return this.edit === null ? "" : rewindHint(messages().slice(this.edit.index + 1));
+  }
+
   get isEditing(): boolean {
     return this.edit !== null;
   }

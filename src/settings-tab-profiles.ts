@@ -126,7 +126,7 @@ function pickNewProvider(host: SettingsTabHost): void {
 async function removeProfile(host: SettingsTabHost, id: string, name: string): Promise<void> {
   const confirmed = await confirmWithModal(host.app, {
     title: `Delete "${name}"?`,
-    message: "This deletes the profile and its stored API key. Chats that use it stay readable, but you must pick another profile before they can send again.",
+    message: "This deletes the profile, and its API key on this device. Chats that use it stay readable, but you must pick another profile before they can send again.",
     confirmText: "Delete profile",
     destructive: true,
   });

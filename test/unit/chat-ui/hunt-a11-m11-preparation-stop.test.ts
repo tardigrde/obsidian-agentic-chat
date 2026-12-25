@@ -46,6 +46,7 @@ function fakeEl(): FakeEl {
   el.parentElement = {
     toggleClass: vi.fn(),
     querySelector: () => fakeEl(),
+    closest: () => null,
   };
   return el;
 }
@@ -92,8 +93,8 @@ function chromeHarness(overrides: { isStreaming?: boolean; isTurnInFlight?: bool
       state: () => freshChatTabState(),
       transcript: () => ({}) as never,
       elements,
-      isAnyTabStreaming: () => overrides.isStreaming ?? false,
       isViewFocused: () => true,
+      editHint: () => "",
       syncControls: vi.fn(),
     },
     new Notifier(() => true, vi.fn()),

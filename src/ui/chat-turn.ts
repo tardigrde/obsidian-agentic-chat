@@ -5,7 +5,7 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState, StagedPromptContext } from "./chat-tab-state";
 import { stagePromptContext } from "./chat-tab-state";
-import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, type ComposerSubmitSource } from "./composer-input";
+import { isBareMention, parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, type ComposerSubmitSource } from "./composer-input";
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
@@ -35,12 +35,6 @@ function sentTextFor(service: ChatTab["service"], keepMessages: number | undefin
     from = 0;
   }
   return sentUserText(chatMessages(service).slice(from, keepMessages), service.queuedUserTexts());
-}
-
-/** True for empty text or only bare @ mention tokens (CH-140-2). */
-function isBareMention(text: string): boolean {
-  const trimmed = text.trim();
-  return !trimmed || /^(?:@\s*)+$/.test(trimmed);
 }
 
 export interface ChatTurnComposerPort {
@@ -131,7 +125,13 @@ export class ChatTurn {
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
     // The toolbar button queues while a turn is still preparing, matching its chrome state.
-    switch (resolveComposerAction(source, service.isStreaming() || (source === "button" && service.isTurnInFlight()))) {
+    const action = resolveComposerAction(source, service.isStreaming() || (source === "button" && service.isTurnInFlight()));
+    // A subagent's report started a turn meanwhile: an edit replaces a sent message, so it can neither steer nor queue.
+    if (action !== "send" && composer.editIndex !== null) {
+      this.deps.statusEl().setText("Wait for the agent to finish, then send your edit.");
+      return;
+    }
+    switch (action) {
       case "queue":
         composer.queueComposerPrompt();
         return;

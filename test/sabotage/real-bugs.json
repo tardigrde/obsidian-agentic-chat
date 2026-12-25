@@ -113,8 +113,8 @@
     "fix": "f81e70b1",
     "bug": "a steer sent while a turn starts is lost",
     "path": "src/agent/agent-service.ts",
-    "old": "for (const message of this.heldSteers.splice(0)) agent.followUp(message);",
-    "new": "this.heldSteers.splice(0);"
+    "old": "for (const { message } of this.queuedMessages) agent.followUp(message);",
+    "new": ""
   },
   {
     "id": "MONEY-cap-cuts-tool-batch",

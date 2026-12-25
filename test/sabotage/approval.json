@@ -256,5 +256,14 @@
     "path": "src/agent/agent-service.ts",
     "old": "this.chatModel.activeContext().modelConfig.profileId ?? this.getActiveProfile().id",
     "new": "this.getActiveProfile().id"
+  },
+  {
+    "id": "AUTO-held-steer-unseen",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, a message like \"do not delete it\" that the user sent while a turn was starting is not in what the check reads, so the delete can run without a card.",
+    "path": "src/agent/agent-service.ts",
+    "old": "          this.queuedMessages = this.heldSteers.splice(0);\n          for (const { message } of this.queuedMessages)",
+    "new": "          for (const { message } of this.heldSteers.splice(0))"
   }
 ]

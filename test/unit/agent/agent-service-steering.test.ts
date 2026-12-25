@@ -203,6 +203,28 @@ describe("AgentService", () => {
     expect(service.takeUndeliveredSteers()).toEqual([]);
   });
 
+  it("counts a held steer as what the user wrote while the turn it waits for runs, and only until it is delivered", async () => {
+    const controlled = controlledStreamFn(["first answer", "answer to the steer"]);
+    const { service } = makeService(controlled.streamFn);
+    const gate = holdTurnStart(service);
+
+    const run = service.sendPrompt("delete Old.md");
+    await waitFor(() => service.isTurnInFlight() && !service.isStreaming(), "turn starting");
+    await service.steerPrompt("wait, do not delete it");
+    gate.release();
+    await waitFor(() => controlled.runs.length === 1, "first run");
+    // Auto mode reads this list before it lets a call run without a card (ADR 0020).
+    expect(service.queuedUserTexts()).toEqual(["wait, do not delete it"]);
+    await service.steerPrompt("keep it");
+    expect(service.queuedUserTexts()).toEqual(["wait, do not delete it", "keep it"]);
+    controlled.runs[0].finish();
+    await waitFor(() => controlled.runs.length === 2, "steer run");
+    expect(service.queuedUserTexts()).not.toContain("keep it");
+    service.abort();
+    await run;
+    expect(service.queuedUserTexts()).toEqual([]);
+  });
+
   it("returns a held steer to the composer when the starting turn never runs", async () => {
     const controlled = controlledStreamFn(["never streamed"]);
     const { service } = makeService(controlled.streamFn);

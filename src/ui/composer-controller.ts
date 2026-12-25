@@ -27,7 +27,7 @@ import {
 import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
 import { parseDroppedVaultPaths } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
-import { PromptEditState, rewindHint } from "./prompt-edit-state";
+import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
 import { messageText } from "../agent/message-content";
 import { EditChips } from "./edit-attachments";
@@ -211,15 +211,15 @@ export class ChatComposer {
     this.showEditHint();
   }
 
-  private showEditHint(): void {
-    this.deps.statusEl().setText(rewindHint(chatMessages(this.deps.service()).slice((this.promptEdit.index ?? 0) + 1)));
-    this.deps.statusEl().addClass("is-rewind-hint");
-    this.editCancelEl()?.show();
+  /** What sending the open edit removes; empty when no sent message is edited. */
+  editHint(): string {
+    return this.promptEdit.hint(() => chatMessages(this.deps.service()));
   }
 
-  /** Cancel an in-progress edit, restoring the draft the user had before editing. */
-  cancelEditing(): void {
-    this.endEditing(true);
+  private showEditHint(): void {
+    this.deps.statusEl().setText(this.editHint());
+    this.deps.statusEl().addClass("is-rewind-hint");
+    this.editCancelEl()?.show();
   }
 
   /** The open edit as a function that reopens it, for a resend that did not start (A01-M6a). */

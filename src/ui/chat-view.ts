@@ -239,8 +239,8 @@ export class ChatView extends ItemView {
         stopButton: () => this.stopButton,
         statusEl: () => this.statusEl,
       },
-      isAnyTabStreaming: () => this.chatTabs.isAnyTabStreaming(),
       isViewFocused: () => this.app.workspace.getActiveViewOfType(ChatView) === this,
+      editHint: () => this.composer.editHint(),
       syncControls: () => this.syncControls(),
     }, new Notifier(() => this.plugin.settings.notifications.enabled)));
   }
@@ -319,7 +319,7 @@ export class ChatView extends ItemView {
   }
 
   private cancelEditing(): void {
-    this.composer.cancelEditing();
+    this.composer.endEditing(true);
   }
 
   private endEditing(restoreDraft: boolean): void {
