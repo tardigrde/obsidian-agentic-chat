@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import {
+  replayDefaults,
   CHAOS_MODEL,
   ChaosGuardError,
   DEFAULT_CAPS,
@@ -160,6 +161,11 @@ function resolveReplay(value: string | undefined): string | undefined {
   return file;
 }
 
+function recordedRun(replayFile: string | undefined): ReturnType<typeof replayDefaults> {
+  const plan = replayFile ? path.join(path.dirname(replayFile), "plan.json") : "";
+  return existsSync(plan) ? replayDefaults(readFileSync(plan, "utf8")) : {};
+}
+
 function fail(message: string): never {
   console.error(`\n[chaos] ${message}`);
   process.exit(1);
@@ -188,7 +194,9 @@ function baseCaps(mode: ChaosMode, live: boolean): ReturnType<typeof parseCaps> 
 }
 
 function parseOptions(): Options {
-  const selection = selectMode(readArg("--mode"), readArg("--target"));
+  const replayFile = resolveReplay(readArg("--replay"));
+  const recorded = recordedRun(replayFile);
+  const selection = selectMode(readArg("--mode") ?? recorded.mode, readArg("--target"));
   const live = hasFlag("--live");
   const llm = resolveChaosLlm(parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM));
   const plugin = resolvePluginLlm(llm);
@@ -215,13 +223,12 @@ function parseOptions(): Options {
   }
 
   const explore = selection.mode === "explore";
-  const replayFile = resolveReplay(readArg("--replay"));
   if (explore && !live && !replayFile) {
     fail("--mode explore needs --live (a real explorer model) or --replay <run> (recorded decisions).");
   }
 
   if (selection.mode === "fuzz" && live) fail("--mode fuzz runs offline; drop --live");
-  const seed = Number(readArg("--seed") ?? Math.floor(Date.now() % 2_147_483_647));
+  const seed = Number(readArg("--seed") ?? recorded.seed ?? Math.floor(Date.now() % 2_147_483_647));
   if (!Number.isInteger(seed) || seed < 0) fail(`--seed must be a whole number, got ${readArg("--seed")}`);
 
   const caps = parseCaps(

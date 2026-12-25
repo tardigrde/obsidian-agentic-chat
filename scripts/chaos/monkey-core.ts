@@ -92,6 +92,19 @@ export const DEFAULT_FUZZ_CAPS: ChaosCaps = {
   maxTokens: 0,
 };
 
+/** What a replay takes from the run it repeats: a fuzz run needs its offline setup and its seed. */
+export function replayDefaults(planJson: string): { mode?: "fuzz"; seed?: number } {
+  try {
+    const plan = JSON.parse(planJson) as { mode?: unknown; seed?: unknown };
+    return {
+      ...(plan.mode === "fuzz" ? { mode: "fuzz" as const } : {}),
+      ...(Number.isInteger(plan.seed) ? { seed: plan.seed as number } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** The only model a live chaos run may use unless the caller opts out. */
 export const CHAOS_MODEL = "deepseek/deepseek-v4.1-flash";
 const CHAOS_MODEL_ALLOW = /(^|\/)deepseek-v4\.1-flash(-\d+)?$/;

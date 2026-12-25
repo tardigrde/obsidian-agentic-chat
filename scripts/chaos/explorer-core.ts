@@ -386,9 +386,12 @@ export function targetOf(element: UiElement): ElementTarget {
 /**
  * Find the element a recorded decision targeted in a fresh observation. Refs
  * change between runs; window, role, and label usually do not. Prefer an exact
- * match, then the same label in the same window.
+ * match, then the same label in the same window, then the one control that
+ * differs only in its numbers (a date, a message count, a timer).
  */
-export function resolveReplayRef(target: ElementTarget, elements: UiElement[]): string | undefined {
+export function resolveReplayRef(target: ElementTarget, shown: UiElement[]): string | undefined {
+  // Two dialogs have the same close button; the one on top is the one a user can reach.
+  const elements = [...shown].sort((a, b) => Number(a.behind ?? false) - Number(b.behind ?? false));
   const exact = elements.find(
     (element) =>
       element.window === target.window &&
@@ -398,7 +401,12 @@ export function resolveReplayRef(target: ElementTarget, elements: UiElement[]): 
   );
   if (exact) return exact.ref;
   const sameLabel = elements.find((element) => element.window === target.window && element.label === target.label);
-  return sameLabel?.ref;
+  if (sameLabel) return sameLabel.ref;
+  const shape = (label: string): string => label.replace(/\d+/g, "#");
+  const alike = elements.filter(
+    (element) => element.window === target.window && element.role === target.role && shape(element.label) === shape(target.label),
+  );
+  return alike.length === 1 ? alike[0].ref : undefined;
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   DEFAULT_EXPLORE_CAPS,
   DEFAULT_FUZZ_CAPS,
   assertChaosModel,
+  replayDefaults,
   selectMode,
 } from "../../scripts/chaos/monkey-core";
 import { planChaosBudget, genericSequence } from "../../scripts/chaos/monkey-actions";
@@ -423,5 +424,25 @@ describe("chaos explorer request", () => {
     const other = await payload("https://gateway.example/v1", false);
     expect(other).not.toHaveProperty("reasoning");
     expect(other).not.toHaveProperty("provider");
+  });
+});
+
+describe("chaos replay", () => {
+  it("finds a control whose label differs only in numbers, when there is just one", () => {
+    const row = (ref: string, label: string): UiElement => ({ ref, window: 0, region: "modal", role: "button", label });
+    const target = { window: 0, region: "modal", role: "button", label: "@Welcome 9 messages · 8:29" } as const;
+    expect(resolveReplayRef(target, [row("w0e4", "@Welcome 11 messages · 9:02")])).toBe("w0e4");
+    expect(resolveReplayRef(target, [row("w0e4", "@Welcome 11 messages · 9:02"), row("w0e5", "@Welcome 2 messages · 7:00")])).toBeUndefined();
+  });
+
+  it("takes the control on top when a covered one looks the same", () => {
+    const close = (ref: string, behind: boolean): UiElement => ({ ref, window: 0, region: "modal", role: "div", label: "Close", behind });
+    expect(resolveReplayRef({ window: 0, region: "modal", role: "div", label: "Close" }, [close("w0e1", true), close("w0e2", false)])).toBe("w0e2");
+  });
+
+  it("takes mode and seed from the run it repeats", () => {
+    expect(replayDefaults('{"mode":"fuzz","seed":11}')).toEqual({ mode: "fuzz", seed: 11 });
+    expect(replayDefaults('{"mode":"explore","seed":3}')).toEqual({ seed: 3 });
+    expect(replayDefaults("not json")).toEqual({});
   });
 });
