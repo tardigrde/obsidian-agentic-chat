@@ -322,7 +322,7 @@ describe("numbers workflow structure", () => {
     expect(job["timeout-minutes"]).toBe(10);
     expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}", "cancel-in-progress": false });
     for (const s of steps) if (s.uses) expect(s.uses).toMatch(pinned);
-    expect(steps.find((s) => s.uses?.startsWith("actions/setup-node"))?.with?.["node-version"]).toBe("24");
+    expect(steps.find((s) => s.uses?.startsWith("actions/setup-node"))?.with?.["node-version"]).toBe("26");
   });
 
   it("downloads each workflow's own artifacts, completed runs of this head only", () => {

@@ -103,7 +103,7 @@ describe("opencode-pr-review workflow", () => {
           "persist-credentials": false,
         },
       },
-      { uses: SETUP_NODE, with: { "node-version": "24" } },
+      { uses: SETUP_NODE, with: { "node-version": "26" } },
       {
         id: "review",
         uses: ACTION,
