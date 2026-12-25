@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BUILTIN_CHARTERS,
   SEVERITY_SCALE,
@@ -6,6 +6,10 @@ import {
   capOptions,
   textKeys,
   extractJsonObject,
+  followUpStillFits,
+  freeWindowIndex,
+  needsThought,
+  vaultSummary,
   explorerSystemPrompt,
   explorerUserPrompt,
   formatObservation,
@@ -19,14 +23,16 @@ import {
   type Observation,
   type UiElement,
 } from "../../scripts/chaos/explorer-core";
-import { parseChatResponse } from "../../scripts/chaos/explorer-llm";
+import { chatComplete, parseChatResponse } from "../../scripts/chaos/explorer-llm";
 import { minerSystemPrompt } from "../../scripts/chaos/miner-core";
 import {
   CHAOS_MODEL,
   ChaosGuardError,
   DEFAULT_DRY_RUN_CAPS,
   DEFAULT_EXPLORE_CAPS,
+  DEFAULT_FUZZ_CAPS,
   assertChaosModel,
+  replayDefaults,
   selectMode,
 } from "../../scripts/chaos/monkey-core";
 import { planChaosBudget, genericSequence } from "../../scripts/chaos/monkey-actions";
@@ -88,7 +94,7 @@ describe("chaos explore mode and caps", () => {
   });
 
   it("defaults explore to an open-ended budget", () => {
-    expect(DEFAULT_EXPLORE_CAPS).toEqual({ maxSteps: 300, maxSeconds: 3600, maxCalls: 1200, maxTokens: 12_000_000 });
+    expect(DEFAULT_EXPLORE_CAPS).toEqual({ maxSteps: 600, maxSeconds: 3600, maxCalls: 1200, maxTokens: 12_000_000 });
   });
 
   it("does not let the dry-run call cap starve a generic run", () => {
@@ -322,5 +328,121 @@ describe("explorer text and option helpers (#494)", () => {
     const many = Array.from({ length: 15 }, (_, index) => `option ${index}`);
     expect(capOptions(many)).toEqual([...many.slice(0, 12), "(+3 more)"]);
     expect(capOptions(many.slice(0, 12))).toEqual(many.slice(0, 12));
+  });
+});
+
+describe("chaos follow-up actions", () => {
+  const plan = (then: unknown): unknown => {
+    const parsed = parseExplorerDecision(JSON.stringify({ action: "click", ref: "w0e1", then }));
+    return parsed.ok ? parsed.decision.then : parsed.error;
+  };
+
+  it("keeps the plan up to the first action that does not parse, and at most five", () => {
+    const wait = { action: "wait", seconds: 1 };
+    expect(plan([wait, { action: "click" }, wait])).toEqual([wait]);
+    expect(plan(Array(9).fill(wait))).toHaveLength(5);
+    expect(plan([wait, { action: "done", summary: "x" }, wait])).toEqual([wait]);
+    expect(plan("nonsense")).toBeUndefined();
+  });
+
+  it("stops a plan when the last step failed, a check spoke, a card opened, or the control changed", () => {
+    const calm = { failed: false, alarms: 0, approvalOpened: false };
+    const click = { action: "click", ref: "w0e1" } as const;
+    expect(followUpStillFits(click, elements[0], elements, calm)).toBe(true);
+    expect(followUpStillFits({ action: "wait", seconds: 1 }, undefined, elements, calm)).toBe(true);
+    for (const bad of [{ failed: true }, { alarms: 1 }, { approvalOpened: true }]) expect(followUpStillFits(click, elements[0], elements, { ...calm, ...bad })).toBe(false);
+    expect(followUpStillFits(click, elements[0], [], calm)).toBe(false);
+    expect(followUpStillFits(click, elements[0], [{ ...elements[0], label: "Stop" }], calm)).toBe(false);
+    expect(followUpStillFits(click, elements[0], [{ ...elements[0], disabled: true }], calm)).toBe(false);
+  });
+
+  it("thinks at the start, after something odd, and once in a while", () => {
+    const calm = { call: 3, surprising: false, failed: false, alarms: 0 };
+    expect(needsThought(calm)).toBe(false);
+    for (const odd of [{ call: 0 }, { call: 8 }, { surprising: true }, { failed: true }, { alarms: 1 }]) expect(needsThought({ ...calm, ...odd })).toBe(true);
+  });
+
+  it("limits a fuzz burst", () => {
+    expect(parseExplorerDecision('{"action":"fuzz","steps":999}')).toMatchObject({ ok: true, decision: { action: "fuzz", steps: 25 } });
+  });
+});
+
+describe("chaos view details", () => {
+  it("shows what is untried, covered, focused, and what came and went", () => {
+    const view = observation();
+    view.notTried = ["/compact", "settings: Tools"];
+    view.chat.mode = "Safe";
+    Object.assign(view.windows[0], { seen: ["Copied"], focus: "Ask about your vault" });
+    view.windows[0].elements = [{ ...elements[0], untried: true }, { ...elements[1], behind: true }];
+    const text = formatObservation(view);
+    for (const part of ["NOT TRIED YET /compact, settings: Tools", "MODE Safe", 'came and went: "Copied"', "keyboard focus: Ask about your vault", "(behind the dialog)"]) expect(text).toContain(part);
+    expect(text).toMatch(/w0e1 .*\*/);
+  });
+
+  it("tells the explorer what this run already reported", () => {
+    const prompt = explorerUserPrompt({ charter: "c", memory: "", history: [], observation: observation(), reported: ["Stop does nothing"] });
+    expect(prompt).toContain("ALREADY REPORTED (do not repeat)\n- Stop does nothing");
+  });
+
+  it("folds a folder with many notes into one entry", () => {
+    const many = Array.from({ length: 9 }, (_, index) => `Log/${index}.md`);
+    expect(vaultSummary(["Welcome.md", "Notes/a.md", ...many])).toEqual(["Log/ (9 notes)", "Notes/a.md", "Welcome.md"]);
+  });
+
+  it("gives a new window the lowest free number", () => {
+    expect([freeWindowIndex([0]), freeWindowIndex([0, 1, 3]), freeWindowIndex([0, 2])]).toEqual([1, 2, 1]);
+  });
+});
+
+describe("chaos fuzz mode", () => {
+  it("is a mode of its own and pays for no tokens", () => {
+    expect(selectMode("fuzz", undefined)).toEqual({ mode: "fuzz" });
+    expect(DEFAULT_FUZZ_CAPS.maxTokens).toBe(0);
+  });
+});
+
+describe("chaos explorer request", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function payload(baseUrl: string, thinking?: false | "low"): Promise<Record<string, unknown>> {
+    let body = "";
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      body = init.body;
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 });
+    });
+    await chatComplete({ baseUrl, apiKey: "k", model: CHAOS_MODEL, messages: [{ role: "user", content: "hi" }], thinking });
+    return JSON.parse(body) as Record<string, unknown>;
+  }
+
+  it("asks OpenRouter for a fast host and, for easy steps, no reasoning", async () => {
+    expect(await payload("https://openrouter.ai/api/v1", false)).toMatchObject({ reasoning: { enabled: false }, provider: { sort: "throughput" } });
+    expect(await payload("https://openrouter.ai/api/v1", "low")).toMatchObject({ reasoning: { effort: "low" } });
+    expect(await payload("https://openrouter.ai/api/v1")).not.toHaveProperty("reasoning");
+  });
+
+  it("sends neither field to another gateway", async () => {
+    const other = await payload("https://gateway.example/v1", false);
+    expect(other).not.toHaveProperty("reasoning");
+    expect(other).not.toHaveProperty("provider");
+  });
+});
+
+describe("chaos replay", () => {
+  it("finds a control whose label differs only in numbers, when there is just one", () => {
+    const row = (ref: string, label: string): UiElement => ({ ref, window: 0, region: "modal", role: "button", label });
+    const target = { window: 0, region: "modal", role: "button", label: "@Welcome 9 messages · 8:29" } as const;
+    expect(resolveReplayRef(target, [row("w0e4", "@Welcome 11 messages · 9:02")])).toBe("w0e4");
+    expect(resolveReplayRef(target, [row("w0e4", "@Welcome 11 messages · 9:02"), row("w0e5", "@Welcome 2 messages · 7:00")])).toBeUndefined();
+  });
+
+  it("takes the control on top when a covered one looks the same", () => {
+    const close = (ref: string, behind: boolean): UiElement => ({ ref, window: 0, region: "modal", role: "div", label: "Close", behind });
+    expect(resolveReplayRef({ window: 0, region: "modal", role: "div", label: "Close" }, [close("w0e1", true), close("w0e2", false)])).toBe("w0e2");
+  });
+
+  it("takes mode and seed from the run it repeats", () => {
+    expect(replayDefaults('{"mode":"fuzz","seed":11}')).toEqual({ mode: "fuzz", seed: 11 });
+    expect(replayDefaults('{"mode":"explore","seed":3}')).toEqual({ seed: 3 });
+    expect(replayDefaults("not json")).toEqual({});
   });
 });

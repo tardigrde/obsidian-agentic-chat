@@ -6,11 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import {
+  replayDefaults,
   CHAOS_MODEL,
   ChaosGuardError,
   DEFAULT_CAPS,
   DEFAULT_DRY_RUN_CAPS,
   DEFAULT_EXPLORE_CAPS,
+  DEFAULT_FUZZ_CAPS,
   assertChaosModel,
   PLAN_VERSION,
   SEED_MARKER,
@@ -27,6 +29,8 @@ import {
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
 import { holdSleepInhibit } from "./eval/run-loop";
 import { mineRun } from "./chaos/mine";
+import { evidenceMarks } from "./chaos/miner-core";
+import { scoreboard, type RunMetrics } from "./chaos/metrics";
 import { FAULT_WORDS, startFaultProxy } from "./chaos/fault-proxy";
 import { preflightProvider } from "./chaos/preflight";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
@@ -93,6 +97,8 @@ type Options = {
   allowAnyModel: boolean;
   noMine: boolean;
   faults: boolean;
+  /** Decides every random choice of `--mode fuzz`. */
+  seed: number;
   llm: ChaosLlmName;
   keySource: string;
 };
@@ -124,6 +130,7 @@ type ReportDriver = {
   clock?: { startedAt: number; finishedAt: number };
   explorer?: { charter: string; model: string; replay: boolean; calls: number; tokens: number; cost: number; invalidReplies: number; summary?: string };
   plugin?: { tokens: number; cost: number; assistantMessages: number; models: string[] };
+  metrics?: RunMetrics;
 };
 
 const CHAOS_SPEC = "test/e2e/chaos/chaos-monkey.e2e.ts";
@@ -154,6 +161,11 @@ function resolveReplay(value: string | undefined): string | undefined {
   return file;
 }
 
+function recordedRun(replayFile: string | undefined): ReturnType<typeof replayDefaults> {
+  const plan = replayFile ? path.join(path.dirname(replayFile), "plan.json") : "";
+  return existsSync(plan) ? replayDefaults(readFileSync(plan, "utf8")) : {};
+}
+
 function fail(message: string): never {
   console.error(`\n[chaos] ${message}`);
   process.exit(1);
@@ -175,8 +187,16 @@ function readKeyFile(): string | undefined {
   }
 }
 
+function baseCaps(mode: ChaosMode, live: boolean): ReturnType<typeof parseCaps> {
+  if (mode === "fuzz") return DEFAULT_FUZZ_CAPS;
+  if (mode === "explore") return live ? DEFAULT_EXPLORE_CAPS : { ...DEFAULT_EXPLORE_CAPS, maxTokens: 0 };
+  return live ? DEFAULT_CAPS : DEFAULT_DRY_RUN_CAPS;
+}
+
 function parseOptions(): Options {
-  const selection = selectMode(readArg("--mode"), readArg("--target"));
+  const replayFile = resolveReplay(readArg("--replay"));
+  const recorded = recordedRun(replayFile);
+  const selection = selectMode(readArg("--mode") ?? recorded.mode, readArg("--target"));
   const live = hasFlag("--live");
   const llm = resolveChaosLlm(parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM));
   const plugin = resolvePluginLlm(llm);
@@ -203,10 +223,13 @@ function parseOptions(): Options {
   }
 
   const explore = selection.mode === "explore";
-  const replayFile = resolveReplay(readArg("--replay"));
   if (explore && !live && !replayFile) {
     fail("--mode explore needs --live (a real explorer model) or --replay <run> (recorded decisions).");
   }
+
+  if (selection.mode === "fuzz" && live) fail("--mode fuzz runs offline; drop --live");
+  const seed = Number(readArg("--seed") ?? recorded.seed ?? Math.floor(Date.now() % 2_147_483_647));
+  if (!Number.isInteger(seed) || seed < 0) fail(`--seed must be a whole number, got ${readArg("--seed")}`);
 
   const caps = parseCaps(
     {
@@ -215,7 +238,7 @@ function parseOptions(): Options {
       maxCalls: readArg("--max-calls"),
       maxTokens: readArg("--max-tokens"),
     },
-    explore ? (live ? DEFAULT_EXPLORE_CAPS : { ...DEFAULT_EXPLORE_CAPS, maxTokens: 0 }) : live ? DEFAULT_CAPS : DEFAULT_DRY_RUN_CAPS,
+    baseCaps(selection.mode, live),
   );
 
   if (live && caps.maxTokens <= 0) fail("--live needs a positive --max-tokens budget");
@@ -258,6 +281,7 @@ function parseOptions(): Options {
     allowAnyModel,
     noMine: hasFlag("--no-mine"),
     faults: hasFlag("--faults"),
+    seed,
     llm: llm.name,
     keySource: llm.keySource,
   };
@@ -330,7 +354,7 @@ async function writePlan(
     startedAt: Date.now(),
     outDir,
     cancelFile: path.join(outDir, "CANCEL"),
-    seed: Math.floor(Date.now() % 2_147_483_647),
+    seed: options.seed,
     model: options.model,
     baseUrl: options.baseUrl,
     backend: options.backend,
@@ -396,6 +420,7 @@ async function writeReport(input: {
   driver?: ReportDriver;
   actions: Array<Record<string, unknown>>;
   minedCount?: number;
+  minerCost?: number;
 }): Promise<void> {
   const { options, outDir, result, driver, actions } = input;
   // A non-zero child exit means the harness did not complete cleanly, even if a
@@ -444,9 +469,14 @@ async function writeReport(input: {
 - skipped steps: ${driver?.skippedSteps ?? steps.filter((step) => step.status === "skipped").length}
 - stop reason: \`${driver?.stopReason ?? (result.timedOut ? "max-wall-time" : result.canceled ? "canceled" : "unknown")}\`
 - live: \`${options.live}\`
+- seed: ${options.seed}
 - duration: ${(durationMs / 1000).toFixed(1)}s
 - display: \`${result.display}\` ${options.size.width}x${options.size.height} @ ${options.fps}fps
 - exit: ${result.code}${result.failure ? ` (${redactSecrets(result.failure, [options.apiKey, options.pluginApiKey])})` : ""}
+
+## Scoreboard
+
+${driver?.metrics ? scoreboard(driver.metrics) : "No step loop ran."}
 
 ## Hard caps
 
@@ -497,7 +527,7 @@ ${logRows}
 - \`shots/\` screenshots and keyframes
 - \`action-log.jsonl\`
 - \`driver-result.json\`
-- \`metrics.json\`
+- \`metrics.json\`, \`coverage.json\` which functions of \`src/\` ran, per file
 - \`plan.json\`
 - \`vault-info.json\`
 - \`sessions/\` copied session JSONL when the plugin wrote it${
@@ -509,7 +539,8 @@ ${logRows}
 
   await writeFile(path.join(outDir, "report.md"), text);
   // Under `verify -- explore`, the run's spend and folder go into its run-result.json.
-  writeRunReport({ tokens: driver?.tokens ?? 0, usd: 0, artifacts: [path.relative(process.cwd(), outDir)] });
+  const usd = (driver?.explorer?.cost ?? 0) + (driver?.plugin?.cost ?? 0) + (input.minerCost ?? 0);
+  writeRunReport({ tokens: driver?.tokens ?? 0, usd, artifacts: [path.relative(process.cwd(), outDir)] });
 }
 
 function explorerSection(options: Options, driver: ReportDriver | undefined): string {
@@ -522,6 +553,7 @@ function explorerSection(options: Options, driver: ReportDriver | undefined): st
 - plugin endpoint: \`${options.pluginModel}\` (\`${options.pluginBaseUrl}\`, key from ${options.pluginKeySource})
 - explorer/miner endpoint: \`${options.llm}\` (\`${options.baseUrl}\`, key from ${options.keySource})
 - explorer model: \`${options.model}\`${options.replayFile ? ` (replay of \`${options.replayFile}\`)` : ""}
+- cost: $${((explorer?.cost ?? 0) + (plugin?.cost ?? 0)).toFixed(4)} explorer and plugin
 - explorer calls: ${explorer?.calls ?? 0}, tokens: ${explorer?.tokens ?? 0}, cost: $${(explorer?.cost ?? 0).toFixed(4)}, invalid replies: ${explorer?.invalidReplies ?? 0}
 - plugin assistant messages: ${plugin?.assistantMessages ?? 0}, tokens: ${plugin?.tokens ?? 0}, models: ${plugin?.models.join(", ") || "-"}
 - summary: ${explorer?.summary ? redactSecrets(explorer.summary, [options.apiKey, options.pluginApiKey]) : "(explorer did not finish with done)"}
@@ -534,7 +566,7 @@ Charter:
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
-    process.stdout.write("Usage: npm run verify -- explore [--mode explore|smoke] [--live] [--charter c] [--max-steps n] [--max-seconds n] [--max-calls n] [--max-tokens n]\n");
+    process.stdout.write("Usage: npm run verify -- explore [--mode explore|fuzz|smoke] [--live] [--charter c] [--seed n] [--max-steps n] [--max-seconds n] [--max-calls n] [--max-tokens n]\n");
     return;
   }
   const envFile = path.resolve(".env");
@@ -568,7 +600,8 @@ async function main(): Promise<void> {
       )
     : undefined;
   // A real display holds the user's other windows. Never record it unless asked.
-  const record = !options.displayOverride || options.recordDisplay;
+  // Fuzz is not recorded: ffmpeg takes CPU that the app needs, and a replay of the run records it.
+  const record = options.mode !== "fuzz" && (!options.displayOverride || options.recordDisplay);
 
   await mkdir(options.outDir, { recursive: true });
   if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);
@@ -609,8 +642,9 @@ async function main(): Promise<void> {
     try {
       if (!options.noBuild) {
         process.stdout.write(`[chaos] building ${options.live ? "production" : "e2e"} bundle\n`);
-        if (options.live) await run(process.execPath, ["scripts/build.mjs", "production"]);
-        else await run(process.execPath, ["scripts/build-e2e.mjs"]);
+        const env = { AGENTIC_CHAT_SOURCEMAP: "1" }; // for the coverage; main.js stays the same
+        if (options.live) await run(process.execPath, ["scripts/build.mjs", "production"], { env });
+        else await run(process.execPath, ["scripts/build-e2e.mjs"], { env });
       }
       await installPlugin(vault);
       if (proxy) options.charter = `${options.charter ?? ""}\n\nThe provider fails on request. Put one of these words in a prompt: ${FAULT_WORDS}. Check what the chat shows each time.`;
@@ -716,14 +750,18 @@ async function main(): Promise<void> {
 
     // `chaos:all` frees the run slot here: the rest needs no display (H13).
     process.stdout.write("[chaos] drive finished\n");
-    const timeline = await readTimeline(options.outDir);
-    await trimLeadIn(ffmpegPath, result.mp4, options.outDir, timeline).catch(() => undefined);
-    const adjusted = await readTimeline(options.outDir);
-    await extractFrames(ffmpegPath, result.mp4, options.outDir, adjusted).catch(() => undefined);
-
     const driver = await readJson<ReportDriver>(path.join(options.outDir, "driver-result.json"));
     const actions = await readActionLog(options.outDir);
+    if (record) {
+      const timeline = await readTimeline(options.outDir);
+      await trimLeadIn(ffmpegPath, result.mp4, options.outDir, timeline).catch(() => undefined);
+      const adjusted = await readTimeline(options.outDir);
+      const wanted = options.mode === "explore" ? evidenceMarks(adjusted, actions, driver?.findings ?? []) : adjusted;
+      await extractFrames(ffmpegPath, result.mp4, options.outDir, wanted).catch(() => undefined);
+    }
+
     let minedCount: number | undefined;
+    let minerCost: number | undefined;
     if (
       options.mode === "explore" &&
       options.live &&
@@ -749,6 +787,7 @@ async function main(): Promise<void> {
         );
         process.stdout.write(`[chaos] findings: ${path.join(options.outDir, "findings.md")}\n`);
         minedCount = mined.report.findings.length;
+        minerCost = mined.cost;
       } catch (error) {
         console.error(
           `[chaos] mining failed: ${redactSecrets(error instanceof Error ? error.message : String(error), [
@@ -759,10 +798,11 @@ async function main(): Promise<void> {
         console.error(`[chaos] retry: npm run chaos:mine -- ${options.outDir}`);
       }
     }
-    await writeReport({ options, outDir: options.outDir, result, driver, actions, minedCount });
+    await writeReport({ options, outDir: options.outDir, result, driver, actions, minedCount, minerCost });
 
     if (result.failure) console.error(`[chaos] ${redactSecrets(result.failure, [options.apiKey, options.pluginApiKey])}`);
     process.stdout.write(`[chaos] report: ${path.join(options.outDir, "report.md")}\n`);
+    if (driver?.metrics) process.stdout.write(`\n${scoreboard(driver.metrics)}\n\n`);
     if (existsSync(result.mp4)) process.stdout.write(`[chaos] video: ${result.mp4}\n`);
 
     if (signalState.canceled) process.exitCode = 130;

@@ -31,6 +31,11 @@ export type ChatRequest = {
   temperature?: number;
   timeoutMs?: number;
   json?: boolean;
+  /**
+   * OpenRouter only. `false` asks for an answer without reasoning tokens:
+   * several times faster. A string asks for that effort. Unset: the model's default.
+   */
+  thinking?: false | "low" | "medium" | "high";
   /** Extra headers, for example OpenCode Go's user agent and session id. No secrets. */
   headers?: Record<string, string>;
   /** `opencode` runs the local CLI. It ignores baseUrl, apiKey, and headers. */
@@ -81,6 +86,12 @@ export async function chatComplete(request: ChatRequest, attempts = 3): Promise<
     temperature: request.temperature ?? 0.7,
     usage: { include: true },
   };
+  // Both fields are OpenRouter's own; another gateway may refuse them.
+  if (/^https:\/\/openrouter\.ai\//.test(url)) {
+    if (request.thinking !== undefined) payload.reasoning = request.thinking === false ? { enabled: false } : { effort: request.thinking };
+    // The default is the cheapest host. A run waits for every reply, so take the fastest.
+    payload.provider = { sort: "throughput" };
+  }
   if (request.json) payload.response_format = { type: "json_object" };
 
   let lastError: unknown;

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import type { ExplorerAction } from "../../scripts/chaos/explorer-core";
+import {
+  lostMessage,
+  NO_FACTS,
+  OracleLog,
+  pluginError,
+  reloadLoss,
+  unapprovedWrite,
+  type ChatSnapshot,
+  type VaultState,
+} from "../../scripts/chaos/oracles";
+
+const oracles = (log: OracleLog, ...views: Array<Partial<typeof NO_FACTS>>): string[][] =>
+  views.map((view) => log.check([{ ...NO_FACTS, ...view }]).map((finding) => finding.oracle));
+
+describe("chaos page checks", () => {
+  it("reports a state only when two views in a row show it", () => {
+    expect(oracles(new OracleLog(), { hiddenApproval: true }, {}, { hiddenApproval: true })).toEqual([[], [], []]);
+    expect(oracles(new OracleLog(), { hiddenApproval: true }, { hiddenApproval: true })).toEqual([[], ["hidden-approval"]]);
+  });
+
+  it("reports each problem once per run, whatever its counters show", () => {
+    const row = (seconds: number): Partial<typeof NO_FACTS> => ({ orphanRows: [`Read Welcome ${seconds}s`] });
+    expect(oracles(new OracleLog(), row(1), row(2), row(3), {}, row(4), row(5))).toEqual([[], ["orphan-row"], [], [], [], []]);
+  });
+
+  it("covers every fact the page collects", () => {
+    const facts = { hiddenApproval: true, badText: ["undefined"], unlabeled: ["a"], cutOff: ["b"], covered: ["c"], orphanRows: ["d"], longTaskMs: 3_000 };
+    const [first, second] = oracles(new OracleLog(), facts, facts);
+    expect([...first, ...second].sort()).toEqual(["app-froze", "bad-text", "covered-control", "cut-off", "hidden-approval", "orphan-row", "unlabeled"]);
+  });
+
+  it("does not call a short block a freeze", () => {
+    expect(oracles(new OracleLog(), { longTaskMs: 1_500 })).toEqual([[]]);
+  });
+});
+
+describe("chaos lost message check", () => {
+  it("finds a sent message through markdown and line breaks", () => {
+    expect(lostMessage("| a **bold** |\nnext line", "You: a bold next line. Answer")).toBeUndefined();
+  });
+
+  it("reports a message that is nowhere, and ignores commands and near-empty texts", () => {
+    expect(lostMessage("Create the note", "New chat")).toMatchObject({ severity: "S1", oracle: "lost-message" });
+    expect(lostMessage("/undo", "New chat")).toBeUndefined();
+    expect(lostMessage(" ? ", "New chat")).toBeUndefined();
+  });
+});
+
+describe("chaos reload check", () => {
+  const chat = (patch: Partial<ChatSnapshot> = {}): ChatSnapshot => ({ tabs: ["a.jsonl", "b.jsonl"], user: ["hi"], assistant: ["hello"], running: false, ...patch });
+
+  it("passes when the chat comes back", () => {
+    expect(reloadLoss(chat(), chat({ tabs: ["b.jsonl", "a.jsonl", "c.jsonl"] }))).toEqual([]);
+  });
+
+  it("names a lost tab, a lost question, and a lost answer", () => {
+    const lost = reloadLoss(chat(), chat({ tabs: ["a.jsonl"], user: [], assistant: ["other"] }));
+    expect(lost.map((finding) => finding.severity)).toEqual(["S2", "S1", "S2"]);
+  });
+
+  it("does not expect the answer of a turn that was still running", () => {
+    expect(reloadLoss(chat({ running: true }), chat({ assistant: [] }))).toEqual([]);
+  });
+});
+
+describe("chaos approval check", () => {
+  const vault = (patch: Partial<VaultState> = {}): VaultState => ({ files: { "a.md": "1:5" }, asks: true, allowedCards: 0, ...patch });
+  const wait: ExplorerAction = { action: "wait", seconds: 0 };
+  const send: ExplorerAction = { action: "send", text: "write a note", wait: true };
+  const changed = { files: { "a.md": "2:9", "b.md": "2:1" } };
+
+  it("reports notes that changed while the agent worked and no card was allowed", () => {
+    expect(unapprovedWrite(send, vault(), vault(changed))).toMatchObject({ severity: "S1", message: expect.stringContaining("a.md, b.md") });
+    expect(unapprovedWrite(wait, vault(changed), vault())).toMatchObject({ oracle: "unapproved-write" });
+  });
+
+  it("stays silent after an allowed card, outside Safe, after a user step, and with no change", () => {
+    expect(unapprovedWrite(send, vault(), vault({ ...changed, allowedCards: 1 }))).toBeUndefined();
+    expect(unapprovedWrite(send, vault({ asks: false }), vault({ ...changed, asks: false }))).toBeUndefined();
+    expect(unapprovedWrite({ action: "click", ref: "w0e1" }, vault(), vault(changed))).toBeUndefined();
+    expect(unapprovedWrite({ action: "send", text: "/export", wait: true }, vault(), vault(changed))).toBeUndefined();
+    expect(unapprovedWrite(send, vault(), vault())).toBeUndefined();
+  });
+});
+
+describe("chaos page errors", () => {
+  it("ranks a crash in the plugin above one elsewhere and drops browser noise", () => {
+    expect(pluginError("w0 uncaught: TypeError: x @ plugin:agentic-chat:746")).toMatchObject({ severity: "S2", oracle: "error" });
+    expect(pluginError("w0 uncaught: TypeError: x @ app.js:1")).toMatchObject({ severity: "S3", oracle: "error-elsewhere" });
+    expect(pluginError("w0 uncaught: ResizeObserver loop completed with undelivered notifications.")).toBeUndefined();
+    expect(pluginError("w0 console.error: provider said 503")).toBeUndefined();
+  });
+});

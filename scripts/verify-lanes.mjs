@@ -378,7 +378,7 @@ Lanes: ${LANE_NAMES.join(", ")}
   live [spec...]    Real model calls. Local only; needs AGENTIC_CHAT_API_KEY.
   eval [args]       Live tool-use evals (--suite <name>, --canary, --runs N,
                     --parallel N). No arguments: print the core plan, no model call.
-  explore [--mode explore|smoke] [--live] [--charter c]
+  explore [--mode explore|fuzz|smoke] [--live] [--charter c]
                     Chaos explore in a throwaway vault (smoke: a dry run, the
                     default). Leads, not proof.
   sabotage [--only id,id] [--diff <base>] [--fixes] [--shard i/n] [--update-baseline]
