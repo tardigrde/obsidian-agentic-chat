@@ -11,10 +11,9 @@ import { buildDoctorReport, type DoctorInput } from "./doctor-report";
  * past the host (servers put keys in the path and the query), and no private
  * path. An error text from outside can hold all three in any spelling, so it
  * is never sent: only the kind of failure and a known code. A name that the user
- * or a server chose stays, but not when it is itself an ignored path (no rule can
- * find a path inside free text). A stored secret and what the name shares with a
- * server's settings are cut out, and an address in it ends at the host. The report
- * adds the names of the MCP tools the user's filter hides.
+ * or a server chose stays as it is, unless it holds a stored secret or is itself
+ * an ignored path: no rule can find a path inside free text. The report adds the
+ * names of the MCP tools the user's filter hides.
  */
 export interface DoctorForModelOptions {
   /** Secret values the settings hold now. */
