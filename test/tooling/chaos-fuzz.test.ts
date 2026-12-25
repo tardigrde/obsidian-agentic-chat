@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { controlKey, fuzzAction, fuzzTargets, fuzzTurns, seededRng } from "../../scripts/chaos/fuzz";
+import type { ExplorerAction, Observation, UiElement } from "../../scripts/chaos/explorer-core";
+
+const control = (ref: string, label: string, patch: Partial<UiElement> = {}): UiElement => ({ ref, window: 0, region: "chat", role: "button", label, ...patch });
+
+function view(elements: UiElement[], patch: Partial<Observation> = {}): Observation {
+  return {
+    step: 1,
+    windows: [{ index: 0, title: "vault", modalTitles: ["Agentic Chat"], notices: [], elements, hidden: 0 }],
+    chat: { open: true, running: false, composer: "", errorPanels: 0, approvalOpen: false, overflowX: false, lastMessages: [] },
+    vaultFiles: [],
+    errors: [],
+    signals: [],
+    budget: { stepsLeft: 1, secondsLeft: 1, tokensLeft: 0 },
+    ...patch,
+  };
+}
+
+function plan(seed: number, elements: UiElement[], count = 200, tried = new Set<string>()): ExplorerAction[] {
+  const rng = seededRng(seed);
+  return Array.from({ length: count }, () => fuzzAction({ observation: view(elements), tried, commands: ["agentic-chat:open-chat"], rng }));
+}
+
+const clicks = (actions: ExplorerAction[], ref: string): number => actions.filter((action) => action.action === "click" && action.ref === ref).length;
+
+describe("chaos random user", () => {
+  it("makes the same choices for the same seed", () => {
+    const elements = [control("w0e1", "Send"), control("w0e2", "New tab")];
+    expect(plan(7, elements)).toEqual(plan(7, elements));
+    expect(plan(7, elements)).not.toEqual(plan(8, elements));
+    expect(fuzzTurns(seededRng(7), 20).map((turn) => turn.kind)).toEqual(fuzzTurns(seededRng(7), 20).map((turn) => turn.kind));
+  });
+
+  it("prefers controls nobody has used", () => {
+    const old = control("w0e1", "Send");
+    const actions = plan(3, [old, control("w0e2", "New tab")], 400, new Set([controlKey(old)]));
+    expect(clicks(actions, "w0e2")).toBeGreaterThan(3 * clicks(actions, "w0e1"));
+  });
+
+  it("counts a control once although its label has a counter", () => {
+    expect(controlKey(control("a", "Read 1 note 3s"))).toBe(controlKey(control("b", "Read 2 note 14s")));
+  });
+
+  it("keeps off Obsidian, the provider setup, disabled controls, and controls behind a dialog", () => {
+    const targets = fuzzTargets(
+      view([
+        control("ok", "New tab"),
+        control("files", "Welcome", { region: "files" }),
+        control("nav", "Core plugins", { region: "settings-nav" }),
+        control("key", "API key", { region: "settings" }),
+        control("off", "Update", { disabled: true }),
+        control("under", "Rename", { behind: true }),
+        control("link", "Read more", { role: "a" }),
+      ]),
+    );
+    expect(targets.map((element) => element.ref)).toEqual(["ok"]);
+  });
+
+  it("uses settings controls only on the plugin's own page", () => {
+    const page = view([control("row", "Web access", { region: "settings", role: "toggle" })]);
+    expect(fuzzTargets(page)).toHaveLength(1);
+    page.windows[0].modalTitles = ["Community plugins"];
+    expect(fuzzTargets(page)).toHaveLength(0);
+  });
+
+  it("opens the chat first, and types only into fields", () => {
+    const closed = view([], { chat: { ...view([]).chat, open: false } });
+    expect(fuzzAction({ observation: closed, tried: new Set(), commands: [], rng: seededRng(1) })).toEqual({ action: "command", id: "agentic-chat:open-chat" });
+    const kinds = new Set(plan(5, [control("w0e1", "Search", { role: "input:search" })]).map((action) => action.action));
+    expect(kinds.has("type")).toBe(true);
+    expect(kinds.has("click")).toBe(false);
+  });
+});

@@ -8,7 +8,10 @@ import { pathToFileURL } from "node:url";
 import { CHAOS_MODEL, assertChaosModel, redactSecrets } from "./monkey-core";
 import { chatComplete, type ChatMessage, type ChatReply } from "./explorer-llm";
 import {
+  applyChecks,
   buildMinerDigest,
+  CHECK_SYSTEM_PROMPT,
+  checkPrompt,
   isDraftWorthy,
   minerSystemPrompt,
   MINER_JSON_ONLY_RETRY,
@@ -19,6 +22,7 @@ import {
   renderIssueDraft,
   slugify,
   stepClock,
+  type MinedFinding,
   type MinerReport,
 } from "./miner-core";
 import { applyEnvFile, hasFlag, readArg } from "../live-support";
@@ -71,14 +75,39 @@ async function readJsonl(file: string): Promise<Array<Record<string, unknown>>> 
 function openChaosIssues(): Array<{ number: number; title: string }> {
   const result = spawnSync(
     "gh", // NOSONAR:S4036 — gh is a fixed developer binary resolved from the user's PATH; this script is not a privileged service.
-    ["issue", "list", "--label", "chaos", "--state", "open", "--limit", "100", "--json", "number,title"],
+    // REST, not `gh issue list`: that needs GraphQL, which some sandboxes refuse, and then every duplicate looked new.
+    ["api", "repos/{owner}/{repo}/issues?labels=chaos&state=open&per_page=100"],
     { encoding: "utf8" },
   );
-  if (result.status !== 0) return [];
+  if (result.status !== 0) {
+    process.stderr.write("[chaos] could not read the open chaos issues; duplicates are not marked\n");
+    return [];
+  }
   try {
-    return JSON.parse(result.stdout) as Array<{ number: number; title: string }>;
+    return (JSON.parse(result.stdout) as Array<{ number: number; title: string }>).map(({ number, title }) => ({ number, title }));
   } catch {
     return [];
+  }
+}
+
+/** Ask again about each finding, with the raw views, to drop what the tester misread. A failed call keeps the findings as they are. */
+async function secondLook(
+  findings: MinedFinding[],
+  runDir: string,
+  actions: Array<Record<string, unknown>>,
+  ask: (maxTokens: number, messages: ChatMessage[]) => Promise<ChatReply>,
+  secrets: Array<string | undefined>,
+): Promise<MinedFinding[]> {
+  const views = new Map((await readJsonl(path.join(runDir, "observations.jsonl"))).map((entry) => [String(entry.id), String(entry.text ?? "")]));
+  try {
+    const reply = await ask(MINER_MAX_TOKENS, [
+      { role: "system", content: CHECK_SYSTEM_PROMPT },
+      { role: "user", content: redactSecrets(checkPrompt(findings, views, actions), secrets) },
+    ]);
+    return applyChecks(findings, reply.text);
+  } catch (error) {
+    process.stderr.write(`[chaos] the second look failed: ${redactSecrets(error instanceof Error ? error.message : String(error), secrets)}\n`);
+    return findings;
   }
 }
 
@@ -115,8 +144,9 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
     { role: "system", content: minerSystemPrompt() },
     { role: "user", content: digest },
   ];
-  const ask = async (maxTokens: number): Promise<ChatReply> =>
-    await chatComplete({
+  let cost = 0;
+  const ask = async (maxTokens: number, asked: ChatMessage[] = messages): Promise<ChatReply> => {
+    const reply = await chatComplete({
       baseUrl: options.baseUrl,
       apiKey: options.apiKey,
       model: options.model,
@@ -127,8 +157,11 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
       // controls the reply shape there.
       ...(options.backend === "opencode" ? {} : { maxTokens, temperature: 0.2 }),
       timeoutMs: 300_000,
-      messages,
+      messages: asked,
     });
+    cost += reply.usage.cost;
+    return reply;
+  };
   let reply = await ask(MINER_MAX_TOKENS);
   let parsed = parseMinerReply(reply.text);
   if (!parsed.ok) {
@@ -147,6 +180,7 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
     }
   }
   const report = parsed.report;
+  if (report.findings.length > 0) report.findings = await secondLook(report.findings, runDir, actions, ask, [options.apiKey, ...(options.redact ?? [])]);
   await writeFile(path.join(runDir, "miner-report.json"), `${JSON.stringify(report, null, 2)}\n`);
 
   const clock = stepClock(timeline);
@@ -162,7 +196,7 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
     drafts.push(name);
   }
   await writeFile(path.join(runDir, "findings.md"), renderFindingsMarkdown(report, context, drafts));
-  return { report, drafts, cost: reply.usage.cost };
+  return { report, drafts, cost };
 }
 
 async function main(): Promise<void> {

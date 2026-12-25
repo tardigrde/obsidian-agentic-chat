@@ -169,7 +169,8 @@ const context = await esbuild.context({
   logLevel: "info",
   legalComments: production ? "eof" : "inline",
   minify: production,
-  sourcemap: production ? false : "inline",
+  // AGENTIC_CHAT_SOURCEMAP=1 writes main.js.map next to an unchanged main.js (chaos runs measure coverage with it).
+  sourcemap: process.env.AGENTIC_CHAT_SOURCEMAP === "1" ? "external" : production ? false : "inline",
   treeShaking: true,
   outfile,
 });

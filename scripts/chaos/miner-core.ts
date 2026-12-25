@@ -24,6 +24,8 @@ export type MinedFinding = {
   repro: string[];
   evidence: string[];
   duplicateOf?: number;
+  /** What the second look at the raw views said, when it ran. */
+  check?: { verdict: "confirmed" | "refuted" | "unclear"; reason: string };
 };
 
 export type MinerReport = {
@@ -68,10 +70,28 @@ export function formatClock(seconds: number): string {
 export function stepClock(timeline: Array<{ t: number; label: string }>): Map<string, number> {
   const clock = new Map<string, number>();
   for (const entry of timeline) {
-    const id = /^(x\d{3})\b/.exec(entry.label)?.[1];
+    const id = /^(x\d+)\b/.exec(entry.label)?.[1];
     if (id && !clock.has(id)) clock.set(id, entry.t);
   }
   return clock;
+}
+
+/**
+ * The timeline marks that need a keyframe: steps with a finding, a failure, or
+ * a surprise, and the step before each. The video holds the rest; a frame for
+ * every step of a long run takes minutes to cut.
+ */
+export function evidenceMarks<T extends { label: string }>(
+  timeline: T[],
+  actions: Array<Record<string, unknown>>,
+  findings: Array<{ step: string }>,
+): T[] {
+  const wanted = new Set(findings.map((finding) => finding.step));
+  for (const action of actions) {
+    if (action.status === "failed" || action.previous === "surprising") wanted.add(String(action.step));
+  }
+  const idOf = (entry: T | undefined): string => /^(x\d+)\b/.exec(entry?.label ?? "")?.[1] ?? "";
+  return timeline.filter((entry, index) => !idOf(entry) || wanted.has(idOf(entry)) || wanted.has(idOf(timeline[index + 1])));
 }
 
 /** Condense plugin session JSONL into readable transcript lines. */
@@ -241,6 +261,54 @@ export function parseMinerReport(raw: unknown): MinerReport {
   };
 }
 
+const CHECKED_FINDINGS = 12;
+const VIEW_CHARS = 5_000;
+
+/** The question of the second look: each finding next to what the app really showed around its steps. */
+export function checkPrompt(findings: MinedFinding[], views: Map<string, string>, actions: Array<Record<string, unknown>>): string {
+  const ids = [...views.keys()];
+  return findings
+    .slice(0, CHECKED_FINDINGS)
+    .map((finding, index) => {
+      const near = new Set<number>();
+      for (const step of finding.steps.slice(0, 3)) {
+        const at = ids.indexOf(step);
+        if (at >= 0) for (const offset of [-1, 0, 1]) near.add(at + offset);
+      }
+      const shown = [...near].filter((at) => at >= 0 && at < ids.length).sort((a, b) => a - b).slice(0, 5);
+      const parts = shown.map((at) => {
+        const action = actions.find((entry) => entry.step === ids[at]);
+        const did = action ? `\nTHEN THE TESTER DID ${clip(action.description, 200)} -> ${clip(action.detail, 200)}` : "";
+        return `VIEW BEFORE ${ids[at]}\n${(views.get(ids[at]) ?? "").slice(0, VIEW_CHARS)}${did}`;
+      });
+      return `FINDING ${index + 1}: ${finding.title}\nexpected: ${finding.expected}\nactual: ${finding.actual}\n${parts.join("\n") || "(no view was recorded for its steps)"}`;
+    })
+    .join("\n\n=====\n\n");
+}
+
+export const CHECK_SYSTEM_PROMPT = `You check bug reports from an automated test run of "Agentic Chat", an Obsidian plugin. Most reports are wrong: the tester misread a view, looked too early, or caused the state itself. For each finding you get the raw views around its steps, exactly as the app showed them.
+Try to refute each finding. "refuted": the views show that it is not true, or that it is the normal result of what the tester did. "confirmed": the views show the problem. "unclear": the views do not settle it.
+Reply with ONE JSON object only: {"checks":[{"finding":1,"verdict":"confirmed|refuted|unclear","reason":"<one sentence that quotes the view>"}]}`;
+
+/** Put the second look's answer on each finding. A refuted one is never a draft; an unclear one loses its high confidence. */
+export function applyChecks(findings: MinedFinding[], reply: string): MinedFinding[] {
+  const json = extractJsonObject(reply);
+  let checks: Array<Record<string, unknown>> = [];
+  try {
+    const raw = json ? (JSON.parse(json) as { checks?: unknown }).checks : undefined;
+    checks = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
+  } catch {
+    return findings;
+  }
+  return findings.map((finding, index) => {
+    const check = checks.find((entry) => Number(entry?.finding) === index + 1);
+    const verdict = check?.verdict;
+    if (verdict !== "confirmed" && verdict !== "refuted" && verdict !== "unclear") return finding;
+    const confidence = verdict === "refuted" ? "low" : verdict === "unclear" && finding.confidence === "high" ? "medium" : finding.confidence;
+    return { ...finding, confidence, check: { verdict, reason: clip(check?.reason, 300) } };
+  });
+}
+
 /** Only confident, new product findings become issue drafts. */
 export function isDraftWorthy(finding: MinedFinding): boolean {
   return (
@@ -308,18 +376,18 @@ export function renderFindingsMarkdown(report: MinerReport, context: DraftContex
             .filter((step) => context.clock.has(step))
             .map((step) => formatClock(context.clock.get(step) as number));
           const dup = finding.duplicateOf ? ` (dup of #${finding.duplicateOf})` : "";
-          return `| ${index + 1} | ${finding.severity} | ${finding.kind} | ${finding.confidence} | ${finding.title.replace(/\|/g, "/")}${dup} | ${finding.steps.join(" ") || "-"} | ${clips.join(" ") || "-"} |`;
+          return `| ${index + 1} | ${finding.severity} | ${finding.kind} | ${finding.confidence} | ${finding.check ? `${finding.check.verdict}: ${finding.check.reason.replace(/\|/g, "/")}` : "-"} | ${finding.title.replace(/\|/g, "/")}${dup} | ${finding.steps.join(" ") || "-"} | ${clips.join(" ") || "-"} |`;
         })
         .join("\n")
-    : "| - | - | - | - | none | - | - |";
+    : "| - | - | - | - | - | none | - | - |";
   return `# Chaos mining report
 
 ${report.summary || "(no summary)"}
 
 ## Findings
 
-| # | sev | kind | confidence | title | steps | clip |
-|---|---|---|---|---|---|---|
+| # | sev | kind | confidence | second look | title | steps | clip |
+|---|---|---|---|---|---|---|---|
 ${rows}
 
 ## Coverage

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
 import { assertChaosModel, decideStop, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
@@ -20,8 +20,13 @@ import {
   summarizeDecision,
   sumSessionUsage,
   targetOf,
+  vaultSummary,
+  followUpStillFits,
+  freeWindowIndex,
+  needsThought,
   type ChatState,
   type ElementTarget,
+  type ExplorerAction,
   type ExplorerDecision,
   type Observation,
   type StepRecord,
@@ -29,18 +34,37 @@ import {
   type WindowObservation,
 } from "../../../scripts/chaos/explorer-core";
 import { chatComplete } from "../../../scripts/chaos/explorer-llm";
+import {
+  factsOf,
+  lostMessage,
+  OracleLog,
+  pluginError,
+  reloadLoss,
+  unapprovedWrite,
+  type ChatSnapshot,
+  type OracleFinding,
+  type PageFacts,
+  type VaultState,
+} from "../../../scripts/chaos/oracles";
+import { controlKey, fuzzDecision, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
+import { leastCovered, ranOffsets, readSourceCoverage, type SourceCoverage, type V8Coverage } from "../../../scripts/chaos/coverage";
+import { coverageStalled, percent, type RunMetrics } from "../../../scripts/chaos/metrics";
+import { SLASH_COMMANDS } from "../../../src/ui/commands";
 import { DriverHang, withHangTimeout } from "../../../scripts/chaos/hang-timeout";
 import { llmHeaders } from "../../../scripts/chaos/llm-provider";
 import { mark } from "../support/record";
 import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
+import { chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
 
 /**
- * Open-ended explorer for `npm run verify -- explore --mode explore`.
+ * The step loop of `verify -- explore`, for `--mode explore`, `--mode fuzz`, and
+ * `--replay`.
  *
- * Each step: observe every window, ask the explorer model for one action (or
- * take the next recorded one in replay), perform it, then run the oracles. The
- * explorer never sees the API key, and the driver restores protected settings.
+ * Each step: observe every window, run the automatic checks, choose an action,
+ * perform it. The action comes from the explorer model, from the rest of its
+ * last plan, from the seeded random user, or from a recorded run. The explorer
+ * never sees the API key, and the driver restores protected settings.
  */
 
 export type ExplorerFinding = { severity: "S1" | "S2" | "S3" | "S4"; step: string; message: string; source: string };
@@ -64,6 +88,7 @@ export type ExplorerOutcome = {
     summary?: string;
   };
   plugin: { tokens: number; cost: number; assistantMessages: number; models: string[] };
+  metrics: RunMetrics;
 };
 
 export type ExplorerContext = {
@@ -76,12 +101,17 @@ export type ExplorerContext = {
   runScenario: (name: string) => Promise<string | undefined>;
   sessionDir: () => Promise<string>;
   assertSessionsValid: () => Promise<{ files: number; lines: number }>;
+  /** `--mode fuzz`: runs before every step, for the offline provider. */
+  tick?: (rng: Rng) => void;
+  /** Longest wait for a turn. The offline provider holds some answers back until later steps. */
+  maxTurnWaitMs?: number;
 };
 
 type RecordedDecision = { step: number; decision: ExplorerDecision; target?: ElementTarget };
 
 const PLUGIN_ID = "agentic-chat";
-const HISTORY_LIMIT = 14;
+const OUR_REGIONS = new Set(["chat", "modal", "menu", "suggest", "settings"]);
+const HISTORY_LIMIT = 24;
 const STUCK_TURN_MS = 240_000;
 /** An observation reads the DOM only; past this Obsidian is not answering. */
 const OBSERVE_TIMEOUT_MS = 90_000;
@@ -91,6 +121,14 @@ const PERFORM_TIMEOUT_MS = 240_000;
 const MAX_CONSECUTIVE_FAILURES = 6;
 const MAX_INVALID_REPLIES = 4;
 const PROTECTED_KEY = /provider|model|baseurl|apikey/i;
+/** After an action, before the wait for a quiet page. */
+const AFTER_ACTION_MS = 60;
+/** The page counts as settled after this long without a change. */
+const QUIET_MS = 120;
+/** Steps between two coverage samples; each one costs about as much as one step. */
+const COVERAGE_EVERY = 20;
+/** A user edit can reach the vault this long after the step (the editor saves late). */
+const USER_EDIT_MS = 5_000;
 
 // Windows
 
@@ -99,10 +137,11 @@ const windowIndex = new Map<string, number>();
 
 async function handles(): Promise<Array<{ handle: string; index: number }>> {
   const all = await browser.getWindowHandles();
-  for (const handle of all) {
-    if (!windowIndex.has(handle)) windowIndex.set(handle, handle === mainHandle ? 0 : windowIndex.size + 1);
-  }
   for (const handle of [...windowIndex.keys()]) if (!all.includes(handle)) windowIndex.delete(handle);
+  for (const handle of all) {
+    if (windowIndex.has(handle)) continue;
+    windowIndex.set(handle, handle === mainHandle ? 0 : freeWindowIndex(windowIndex.values()));
+  }
   return all.map((handle) => ({ handle, index: windowIndex.get(handle) ?? 99 })).sort((a, b) => a.index - b.index);
 }
 
@@ -127,252 +166,12 @@ async function focusMain(): Promise<void> {
 
 // Observation
 
-type RawWindow = {
-  title: string;
-  modalTitles: string[];
-  notices: string[];
-  elements: Array<Omit<UiElement, "window">>;
-  hidden: number;
-  errors: string[];
-  chat?: ChatState;
-  mcpRows: string[];
-  settingsNotes: string[];
-  stats: Record<string, number>;
-};
-
-/**
- * Collect visible interactive elements in the current window and tag each one
- * with `data-chaos-ref`. Runs in the renderer, so it must be self-contained.
- */
-function collectWindow(windowNumber: number, limit: number): RawWindow {
-  type ChaosWindow = Window & { __CHAOS_ERRORS__?: string[]; __CHAOS_HOOKED__?: boolean };
-  const target = window as ChaosWindow;
-  if (!target.__CHAOS_HOOKED__) {
-    target.__CHAOS_HOOKED__ = true;
-    target.__CHAOS_ERRORS__ = [];
-    const push = (text: string): void => {
-      const list = target.__CHAOS_ERRORS__ ?? [];
-      if (list.length < 200) list.push(text.slice(0, 500));
-      target.__CHAOS_ERRORS__ = list;
-    };
-    const original = console.error.bind(console);
-    console.error = (...args: unknown[]) => {
-      push(`console.error: ${args.map((arg) => (arg instanceof Error ? arg.stack ?? arg.message : String(arg))).join(" ")}`);
-      original(...args);
-    };
-    window.addEventListener("error", (event) => push(`uncaught: ${event.message} @ ${event.filename}:${event.lineno}`));
-    window.addEventListener("unhandledrejection", (event) => {
-      const reason = event.reason as unknown;
-      push(`unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`);
-    });
-  }
-  const errors = target.__CHAOS_ERRORS__ ?? [];
-  target.__CHAOS_ERRORS__ = [];
-
-  for (const element of Array.from(document.querySelectorAll("[data-chaos-ref]"))) {
-    element.removeAttribute("data-chaos-ref");
-  }
-
-  const selector = [
-    "button",
-    "a[href]",
-    "input:not([type=hidden])",
-    "textarea",
-    "select",
-    "summary",
-    "[role=button]",
-    "[role=tab]",
-    "[role=menuitem]",
-    "[role=checkbox]",
-    "[role=switch]",
-    "[role=option]",
-    "[contenteditable=true]",
-    ".clickable-icon",
-    ".checkbox-container",
-    ".vertical-tab-nav-item",
-    ".menu-item",
-    ".suggestion-item",
-    ".agentic-chat-autocomplete-item",
-    ".setting-item.mod-navigable",
-    ".setting-page-back-button",
-    ".nav-file-title",
-    ".nav-folder-title",
-    ".workspace-tab-header",
-    ".dropdown",
-  ].join(",");
-
-  const regionOf = (element: Element): string => {
-    if (element.closest(".vertical-tab-content-container, .vertical-tab-content")) return "settings";
-    if (element.closest(".vertical-tab-header")) return "settings-nav";
-    if (element.closest(".modal-container, .modal")) return "modal";
-    if (element.closest(".menu")) return "menu";
-    if (element.closest(".suggestion-container, .prompt, .agentic-chat-autocomplete")) return "suggest";
-    if (element.closest('[data-ac="view"]')) return "chat";
-    if (element.closest(".vertical-tab-content-container, .vertical-tab-content")) return "settings";
-    if (element.closest(".vertical-tab-header")) return "settings-nav";
-    if (element.closest(".cm-editor, .markdown-source-view, .markdown-reading-view")) return "editor";
-    if (element.closest(".workspace-tab-header-container")) return "tabs";
-    if (element.closest(".nav-files-container, .workspace-leaf-content[data-type=file-explorer]")) return "files";
-    if (element.closest(".workspace-ribbon, .side-dock-ribbon")) return "ribbon";
-    return "other";
-  };
-  const order = ["modal", "menu", "suggest", "settings", "settings-nav", "chat", "editor", "tabs", "files", "ribbon", "other"];
-
-  const visible = (element: HTMLElement): boolean => {
-    const rect = element.getBoundingClientRect();
-    if (rect.width < 2 || rect.height < 2) return false;
-    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) return false;
-    const style = window.getComputedStyle(element);
-    return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.05;
-  };
-  const flat = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();
-
-  // Fallback: plugin and overlay elements that only show a pointer cursor are
-  // clickable too (custom rows, chips, cards). Limit the scan to those roots.
-  const pointerRoots =
-    '[data-ac="view"] *, .modal-container *, .menu *, .agentic-chat-autocomplete *, .vertical-tab-content *';
-  const explicit = new Set(Array.from(document.querySelectorAll<HTMLElement>(selector)));
-  for (const element of Array.from(document.querySelectorAll<HTMLElement>(pointerRoots))) {
-    if (explicit.has(element) || element.closest(selector)) continue;
-    if (window.getComputedStyle(element).cursor !== "pointer") continue;
-    const parent = element.parentElement;
-    if (parent && window.getComputedStyle(parent).cursor === "pointer") continue;
-    explicit.add(element);
-  }
-  const stats: Record<string, number> = { matched: explicit.size, invisible: 0, unlabeled: 0, nested: 0 };
-  const candidates = Array.from(explicit).filter((element) => {
-    const ok = visible(element);
-    if (!ok) stats.invisible += 1;
-    return ok;
-  });
-  const chosen = new Set<HTMLElement>();
-  const items: Array<Omit<UiElement, "window" | "ref"> & { node: HTMLElement }> = [];
-  for (const element of candidates) {
-    // Skip a node nested in an already chosen clickable with no own label.
-    const parent = element.parentElement?.closest<HTMLElement>(selector);
-    const tag = element.tagName.toLowerCase();
-    const input = element as HTMLInputElement;
-    let role = element.getAttribute("role") ?? tag;
-    if (tag === "input") role = `input:${input.type || "text"}`;
-    if (element.classList.contains("checkbox-container")) role = "toggle";
-    if (element.isContentEditable && tag !== "input" && tag !== "textarea") role = "editor";
-    if (element.classList.contains("dropdown") || tag === "select") role = "dropdown";
-    if (element.classList.contains("mod-navigable")) role = "nav-row";
-    const settingName = flat(element.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent);
-    let label =
-      (role === "nav-row" ? settingName : "") ||
-      flat(element.getAttribute("aria-label")) ||
-      (tag === "input" || tag === "textarea" ? flat(input.placeholder) || flat(input.name) : "") ||
-      flat(element.innerText).slice(0, 90) ||
-      flat(element.getAttribute("title")) ||
-      flat(element.className.toString().split(" ").find((name) => name.startsWith("agentic-chat-")) ?? "");
-    if (settingName && (role === "toggle" || role === "dropdown" || role.startsWith("input") || role === "textarea" || role === "button")) {
-      label = label && label !== settingName ? `${settingName}: ${label}` : settingName;
-    }
-    if (!label) {
-      stats.unlabeled += 1;
-      continue;
-    }
-    if (parent && chosen.has(parent) && flat(parent.innerText).includes(label)) {
-      stats.nested += 1;
-      continue;
-    }
-    chosen.add(element);
-    let value: string | undefined;
-    if (tag === "input" || tag === "textarea" || tag === "select") value = flat((element as HTMLInputElement).value).slice(0, 80);
-    else if (role === "editor") value = flat(element.innerText).slice(0, 80);
-    const options =
-      tag === "select"
-        ? Array.from((element as HTMLSelectElement).options)
-            .slice(0, 60)
-            .map((option) => `${flat(option.text).slice(0, 40)}${option.disabled ? " (disabled)" : ""}`)
-        : undefined;
-    const checked =
-      role === "toggle"
-        ? element.classList.contains("is-enabled")
-        : tag === "input" && (input.type === "checkbox" || input.type === "radio")
-          ? input.checked
-          : element.hasAttribute("aria-checked")
-            ? element.getAttribute("aria-checked") === "true"
-            : undefined;
-    items.push({
-      node: element,
-      region: regionOf(element) as UiElement["region"],
-      role,
-      label,
-      value: value || undefined,
-      options,
-      checked,
-      disabled: (element as HTMLButtonElement).disabled === true || element.getAttribute("aria-disabled") === "true",
-    });
-  }
-  items.sort((a, b) => order.indexOf(a.region) - order.indexOf(b.region));
-  const kept = items.slice(0, limit);
-  const elements = kept.map((item, index) => {
-    const ref = `w${windowNumber}e${index + 1}`;
-    item.node.setAttribute("data-chaos-ref", ref);
-    const { node, ...rest } = item;
-    void node;
-    return { ref, ...rest };
-  });
-
-  let chat: ChatState | undefined;
-  const view = document.querySelector<HTMLElement>('[data-ac="view"]');
-  if (view) {
-    const stop = view.querySelector<HTMLElement>('[data-ac="stop"]');
-    const messagesEl = view.querySelector<HTMLElement>('[data-ac="messages"]');
-    const messages = Array.from(view.querySelectorAll<HTMLElement>('[data-ac="user-message"], [data-ac="assistant-message"], [data-ac="info"], [data-ac="error"], [data-ac="ask-user"]'))
-      .slice(-12)
-      .map((element) => ({
-        role: (element.classList.contains("agentic-chat-user")
-          ? "user"
-          : element.classList.contains("agentic-chat-assistant")
-            ? "assistant"
-            : "info") as "user" | "assistant" | "info",
-        text: flat(element.innerText).slice(0, 600),
-      }));
-    chat = {
-      open: true,
-      running: Boolean(stop && stop.offsetParent !== null),
-      composer: flat(view.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value).slice(0, 200),
-      errorPanels: view.querySelectorAll('[data-ac="error"], [data-ac="turn-error"]').length,
-      approvalOpen: Boolean(document.querySelector('[data-ac="approval"]:not(.is-resolved)')),
-      overflowX: Boolean(messagesEl && messagesEl.scrollWidth > messagesEl.clientWidth + 2),
-      lastMessages: messages,
-      messageCount: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="user-message"], [data-ac="assistant-message"]')).filter((element) => element.getClientRects().length > 0).length,
-      status: flat(view.querySelector<HTMLElement>('[data-ac="status"]')?.innerText),
-      rows: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="activity"], [data-ac="step"], [data-ac="subagent-event"], .agentic-chat-chip'))
-        .map((row) => flat(row.innerText).slice(0, 160))
-        .filter(Boolean)
-        .slice(-20),
-    };
-  }
-
-  return {
-    title: document.title,
-    modalTitles: Array.from(document.querySelectorAll<HTMLElement>(".modal-title")).map((el) => flat(el.innerText)).filter(Boolean),
-    notices: Array.from(document.querySelectorAll<HTMLElement>(".notice")).map((el) => flat(el.innerText)).filter(Boolean),
-    elements,
-    hidden: Math.max(0, items.length - kept.length),
-    errors,
-    chat,
-    mcpRows: Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-mcp-server-header"))
-      .map((el) => flat(el.innerText))
-      .filter(Boolean)
-      .slice(0, 20),
-    settingsNotes: Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-note"))
-      .map((el) => flat(el.innerText))
-      .filter(Boolean)
-      .slice(0, 20),
-    stats: { ...stats, settingItems: document.querySelectorAll(".setting-item").length },
-  };
-}
-
 async function observe(
   step: number,
   budget: Observation["budget"],
   signals: string[],
-): Promise<{ observation: Observation; errors: string[]; stats: Record<string, Record<string, number>> }> {
+  tried: ReadonlySet<string>,
+): Promise<{ observation: Observation; errors: string[]; stats: Record<string, Record<string, number>>; app: AppState }> {
   const windows: WindowObservation[] = [];
   const errors: string[] = [];
   const stats: Record<string, Record<string, number>> = {};
@@ -392,8 +191,9 @@ async function observe(
   for (const { handle, index } of ordered) {
     try {
       await switchTo(handle);
-      await settle();
+      await browser.execute(untilQuiet, QUIET_MS);
       const raw = (await browser.execute(collectWindow, index, index === 0 ? 140 : 90)) as RawWindow;
+      const facts = (await browser.execute(collectFacts)) as PageFacts;
       windows.push({
         index,
         title: raw.title,
@@ -407,10 +207,16 @@ async function observe(
           options: Array.isArray(element.options) ? element.options : undefined,
           checked: typeof element.checked === "boolean" ? element.checked : undefined,
           disabled: element.disabled === true ? true : undefined,
+          hint: element.hint ?? undefined,
+          behind: element.behind === true ? true : undefined,
+          untried: OUR_REGIONS.has(element.region) && !tried.has(controlKey(element)) ? true : undefined,
         })),
         hidden: raw.hidden,
         mcpRows: raw.mcpRows ?? [],
         settingsNotes: raw.settingsNotes ?? [],
+        seen: raw.seen ?? [],
+        focus: raw.focus ?? undefined,
+        facts,
       });
       errors.push(...raw.errors.map((error) => `w${index} ${error}`));
       stats[`w${index}`] = raw.stats;
@@ -420,32 +226,47 @@ async function observe(
     }
   }
   windows.sort((a, b) => a.index - b.index);
-  // executeObsidian needs the main window; come back to the focused window after.
+  // executeObsidian needs the main window.
   await focusMain();
-  const vault = (await browser
-    .executeObsidian(({ app }) => ({
-      active: app.workspace.getActiveFile()?.path,
-      files: app.vault
-        .getFiles()
-        .map((file) => file.path)
-        .sort()
-        .slice(0, 40),
-    }))
-    .catch(() => ({ active: undefined, files: [] as string[] }))) as { active?: string; files: string[] };
+  const app = await readApp();
   return {
     observation: {
       step,
       windows,
       chat,
-      activeFile: vault.active,
-      vaultFiles: vault.files,
+      activeFile: app.active,
+      vaultFiles: vaultSummary(Object.keys(app.files)).slice(0, 40),
       errors,
       signals: [...signals],
       budget,
     },
     errors,
     stats,
+    app,
   };
+}
+
+/** The app's own state, read in one call: the vault, and the settings the explorer must not change. */
+type AppState = { active?: string; files: Record<string, string>; guarded: Guarded; perTool: Record<string, string> };
+
+async function readApp(): Promise<AppState> {
+  const state = (await browser
+    .executeObsidian(({ app }, id) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings?: Record<string, unknown> }> } }).plugins.plugins[id];
+      const guarded: Record<string, string> = {};
+      for (const [key, value] of Object.entries(plugin?.settings ?? {})) {
+        if (typeof value === "string" && /provider|model|baseurl|apikey/i.test(key)) guarded[key] = value;
+      }
+      const approval = plugin?.settings?.approval as { perTool?: Record<string, string> } | undefined;
+      return {
+        active: app.workspace.getActiveFile()?.path,
+        files: Object.fromEntries(app.vault.getFiles().slice(0, 1_000).map((file) => [file.path, `${file.stat.mtime}:${file.stat.size}`])),
+        guarded,
+        perTool: { ...(approval?.perTool ?? {}) },
+      };
+    }, PLUGIN_ID)
+    .catch(() => undefined)) as AppState | undefined;
+  return state ? { ...state, active: state.active ?? undefined } : { files: {}, guarded: {}, perTool: {} };
 }
 
 // Actions
@@ -460,8 +281,9 @@ async function elementFor(ref: string): Promise<WebdriverIO.Element> {
 async function chatRunning(): Promise<boolean> {
   await focusMain();
   return await browser.execute(() => {
-    const stop = document.querySelector<HTMLElement>('[data-ac="stop"]');
-    return Boolean(stop && stop.offsetParent !== null);
+    const view = document.querySelector('[data-ac="view"]');
+    const button = view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "";
+    return view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(button);
   });
 }
 
@@ -470,42 +292,42 @@ async function waitForTurn(maxMs: number): Promise<string> {
   const deadline = Date.now() + maxMs;
   const seen = new Set<string>();
   const done = (result: string): string => (seen.size > 0 ? `${result} (status line showed: ${[...seen].slice(-6).join(" / ")})` : result);
-  await browser.pause(400);
+  await browser.pause(250);
   while (Date.now() < deadline) {
     if (!(await chatRunning())) return done("turn finished");
     const status = await browser.execute(() => document.querySelector('[data-ac="status"]')?.textContent?.trim() ?? "");
     // Seconds counters would make every sample new.
     if (status) seen.add(status.replace(/\d+\s*s\b/g, "Ns"));
     if (await $('[data-ac="approval"]:not(.is-resolved)').isExisting()) return done("approval requested");
-    await browser.pause(700);
+    await browser.pause(200);
   }
   return done(`turn still running after ${Math.round(maxMs / 1000)}s`);
 }
 
-/** A modal or menu can open late; read the window only when the DOM is quiet (H6). */
-async function settle(): Promise<void> {
-  await browser.execute(
-    () =>
-      new Promise<boolean>((resolve) => {
-        const done = (): void => {
-          observer.disconnect();
-          window.clearTimeout(quiet);
-          window.clearTimeout(cap);
-          resolve(true);
-        };
-        let quiet = window.setTimeout(done, 250);
-        const cap = window.setTimeout(done, 2_000);
-        const observer = new MutationObserver(() => {
-          window.clearTimeout(quiet);
-          quiet = window.setTimeout(done, 250);
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-      }),
-  );
+/** Runs in the page: a dialog lies over the middle of the control. */
+function coveredByDialog(node: unknown): boolean {
+  const target = node as HTMLElement;
+  const box = target.getBoundingClientRect();
+  const cover = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(".modal-container");
+  return cover !== null && cover !== undefined && !cover.contains(target);
+}
+
+/** Runs in the page: replace the draft like a paste does. */
+function pasteIntoComposer(text: string): void {
+  const input = document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]');
+  if (!input) return;
+  input.focus();
+  input.select();
+  document.execCommand("insertText", false, text);
+}
+
+/** Runs in the page: the chat is on the screen again after a plugin reload. */
+function chatIsBack(): boolean {
+  return document.querySelector('[data-ac="composer-input"]') !== null || document.querySelector('.workspace-leaf-content[data-type*="agentic-chat"]') === null;
 }
 
 async function perform(
-  decision: ExplorerDecision,
+  decision: ExplorerAction,
   context: ExplorerContext,
   secondsLeft: () => number,
 ): Promise<string> {
@@ -513,6 +335,8 @@ async function perform(
     case "click": {
       const element = await elementFor(decision.ref);
       try {
+        // WebDriver retries a covered click for seconds; the view already says that a dialog covers it.
+        if (await browser.execute(coveredByDialog, element)) throw new Error("covered");
         await element.click();
       } catch {
         // A modal backdrop makes the WebDriver click fail with "element click
@@ -535,7 +359,7 @@ async function perform(
         }
         await browser.execute((el) => (el as unknown as HTMLElement).click(), element);
       }
-      await browser.pause(400);
+      await browser.pause(AFTER_ACTION_MS);
       return "clicked";
     }
     case "select": {
@@ -588,7 +412,7 @@ async function perform(
         decision.ref,
         chosen.value,
       )) as { ok: boolean; error?: string };
-      await browser.pause(400);
+      await browser.pause(AFTER_ACTION_MS);
       if (!applied.ok) throw new Error(applied.error ?? "select failed");
       return `selected "${chosen.text}"`;
     }
@@ -615,14 +439,14 @@ async function perform(
         await browser.keys(textKeys(decision.text));
       }
       if (decision.submit) await browser.keys("Enter");
-      await browser.pause(400);
+      await browser.pause(AFTER_ACTION_MS);
       return decision.submit ? "typed and pressed Enter" : "typed";
     }
     case "key": {
       const keys = parseKeyChord(decision.keys);
       await switchTo(await handleFor(decision.window ?? 0));
       await browser.keys(keys);
-      await browser.pause(400);
+      await browser.pause(AFTER_ACTION_MS);
       return `pressed ${keys.join("+")}`;
     }
     case "scroll": {
@@ -636,7 +460,6 @@ async function perform(
         element,
         decision.dy,
       );
-      await browser.pause(250);
       return "scrolled";
     }
     case "command": {
@@ -647,29 +470,33 @@ async function perform(
       }, decision.id);
       if (!known) throw new Error(`unknown command id ${decision.id}`);
       await browser.executeObsidianCommand(decision.id);
-      await browser.pause(600);
+      await browser.pause(AFTER_ACTION_MS * 2);
       return "command ran";
     }
     case "send": {
       await focusMain();
       if (!(await $('[data-ac="composer-input"]').isExisting())) await openChat();
       const input = $('[data-ac="composer-input"]');
+      if (await browser.execute(coveredByDialog, await input)) throw new Error("an open dialog covers the composer; close it first (Escape)");
       await input.click();
-      await input.setValue(decision.text);
+      // Typed key by key, a line break would be Enter and send half of the text. A paste puts it in whole.
+      // A long text goes in the same way: hundreds of key events block the page for seconds.
+      if (decision.text.includes("\n") || decision.text.length > 200) await browser.execute(pasteIntoComposer, decision.text);
+      else await input.setValue(decision.text);
       await browser.keys("Enter");
       if (decision.stopAfter !== undefined) {
         await browser.pause(decision.stopAfter * 1000);
         const stop = $('[data-ac="stop"]');
         if (!(await stop.isDisplayed())) return `sent; the turn ended before ${decision.stopAfter}s`;
         await stop.click();
-        await browser.pause(600);
+        await browser.pause(AFTER_ACTION_MS * 2);
         return `sent, then stopped after ${decision.stopAfter}s`;
       }
       if (decision.wait === false) {
-        await browser.pause(600);
+        await browser.pause(AFTER_ACTION_MS * 2);
         return "sent without waiting";
       }
-      return `sent; ${await waitForTurn(Math.max(10_000, Math.min(180_000, (secondsLeft() + 30) * 1000)))}`;
+      return `sent; ${await waitForTurn(context.maxTurnWaitMs ?? Math.max(10_000, Math.min(180_000, (secondsLeft() + 30) * 1000)))}`;
     }
     case "wait":
       // A running turn needs no more wait steps: stay until it ends (H4).
@@ -718,7 +545,7 @@ async function perform(
           method = "setWindowSize";
         }
       }
-      await browser.pause(500);
+      await browser.pause(150);
       const actual = await browser.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
       if (Math.abs(actual.w - width) > 40) {
         throw new Error(`resize to ${width}x${height} via ${method} left the window at ${actual.w}x${actual.h}`);
@@ -727,7 +554,6 @@ async function perform(
     }
     case "open_settings":
       await openAgenticChatSettings();
-      await browser.pause(600);
       await focusMain();
       return "settings opened";
     case "close_window": {
@@ -739,7 +565,7 @@ async function perform(
         await browser.execute(() => window.close());
       }
       await browser.switchToWindow(mainHandle);
-      await browser.pause(400);
+      await browser.pause(AFTER_ACTION_MS);
       return `closed window ${decision.window}`;
     }
     case "reload_plugin":
@@ -749,7 +575,7 @@ async function perform(
         await plugins.disablePlugin(id);
         await plugins.enablePlugin(id);
       }, PLUGIN_ID);
-      await browser.pause(1_500);
+      await browser.waitUntil(async () => await browser.execute(chatIsBack), { timeout: 10_000 }).catch(() => undefined);
       return "plugin reloaded";
     case "scenario": {
       if (!context.scenarioNames.includes(decision.name)) {
@@ -761,6 +587,8 @@ async function perform(
       if (failure) throw new Error(`scenario ${decision.name} failed its checks: ${failure}`);
       return `scenario ${decision.name} passed its checks`;
     }
+    case "fuzz":
+      return `a random user takes over for ${decision.steps} steps`;
     case "report":
       return "reported";
     case "done":
@@ -772,23 +600,9 @@ async function perform(
 
 type Guarded = Record<string, string>;
 
-async function readGuarded(): Promise<Guarded> {
-  await focusMain();
-  return (await browser.executeObsidian(({ app }, id) => {
-    const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings?: Record<string, unknown> }> } })
-      .plugins.plugins[id];
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(plugin?.settings ?? {})) {
-      if (typeof value === "string" && /provider|model|baseurl|apikey/i.test(key)) out[key] = value;
-    }
-    return out;
-  }, PLUGIN_ID)) as Guarded;
-}
-
 /** Restore provider, model, base URL, and key fields the explorer changed. Never log values. */
-async function guardSettings(expected: Guarded): Promise<string | undefined> {
-  const current = await readGuarded().catch(() => undefined);
-  if (!current) return undefined;
+async function guardSettings(expected: Guarded, current: Guarded): Promise<string | undefined> {
+  if (Object.keys(current).length === 0) return undefined; // the plugin is off or could not be read
   const changed = Object.keys(expected).filter((key) => PROTECTED_KEY.test(key) && current[key] !== expected[key]);
   if (changed.length === 0) return undefined;
   await configurePlugin(Object.fromEntries(changed.map((key) => [key, expected[key]])));
@@ -836,126 +650,328 @@ export function resolveCharter(plan: ChaosPlan): string {
   return plan.charter?.trim() || BUILTIN_CHARTERS.broad;
 }
 
-export async function runExplorer(context: ExplorerContext): Promise<ExplorerOutcome> {
-  const { plan, apiKey } = context;
-  const replay = plan.replayFile ? await loadReplay(plan.replayFile) : undefined;
-  if (!replay && (!plan.live || !apiKey)) throw new Error("explore mode needs --live and a key, or --replay");
-  if (plan.live) assertChaosModel(plan.model, plan.allowAnyModel === true);
+// Coverage
 
-  mainHandle = await browser.getWindowHandle();
-  windowIndex.clear();
-  windowIndex.set(mainHandle, 0);
-  if (plan.size) await browser.setWindowRect(0, 0, plan.size.width, plan.size.height).catch(() => undefined);
+/** Which plugin functions ran, summed over the run. V8 gives only what is new since the last sample. */
+class CoverageProbe {
+  private readonly ran = new Set<number>();
+  private on = false;
+  readonly curve: Array<{ step: number; run: number }> = [];
 
-  const charter = resolveCharter(plan);
-  const outcome: ExplorerOutcome = {
-    stopReason: "completed",
-    steps: [],
-    findings: [],
-    calls: 0,
-    tokens: 0,
-    explorer: { charter, model: plan.model, replay: Boolean(replay), calls: 0, tokens: 0, cost: 0, invalidReplies: 0 },
-    plugin: { tokens: 0, cost: 0, assistantMessages: 0, models: [] },
-  };
-  const system = explorerSystemPrompt(context.scenarioNames, await pluginCommands().catch(() => []));
-  const expected = await readGuarded();
-  const history: StepRecord[] = [];
-  const allSteps: StepRecord[] = [];
-  const seenErrors = new Map<string, number>();
-  let memory = "";
-  let pendingSignals: string[] = [];
-  let lastReplyError: string | undefined;
-  let consecutiveFailures = 0;
-  let consecutiveInvalid = 0;
-  let runningSince: number | undefined;
-  let replayIndex = 0;
-
-  const secondsLeft = (): number => Math.max(0, Math.round(plan.caps.maxSeconds - (Date.now() - context.startedAt) / 1000));
-  const refreshUsage = async (): Promise<void> => {
-    const usage = sumSessionUsage(await sessionTexts(context));
-    outcome.plugin = usage;
-    outcome.tokens = outcome.explorer.tokens + usage.tokens;
-    outcome.calls = outcome.explorer.calls + usage.assistantMessages;
-    if (plan.live) {
-      const escaped = usage.models.filter((model) => {
-        try {
-          assertChaosModel(model, plan.allowAnyModel === true);
-          return false;
-        } catch {
-          return true;
-        }
-      });
-      if (escaped.length > 0) outcome.stopReason = `model-escape: ${escaped.join(", ")}`;
+  async start(): Promise<void> {
+    try {
+      await browser.sendCommandAndGetResult("Profiler.enable", {});
+      await browser.sendCommandAndGetResult("Profiler.startPreciseCoverage", { callCount: false, detailed: false });
+      this.on = true;
+    } catch {
+      // Coverage is extra evidence; the run goes on without it.
     }
-  };
+  }
 
-  for (let step = 1; ; step += 1) {
+  async sample(step: number): Promise<void> {
+    if (!this.on) return;
+    try {
+      const taken = (await browser.sendCommandAndGetResult("Profiler.takePreciseCoverage", {})) as unknown as V8Coverage;
+      for (const offset of ranOffsets(taken)) this.ran.add(offset);
+      this.curve.push({ step, run: this.ran.size });
+    } catch {
+      this.on = false;
+    }
+  }
+
+  bySource(): SourceCoverage | undefined {
+    try {
+      return readSourceCoverage([...this.ran], "main.js", "main.js.map");
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+// Loop
+
+/** Where the next action comes from. */
+type Choice = { decision: ExplorerDecision; by: "model" | "plan" | "fuzz" | "replay" };
+
+class ExplorerRun {
+  private readonly outcome: ExplorerOutcome;
+  private readonly oracles = new OracleLog();
+  private readonly coverage = new CoverageProbe();
+  private readonly rng: Rng;
+  private readonly history: StepRecord[] = [];
+  private readonly allSteps: StepRecord[] = [];
+  private readonly tried = new Set<string>();
+  private readonly seen = new Set<string>();
+  private readonly commandsUsed = new Set<string>();
+  private readonly slashUsed = new Set<string>();
+  private commands: string[] = [];
+  private system = "";
+  private expected: Guarded = {};
+  private memory = "";
+  private signals: string[] = [];
+  private lastReplyError: string | undefined;
+  private failures = 0;
+  private invalid = 0;
+  private runningSince: number | undefined;
+  private replayIndex = 0;
+  /** Follow-up actions of the last reply, each with the control it was planned for. */
+  private plan: Array<{ action: ExplorerAction; target?: ElementTarget }> = [];
+  private fuzzLeft = 0;
+  private askModel = { surprising: false, failed: false, alarms: 0 };
+  private approvalWasOpen = false;
+  private previous: { action: ExplorerAction; vault: VaultState } | undefined;
+  private lastUserEdit = 0;
+  /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
+  private inFlight: Array<{ text: string; key: string }> = [];
+  private chatKey = "";
+  /** Set once a write may pass without a card: another mode, or "always allow". */
+  private asksEveryTime = true;
+  private hint = "";
+  private modelMs = 0;
+
+  constructor(
+    private readonly context: ExplorerContext,
+    private readonly replay: RecordedDecision[] | undefined,
+  ) {
+    const { plan } = context;
+    this.rng = seededRng(plan.seed);
+    this.outcome = {
+      stopReason: "completed",
+      steps: [],
+      findings: [],
+      calls: 0,
+      tokens: 0,
+      explorer: { charter: resolveCharter(plan), model: plan.model, replay: Boolean(replay), calls: 0, tokens: 0, cost: 0, invalidReplies: 0 },
+      plugin: { tokens: 0, cost: 0, assistantMessages: 0, models: [] },
+      metrics: {} as RunMetrics,
+    };
+  }
+
+  async run(): Promise<ExplorerOutcome> {
+    this.commands = await pluginCommands().catch(() => []);
+    this.system = explorerSystemPrompt(this.context.scenarioNames, this.commands);
+    this.expected = (await readApp()).guarded;
+    await this.coverage.start();
+    for (let step = 1; !this.shouldStop(); step += 1) if (!(await this.step(step))) break;
+    await this.finish();
+    return this.outcome;
+  }
+
+  private shouldStop(): boolean {
+    const { plan, startedAt } = this.context;
+    if (this.outcome.stopReason !== "completed") return true;
     const stop = decideStop(plan.caps, {
-      startedAt: context.startedAt,
-      steps: outcome.steps.length,
-      calls: outcome.calls,
-      tokens: outcome.tokens,
+      startedAt,
+      steps: this.outcome.steps.length,
+      calls: this.outcome.calls,
+      tokens: this.outcome.tokens,
       canceled: plan.cancelFile !== "" && existsSync(plan.cancelFile),
     });
-    if (stop.stop) {
-      outcome.stopReason = stop.reason;
-      break;
-    }
-    if (outcome.stopReason.startsWith("model-escape")) break;
-    if (replay && replayIndex >= replay.length) {
-      outcome.stopReason = "replay-complete";
-      break;
-    }
+    if (stop.stop) this.outcome.stopReason = stop.reason;
+    else if (this.replay && this.replayIndex >= this.replay.length) this.outcome.stopReason = "replay-complete";
+    return this.outcome.stopReason !== "completed";
+  }
 
+  /** One step. False ends the run. */
+  private async step(step: number): Promise<boolean> {
+    const { context } = this;
     const id = `x${String(step).padStart(3, "0")}`;
+    context.tick?.(this.rng);
+    const seen = await this.look(step, id);
+    if (!seen) return false;
+    const { observation, errors, stats, app } = seen;
+    const elements = observation.windows.flatMap((window) => window.elements);
+    const alarms = await this.judge(id, observation, errors, app);
+
+    const choice = await this.choose(id, observation, elements, alarms);
+    if (!choice) return false;
+    const { decision, by } = choice;
+    if (decision.memory) this.memory = decision.memory;
+    const element = elements.find((candidate) => candidate.ref === actionRef(decision));
+    const summary = summarizeDecision(decision, elements);
+    await mark(`${id} ${decision.action}`);
+    await append(context.outDir, "observations.jsonl", { step, id, stats, text: this.redact(formatObservation(observation)) });
+    // One line per step that ran, so a replay needs no model and no plan.
+    const { then, ...single } = decision;
+    void then;
+    await append(context.outDir, "explorer-decisions.jsonl", { step, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
+
+    this.noteUse(decision, element);
+    const done = await this.act(id, decision, summary, by);
+    if (!done) return false;
+    const record = { step, summary, outcome: done.text };
+    this.outcome.steps.push({ id, surface: element?.region ?? decision.action, status: done.status, detail: `${summary} -> ${done.text}` });
+    this.allSteps.push(record);
+    this.history.push(record);
+    if (this.history.length > HISTORY_LIMIT) this.history.shift();
+
+    if (decision.action === "report") {
+      this.find(id, { severity: decision.severity, oracle: "explorer", message: `${decision.title}: ${decision.detail}` }, "explorer");
+    }
+    if (step % 10 === 0) await this.checkSessions(id);
+    if (step % COVERAGE_EVERY === 0) await this.steer(step);
+    // The model lock is checked after every model step; a fuzz or replay step sends nothing to a real provider.
+    if (by === "model" || step % 10 === 0) await this.refreshUsage();
+    await append(context.outDir, "action-log.jsonl", {
+      t: elapsed(context),
+      step: id,
+      surface: element?.region ?? decision.action,
+      by,
+      description: summary,
+      status: done.status,
+      detail: this.redact(done.text),
+      thought: decision.thought,
+      expect: decision.expect,
+      previous: decision.previous,
+      surprise: decision.surprise,
+      errors: errors.map((error) => this.redact(error)),
+      signals: observation.signals,
+      tokens: this.outcome.tokens,
+    });
+
+    if (decision.action === "done") {
+      this.outcome.explorer.summary = decision.summary;
+      this.outcome.stopReason = "explorer-done";
+    } else if (by !== "fuzz" && this.failures >= MAX_CONSECUTIVE_FAILURES) {
+      this.outcome.stopReason = "explorer-stuck";
+    }
+    return true;
+  }
+
+  private redact(text: string): string {
+    return redactSecrets(text, [this.context.apiKey]);
+  }
+
+  private find(step: string, finding: OracleFinding, source = `oracle:${finding.oracle}`): void {
+    this.outcome.findings.push({ severity: finding.severity, step, message: this.redact(finding.message), source });
+  }
+
+  /** What the user saw when a check found a problem. */
+  private async screenshot(id: string): Promise<void> {
+    const { outDir } = this.context;
+    if (!outDir) return;
+    await mkdir(path.join(outDir, "shots"), { recursive: true });
+    await browser.saveScreenshot(path.join(outDir, "shots", `check-${id}.png`)).catch(() => undefined);
+  }
+
+  private hung(id: string, error: DriverHang): void {
+    this.find(id, { severity: "S2", oracle: "hang", message: `Obsidian stopped responding: ${error.message}` });
+    this.outcome.stopReason = "obsidian-unresponsive";
+  }
+
+  private async look(step: number, id: string): Promise<Awaited<ReturnType<typeof observe>> | undefined> {
+    const { caps } = this.context.plan;
     const budget = {
-      stepsLeft: plan.caps.maxSteps - outcome.steps.length,
-      secondsLeft: secondsLeft(),
-      tokensLeft: Math.max(0, plan.caps.maxTokens - outcome.tokens),
+      stepsLeft: caps.maxSteps - this.outcome.steps.length,
+      secondsLeft: this.secondsLeft(),
+      tokensLeft: Math.max(0, caps.maxTokens - this.outcome.tokens),
     };
-    let observed: Awaited<ReturnType<typeof observe>>;
     try {
-      observed = await withHangTimeout(observe(step, budget, pendingSignals), OBSERVE_TIMEOUT_MS, `observe ${id}`);
+      const seen = await withHangTimeout(observe(step, budget, this.signals, this.tried), OBSERVE_TIMEOUT_MS, `observe ${id}`);
+      this.signals = [];
+      return seen;
     } catch (error) {
       if (!(error instanceof DriverHang)) throw error;
-      outcome.findings.push({ severity: "S2", step: id, message: `Obsidian stopped responding: ${error.message}`, source: "oracle:hang" });
-      outcome.stopReason = "obsidian-unresponsive";
-      break;
+      this.hung(id, error);
+      return undefined;
     }
-    const { observation, errors, stats } = observed;
-    pendingSignals = [];
-    const elements = observation.windows.flatMap((window) => window.elements);
+  }
 
-    // Oracles on what the previous step left behind.
-    for (const error of errors) {
-      const key = error.replace(/\d+/g, "#").slice(0, 200);
-      const count = (seenErrors.get(key) ?? 0) + 1;
-      seenErrors.set(key, count);
-      if (count === 1 && /uncaught|unhandled rejection/.test(error)) {
-        outcome.findings.push({ severity: "S2", step: id, message: redactSecrets(error, [apiKey]), source: "oracle:error" });
-      }
+  private secondsLeft(): number {
+    return Math.max(0, Math.round(this.context.plan.caps.maxSeconds - (Date.now() - this.context.startedAt) / 1000));
+  }
+
+  /** The automatic checks on what the previous step left behind. Returns how many new problems they found. */
+  private async judge(id: string, observation: Observation, errors: string[], app: AppState): Promise<number> {
+    const found: OracleFinding[] = this.oracles.check(factsOf(observation));
+    found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
+
+    if (observation.chat.open && observation.chat.mode !== "Safe") this.asksEveryTime = false;
+    if (Object.values(app.perTool).includes("allow")) this.asksEveryTime = false;
+    await this.checkInFlight(id, observation.chat);
+    const vault: VaultState = { files: app.files, asks: this.asksEveryTime && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
+    if (this.previous && Date.now() - this.lastUserEdit > USER_EDIT_MS) {
+      const write = unapprovedWrite(this.previous.action, this.previous.vault, vault);
+      if (write) found.push(...this.oracles.fresh([write]));
     }
-    if (observation.chat.running) runningSince ??= Date.now();
-    else runningSince = undefined;
-    if (runningSince && Date.now() - runningSince > STUCK_TURN_MS) {
-      outcome.findings.push({ severity: "S2", step: id, message: `a turn ran for more than ${STUCK_TURN_MS / 1000}s`, source: "oracle:stuck" });
-      runningSince = Date.now();
+    this.previous = { action: { action: "wait", seconds: 0 }, vault };
+
+    if (observation.chat.running && !observation.chat.approvalOpen) this.runningSince ??= Date.now();
+    else this.runningSince = undefined;
+    if (this.runningSince && Date.now() - this.runningSince > STUCK_TURN_MS) {
+      found.push({ severity: "S2", oracle: "stuck", message: `a turn ran for more than ${STUCK_TURN_MS / 1000}s` });
+      this.runningSince = Date.now();
     }
 
-    // Decide.
-    let decision: ExplorerDecision | undefined;
-    let target: ElementTarget | undefined;
-    if (replay) {
-      const recorded = replay[replayIndex];
-      replayIndex += 1;
-      decision = recorded.decision;
-      const recordedRef = actionRef(decision);
-      if (recordedRef && recorded.target) {
-        const resolved = resolveReplayRef(recorded.target, elements);
-        if (resolved) decision = { ...decision, ref: resolved } as ExplorerDecision;
-        else decision = { ...decision, ref: "w99e0" } as ExplorerDecision;
-      }
-    } else {
+    if (found.length > 0) await this.screenshot(id);
+    for (const finding of found) {
+      this.find(id, finding);
+      observation.signals.push(`check: ${finding.severity} ${finding.message}`);
+    }
+    const guard = await guardSettings(this.expected, app.guarded).catch(() => undefined);
+    if (guard) observation.signals.push(guard);
+    observation.notTried = this.notTried();
+    for (const window of observation.windows) {
+      for (const element of window.elements) if (OUR_REGIONS.has(element.region)) this.seen.add(controlKey(element));
+    }
+    return found.length;
+  }
+
+  private notTried(): string[] {
+    const commands = this.commands.filter((id) => !this.commandsUsed.has(id)).map((id) => id.replace(`${PLUGIN_ID}:`, ""));
+    const slash = SLASH_COMMANDS.map((command) => command.name).filter((name) => !this.slashUsed.has(name));
+    return [
+      ...(commands.length > 0 ? [`commands ${commands.join(" ")}`] : []),
+      ...(slash.length > 0 ? [`slash ${slash.map((name) => `/${name}`).join(" ")}`] : []),
+      ...(this.hint ? [this.hint] : []),
+    ];
+  }
+
+  private async choose(id: string, observation: Observation, elements: UiElement[], alarms: number): Promise<Choice | undefined> {
+    if (this.replay) return { decision: this.recorded(elements), by: "replay" };
+    if (this.context.plan.mode === "fuzz") return { decision: this.random(observation), by: "fuzz" };
+    this.askModel.alarms += alarms;
+    if (this.fuzzLeft > 0 && alarms === 0) {
+      this.fuzzLeft -= 1;
+      return { decision: this.random(observation), by: "fuzz" };
+    }
+    this.fuzzLeft = 0;
+    const approvalOpened = observation.chat.approvalOpen && !this.approvalWasOpen;
+    this.approvalWasOpen = observation.chat.approvalOpen;
+    const next = this.plan.shift();
+    if (next && followUpStillFits(next.action, next.target, elements, { failed: this.askModel.failed, alarms, approvalOpened })) {
+      return { decision: { ...next.action, thought: "planned", expect: "", previous: "n/a" }, by: "plan" };
+    }
+    if (next) observation.signals.push(`the rest of your plan was dropped (${this.plan.length + 1} actions)`);
+    this.plan = [];
+    const decision = await this.ask(id, observation);
+    if (!decision) return undefined;
+    this.plan = (decision.then ?? []).map((action) => {
+      const element = elements.find((candidate) => candidate.ref === actionRef(action));
+      return { action, target: element ? targetOf(element) : undefined };
+    });
+    if (decision.action === "fuzz") this.fuzzLeft = decision.steps;
+    return { decision, by: "model" };
+  }
+
+  private random(observation: Observation): ExplorerDecision {
+    return fuzzDecision({ observation, tried: this.tried, commands: this.commands, rng: this.rng });
+  }
+
+  private recorded(elements: UiElement[]): ExplorerDecision {
+    const { decision, target } = (this.replay as RecordedDecision[])[this.replayIndex];
+    this.replayIndex += 1;
+    if (!actionRef(decision) || !target) return decision;
+    return { ...decision, ref: resolveReplayRef(target, elements) ?? "w99e0" } as ExplorerDecision;
+  }
+
+  /** Ask the explorer model, up to MAX_INVALID_REPLIES times. */
+  private async ask(id: string, observation: Observation): Promise<ExplorerDecision | undefined> {
+    const { plan, apiKey } = this.context;
+    const { explorer } = this.outcome;
+    for (this.invalid = 0; this.invalid < MAX_INVALID_REPLIES; this.invalid += 1) {
+      const thinking = this.invalid > 0 || needsThought({ call: explorer.calls, ...this.askModel });
+      const startedAt = Date.now();
       try {
         const reply = await chatComplete({
           baseUrl: plan.baseUrl,
@@ -963,133 +979,239 @@ export async function runExplorer(context: ExplorerContext): Promise<ExplorerOut
           model: plan.model,
           json: true,
           backend: plan.backend ?? "http",
-          // The opencode backend rejects maxTokens (#426 item 22).
-          ...(plan.backend === "opencode" ? {} : { maxTokens: 2_000 }),
+          thinking: thinking ? "low" : false,
+          // Reasoning counts against the cap: with too little room the JSON is cut off. The opencode backend rejects maxTokens (#426 item 22).
+          ...(plan.backend === "opencode" ? {} : { maxTokens: thinking ? 8_000 : 2_000 }),
           headers: llmHeaders(plan.llm, `chaos-explore-${plan.seed}`),
           messages: [
-            { role: "system", content: system },
-            { role: "user", content: explorerUserPrompt({ charter, memory, history, observation, lastError: lastReplyError }) },
+            { role: "system", content: this.system },
+            {
+              role: "user",
+              content: explorerUserPrompt({
+                charter: explorer.charter,
+                memory: this.memory,
+                history: this.history,
+                observation,
+                lastError: this.lastReplyError,
+                reported: this.outcome.findings.filter((finding) => finding.source === "explorer").map((finding) => finding.message.split(":")[0]),
+              }),
+            },
           ],
         });
-        outcome.explorer.calls += 1;
-        outcome.explorer.tokens += reply.usage.totalTokens;
-        outcome.explorer.cost += reply.usage.cost;
+        explorer.calls += 1;
+        explorer.tokens += reply.usage.totalTokens;
+        explorer.cost += reply.usage.cost;
         const parsed = parseExplorerDecision(reply.text);
-        if (!parsed.ok) {
-          outcome.explorer.invalidReplies += 1;
-          consecutiveInvalid += 1;
-          lastReplyError = parsed.error;
-          await append(context.outDir, "action-log.jsonl", { t: elapsed(context), step: id, surface: "explorer", status: "invalid", detail: parsed.error, raw: redactSecrets(reply.text.slice(0, 300), [apiKey]), completionTokens: reply.usage.completionTokens });
-          if (consecutiveInvalid >= MAX_INVALID_REPLIES) {
-            outcome.stopReason = "explorer-invalid-replies";
-            break;
-          }
-          await refreshUsage();
-          step -= 1;
-          continue;
+        if (parsed.ok) {
+          this.lastReplyError = undefined;
+          this.askModel = { surprising: parsed.decision.previous === "surprising", failed: false, alarms: 0 };
+          return parsed.decision;
         }
-        consecutiveInvalid = 0;
-        lastReplyError = undefined;
-        decision = parsed.decision;
+        explorer.invalidReplies += 1;
+        this.lastReplyError = parsed.error;
+        await append(this.context.outDir, "action-log.jsonl", { t: elapsed(this.context), step: id, surface: "explorer", status: "invalid", detail: parsed.error, raw: this.redact(reply.text.slice(0, 300)), completionTokens: reply.usage.completionTokens });
       } catch (error) {
-        outcome.stopReason = `explorer-error: ${redactSecrets(message(error), [apiKey])}`;
-        break;
+        this.outcome.stopReason = `explorer-error: ${this.redact(message(error))}`;
+        return undefined;
+      } finally {
+        this.modelMs += Date.now() - startedAt;
       }
     }
-    if (!decision) break;
-    if (decision.memory) memory = decision.memory;
-    const recordedRef = actionRef(decision);
-    const element = recordedRef ? elements.find((candidate) => candidate.ref === recordedRef) : undefined;
-    if (element) target = targetOf(element);
-    const summary = summarizeDecision(decision, elements);
+    this.outcome.stopReason = "explorer-invalid-replies";
+    return undefined;
+  }
 
-    await mark(`${id} ${decision.action}`);
-    await append(context.outDir, "observations.jsonl", { step, id, stats, text: redactSecrets(formatObservation(observation), [apiKey]) });
-    await append(context.outDir, "explorer-decisions.jsonl", { step, decision, target } satisfies RecordedDecision);
+  /** Remember what this run has used, for the prompt, the random user, and the scoreboard. */
+  private noteUse(decision: ExplorerDecision, element: UiElement | undefined): void {
+    if (element && OUR_REGIONS.has(element.region)) this.tried.add(controlKey(element));
+    if (decision.action === "command") this.commandsUsed.add(decision.id);
+    if (decision.action === "send") {
+      const name = /^\/([a-z]+)/.exec(decision.text.trim())?.[1];
+      if (name && SLASH_COMMANDS.some((command) => command.name === name)) this.slashUsed.add(name);
+    }
+    const byUser =
+      ["key", "command", "scenario", "reload_plugin"].includes(decision.action) ||
+      (element !== undefined && (!OUR_REGIONS.has(element.region) || /allow|undo|restore|rewind|delete|export|save|keep/i.test(element.label)));
+    if (byUser) this.lastUserEdit = Date.now();
+    if (element && /always/i.test(element.label)) this.asksEveryTime = false;
+  }
 
-    let status: "passed" | "failed" = "passed";
-    let outcomeText: string;
-    const loop = loopVerdict(summary, allSteps);
-    if (loop.action === "warn") pendingSignals.push(loop.message);
+  /** Do the action and the checks that belong to it. */
+  private async act(id: string, decision: ExplorerDecision, summary: string, by: Choice["by"]): Promise<{ status: "passed" | "failed"; text: string } | undefined> {
+    // The new text replaces a draft, and a message that came back is a draft; a reload ends the turn.
+    if (decision.action === "send" || decision.action === "type" || decision.action === "reload_plugin") this.inFlight = [];
+    const loop = by === "fuzz" ? ({ action: "run" } as const) : loopVerdict(summary, this.allSteps);
+    if (loop.action === "warn") this.signals.push(loop.message);
+    if (this.previous) this.previous.action = decision;
     try {
       if (loop.action === "skip") throw new Error(loop.message);
-      const performMs = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
-      outcomeText = await withHangTimeout(perform(decision, context, secondsLeft), performMs, `${decision.action} ${id}`);
-      consecutiveFailures = 0;
+      const limit = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
+      const before = decision.action === "reload_plugin" ? await this.snapshot() : undefined;
+      const text = await withHangTimeout(perform(decision, this.context, () => this.secondsLeft()), limit, `${decision.action} ${id}`);
+      if (before) for (const finding of await this.afterReload(before)) this.report(id, finding);
+      if (decision.action === "send") await this.checkSent(id, decision.text);
+      this.failures = 0;
+      return { status: "passed", text };
     } catch (error) {
       if (error instanceof DriverHang) {
-        outcome.findings.push({ severity: "S2", step: id, message: `Obsidian stopped responding: ${error.message}`, source: "oracle:hang" });
-        outcome.stopReason = "obsidian-unresponsive";
-        await append(context.outDir, "action-log.jsonl", { t: elapsed(context), step: id, surface: decision.action, status: "failed", detail: error.message });
-        break;
+        this.hung(id, error);
+        await append(this.context.outDir, "action-log.jsonl", { t: elapsed(this.context), step: id, surface: decision.action, status: "failed", detail: error.message });
+        return undefined;
       }
-      status = "failed";
-      outcomeText = `failed: ${message(error)}`;
-      consecutiveFailures += 1;
+      this.failures += 1;
+      this.askModel.failed = true;
       await focusMain().catch(() => undefined);
+      return { status: "failed", text: `failed: ${message(error)}` };
     }
+  }
 
-    if (decision.action === "report") {
-      outcome.findings.push({
-        severity: decision.severity,
-        step: id,
-        message: `${decision.title}: ${decision.detail}`,
-        source: "explorer",
-      });
+  /** A finding of a check that runs with the action; the next view shows it to the explorer. */
+  private report(id: string, finding: OracleFinding): void {
+    for (const fresh of this.oracles.fresh([finding])) {
+      this.find(id, fresh);
+      this.askModel.alarms += 1;
+      this.signals.push(`check: ${fresh.severity} ${fresh.message}`);
     }
-    const guard = await guardSettings(expected).catch(() => undefined);
-    if (guard) pendingSignals.push(guard);
-    if (step % 10 === 0) {
-      try {
-        await context.assertSessionsValid();
-      } catch (error) {
-        outcome.findings.push({ severity: "S1", step: id, message: message(error), source: "oracle:jsonl" });
-      }
-    }
-    await refreshUsage();
+  }
 
-    outcome.steps.push({ id, surface: element?.region ?? decision.action, status, detail: `${summary} -> ${outcomeText}` });
-    history.push({ step, summary, outcome: outcomeText });
-    allSteps.push({ step, summary, outcome: outcomeText });
-    if (history.length > HISTORY_LIMIT) history.shift();
-    await append(context.outDir, "action-log.jsonl", {
-      t: elapsed(context),
-      step: id,
-      surface: element?.region ?? decision.action,
-      description: summary,
-      status,
-      detail: redactSecrets(outcomeText, [apiKey]),
-      thought: decision.thought,
-      expect: decision.expect,
-      previous: decision.previous,
-      surprise: decision.surprise,
-      errors: errors.map((error) => redactSecrets(error, [apiKey])),
-      signals: observation.signals,
-      tokens: outcome.tokens,
+  private async snapshot(): Promise<ChatSnapshot> {
+    await focusMain();
+    const snapshot = await browser.execute(chatSnapshot);
+    // By design a reload keeps only tabs with a message, so an empty tab is no loss.
+    const tabs = await browser.executeObsidian(({ app }) => {
+      type Tab = { service: { getSessionInfo(): { path?: string; messageCount?: number } | undefined } };
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { chatTabs?: { allTabs(): Tab[] } } | undefined;
+      return (view?.chatTabs?.allTabs() ?? []).map((tab) => tab.service.getSessionInfo()).flatMap((info) => (info?.path && (info.messageCount ?? 0) > 0 ? [info.path] : []));
     });
-
-    if (decision.action === "done") {
-      outcome.explorer.summary = decision.summary;
-      outcome.stopReason = "explorer-done";
-      break;
-    }
-    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-      outcome.stopReason = "explorer-stuck";
-      break;
-    }
+    return { ...snapshot, tabs };
   }
 
-  try {
-    await context.assertSessionsValid();
-  } catch (error) {
-    outcome.findings.push({ severity: "S1", step: "end", message: message(error), source: "oracle:jsonl" });
+  /** The restore draws the chat in steps; a loss counts only when it stays for some seconds. */
+  private async afterReload(before: ChatSnapshot): Promise<OracleFinding[]> {
+    const deadline = Date.now() + 6_000;
+    for (;;) {
+      const lost = reloadLoss(before, await this.snapshot());
+      if (lost.length === 0 || Date.now() > deadline) return lost;
+      await browser.pause(300);
+    }
   }
-  // A hung Obsidian would hang these WebDriver calls too.
-  if (outcome.stopReason !== "obsidian-unresponsive") {
-    await refreshUsage().catch(() => undefined);
-    await focusMain().catch(() => undefined);
+
+  private async checkSent(id: string, text: string): Promise<void> {
+    await focusMain();
+    if (!lostMessage(text, await browser.execute(chatText))) return;
+    if (await chatRunning()) this.inFlight.push({ text, key: this.chatKey });
+    else this.reportLost(id, text, await this.textLater());
   }
-  return outcome;
+
+  private async textLater(): Promise<string> {
+    await browser.pause(1_500);
+    return await browser.execute(chatText);
+  }
+
+  private reportLost(id: string, text: string, chat: string): void {
+    const lost = lostMessage(text, chat);
+    if (lost) this.report(id, lost);
+  }
+
+  /** The turn ended in the chat that took the message, so it must be there now, or back in the composer. */
+  private async checkInFlight(id: string, chat: ChatState): Promise<void> {
+    this.chatKey = chat.key ?? "";
+    if (!chat.open || chat.running || this.inFlight.length === 0) return;
+    const due = this.inFlight.filter((entry) => entry.key === this.chatKey);
+    this.inFlight = this.inFlight.filter((entry) => entry.key !== this.chatKey);
+    if (due.length === 0) return;
+    await focusMain();
+    const text = await browser.execute(chatText);
+    if (due.every((entry) => !lostMessage(entry.text, text))) return;
+    const later = await this.textLater();
+    for (const entry of due) this.reportLost(id, entry.text, later);
+  }
+
+  private async checkSessions(id: string): Promise<void> {
+    try {
+      await this.context.assertSessionsValid();
+    } catch (error) {
+      this.find(id, { severity: "S1", oracle: "jsonl", message: message(error) });
+    }
+  }
+
+  /** Sample the coverage, and point the explorer at code that has not run. */
+  private async steer(step: number): Promise<void> {
+    await focusMain();
+    await this.coverage.sample(step);
+    if (this.replay || this.context.plan.mode === "fuzz") return;
+    const source = this.coverage.bySource();
+    if (!source) return;
+    const cold = leastCovered({ ...source, files: source.files.filter((row) => row.file.startsWith("src/ui/") || row.file.startsWith("src/settings")) }, 8);
+    this.hint = `code not reached yet: ${cold.map((row) => `${row.file.replace(/^src\//, "")} (${percent(row.run, row.total)})`).join(", ")}`;
+    if (coverageStalled(this.coverage.curve)) {
+      this.signals.push("the last steps ran almost no new plugin code: leave this surface, and go to a control, command, or page you have not used");
+    }
+  }
+
+  private async refreshUsage(): Promise<void> {
+    const { outcome, context } = this;
+    const usage = sumSessionUsage(await sessionTexts(context));
+    outcome.plugin = usage;
+    outcome.tokens = outcome.explorer.tokens + usage.tokens;
+    outcome.calls = outcome.explorer.calls + usage.assistantMessages;
+    if (!context.plan.live) return;
+    const escaped = usage.models.filter((model) => {
+      try {
+        assertChaosModel(model, context.plan.allowAnyModel === true);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    if (escaped.length > 0) outcome.stopReason = `model-escape: ${escaped.join(", ")}`;
+  }
+
+  private async finish(): Promise<void> {
+    const { outcome, context } = this;
+    await this.checkSessions("end");
+    // A hung Obsidian would hang these WebDriver calls too.
+    if (outcome.stopReason !== "obsidian-unresponsive") {
+      await this.refreshUsage().catch(() => undefined);
+      await focusMain().catch(() => undefined);
+      await this.coverage.sample(outcome.steps.length);
+    }
+    const seconds = (Date.now() - context.startedAt) / 1000;
+    const source = this.coverage.bySource();
+    const findings: Record<string, number> = {};
+    for (const finding of outcome.findings) findings[finding.source] = (findings[finding.source] ?? 0) + 1;
+    const steps = outcome.steps.length;
+    outcome.metrics = {
+      steps,
+      failedSteps: outcome.steps.filter((step) => step.status === "failed").length,
+      seconds: Math.round(seconds * 10) / 10,
+      stepsPerMinute: Math.round((steps / Math.max(1, seconds)) * 600) / 10,
+      modelSeconds: Math.round(this.modelMs / 100) / 10,
+      appSeconds: Math.round(seconds * 10 - this.modelMs / 100) / 10,
+      modelCalls: outcome.explorer.calls,
+      stepsPerModelCall: outcome.explorer.calls > 0 ? Math.round((steps / outcome.explorer.calls) * 10) / 10 : 0,
+      controlsSeen: new Set([...this.seen, ...this.tried]).size,
+      controlsUsed: this.tried.size,
+      commandsUsed: [...this.commandsUsed].sort((a, b) => a.localeCompare(b)),
+      slashUsed: [...this.slashUsed].sort((a, b) => a.localeCompare(b)),
+      ...(source ? { code: { run: source.run, total: source.total, least: leastCovered(source), curve: this.coverage.curve } } : {}),
+      findings,
+    };
+    if (context.outDir && source) await writeFile(path.join(context.outDir, "coverage.json"), `${JSON.stringify(source, null, 2)}\n`);
+  }
+}
+
+export async function runExplorer(context: ExplorerContext): Promise<ExplorerOutcome> {
+  const { plan, apiKey } = context;
+  const replay = plan.replayFile ? await loadReplay(plan.replayFile) : undefined;
+  if (!replay && plan.mode !== "fuzz" && (!plan.live || !apiKey)) throw new Error("explore mode needs --live and a key, or --replay");
+  if (plan.live) assertChaosModel(plan.model, plan.allowAnyModel === true);
+
+  mainHandle = await browser.getWindowHandle();
+  windowIndex.clear();
+  windowIndex.set(mainHandle, 0);
+  if (plan.size) await browser.setWindowRect(0, 0, plan.size.width, plan.size.height).catch(() => undefined);
+  return await new ExplorerRun(context, replay).run();
 }
 
 function elapsed(context: ExplorerContext): number {

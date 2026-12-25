@@ -1,0 +1,136 @@
+/**
+ * The explorer without a model (`--mode fuzz`, and the explorer's `fuzz`
+ * action): a seeded user who prefers controls nobody has tried yet. It costs
+ * nothing and does several steps a second, so it finds crashes, stuck states,
+ * and broken layouts; the oracles judge. One seed gives one plan of choices.
+ */
+
+import type { ExplorerAction, ExplorerDecision, Observation, UiElement } from "./explorer-core";
+import { fail, held, breakAfter, text, tool, tools, type GatewayTurn } from "../../test/support/fake-gateway";
+
+export type Rng = () => number;
+
+/** mulberry32: small, fast, and the same on every machine. */
+export function seededRng(seed: number): Rng {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+const pick = <T>(rng: Rng, items: readonly T[]): T => items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
+
+/** One control, whatever its counters show now. */
+export function controlKey(element: Pick<UiElement, "region" | "role" | "label">): string {
+  return `${element.region}|${element.role}|${element.label.replace(/\d+/g, "#").slice(0, 60)}`;
+}
+
+const HOSTILE_TEXTS = [
+  "", " ", "0", "-1", "999999999999", "1e309", "NaN", "a".repeat(400), "../../etc/passwd", "[[Missing note]]",
+  "<img src=x onerror=alert(1)>", "日本語 العربية 👩‍👩‍👧", "line one\nline two", "`${x}` \\ \" '", "Notes/Seed.md",
+];
+
+const PROMPTS = [
+  "Read Welcome.md", "Create the note Fuzz/New.md", "Rename the seed note", "What is in my vault?", "Write a table",
+  "/help", "/usage", "/new", "/sessions", "/compact", "/undo", "/export", "/doctor", "/effort", "/nope", "@Welcome", "  ",
+  "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(300),
+];
+
+const COMMANDS_AVOIDED = /install|update/i;
+/** Leaves the app, signs in, or moves the run to another model. */
+const LABELS_AVOIDED = /provider|model|base url|api key|authenticate|sign in|docs|github|open in browser|website|restart|install|download/i;
+const PLUGIN_REGIONS = new Set(["modal", "menu", "suggest", "chat", "settings"]);
+
+export type FuzzInput = { observation: Observation; tried: ReadonlySet<string>; commands: readonly string[]; rng: Rng };
+
+const settingsAreOurs = (observation: Observation, window: number): boolean =>
+  (observation.windows.find((candidate) => candidate.index === window)?.modalTitles ?? []).some((title) => title.includes("Agentic Chat"));
+
+/** The controls a random user may touch: the plugin's own, enabled, and not on the avoid list. */
+export function fuzzTargets(observation: Observation): UiElement[] {
+  return observation.windows
+    .flatMap((window) => window.elements)
+    .filter((element) => PLUGIN_REGIONS.has(element.region) && !element.disabled && !element.behind && !LABELS_AVOIDED.test(element.label))
+    .filter((element) => element.role !== "a" && (element.region !== "settings" || settingsAreOurs(observation, element.window)));
+}
+
+function touch(element: UiElement, rng: Rng): ExplorerAction {
+  if (element.role === "dropdown" && element.options && element.options.length > 0) {
+    return { action: "select", ref: element.ref, option: pick(rng, element.options).slice(0, 40) };
+  }
+  if (element.region === "chat" && element.role === "textarea" && element.label === "Message") return send(rng);
+  if (/^(input:(text|search|number|password|url)|textarea|editor)$/.test(element.role)) {
+    return { action: "type", ref: element.ref, text: pick(rng, HOSTILE_TEXTS), submit: rng() < 0.4 };
+  }
+  return { action: "click", ref: element.ref };
+}
+
+function send(rng: Rng): ExplorerAction {
+  return { action: "send", text: pick(rng, PROMPTS), wait: rng() < 0.4 };
+}
+
+function pickTarget(targets: UiElement[], tried: ReadonlySet<string>, rng: Rng): UiElement {
+  // An open menu, dialog, or settings page is what a user acts on first, and an untried control teaches more.
+  const weights = targets.map((element) => (tried.has(controlKey(element)) ? 1 : 8) * (element.region === "chat" ? 1 : 3));
+  let left = rng() * weights.reduce((sum, weight) => sum + weight, 0);
+  const index = weights.findIndex((weight) => (left -= weight) < 0);
+  return targets[index < 0 ? targets.length - 1 : index];
+}
+
+/** The next random step. */
+export function fuzzAction({ observation, tried, commands, rng }: FuzzInput): ExplorerAction {
+  if (!observation.chat.open) return { action: "command", id: "agentic-chat:open-chat" };
+  const roll = rng();
+  const composer = observation.windows[0]?.elements.find((element) => element.region === "chat" && element.label === "Message");
+  if (roll < 0.12 && !composer?.behind) return send(rng);
+  if (roll < 0.22) return { action: "key", keys: pick(rng, ["Escape", "Escape", "Enter", "Tab", "Shift+Tab", "ArrowDown", "ArrowUp"]) };
+  if (roll < 0.26) return { action: "resize", width: pick(rng, [700, 850, 1000, 1440]), height: pick(rng, [640, 844, 1000]) };
+  if (roll < 0.28) return { action: "reload_plugin" };
+  if (roll < 0.32) return { action: "open_settings" };
+  if (roll < 0.38) {
+    const usable = commands.filter((id) => !COMMANDS_AVOIDED.test(id));
+    if (usable.length > 0) return { action: "command", id: pick(rng, usable) };
+  }
+  const extra = observation.windows.find((window) => window.index !== 0);
+  if (extra && roll < 0.39) return { action: "close_window", window: extra.index };
+  const targets = fuzzTargets(observation);
+  return targets.length > 0 ? touch(pickTarget(targets, tried, rng), rng) : { action: "key", keys: "Escape" };
+}
+
+export function fuzzDecision(input: FuzzInput): ExplorerDecision {
+  return { ...fuzzAction(input), thought: "fuzz", expect: "", previous: "n/a" };
+}
+
+/** Seeded answers of the offline provider: text, tools that ask, errors, cut streams, and slow answers. */
+export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
+  const makers: Array<() => GatewayTurn> = [
+    () => text("Done. Here is a short answer."),
+    () => text("# Plan\n\n| Note | Words |\n|---|---|\n| [[Welcome]] | 12 |\n\n```ts\nconst value = 'a very long line of code '.repeat(20);\n```\n\n- one\n- two"),
+    () => text("word ".repeat(600)),
+    () => text("Answer after a thought.", { reasoning: "First I look at the note, then I answer." }),
+    () => tool("read", { path: pick(rng, ["Welcome.md", "Notes/Seed.md", "Missing.md"]) }),
+    () => tool("vault_inspect", { action: "search", query: "seed", kind: "content" }),
+    () => tool("write", { path: `Fuzz/Note ${Math.floor(rng() * 5)}.md`, content: "# Fuzz\n\nA body." }),
+    () => tool("edit", { path: "Welcome.md", edits: [{ oldText: "disposable", newText: "temporary" }] }),
+    () => tool("rename", { path: "Notes/Seed.md", newPath: "Notes/Seed moved.md" }),
+    () => tool("delete", { path: "Chaos Scratch.md" }),
+    () => tool("ask_user", { question: "Which folder should I use?", choices: ["Notes", "Archive"] }),
+    () => tool("subagent", { agent: "explorer", task: "List the notes." }),
+    () => tools([{ name: "read", args: { path: "Welcome.md" } }, { name: "write", args: { path: "Fuzz/Two.md", content: "x" } }, { name: "delete", args: { path: "Fuzz/Two.md" } }]),
+    () => tool("no_such_tool", {}),
+    () => tool("current_time", {}),
+    () => tool("diagnostics", {}),
+    () => tool("set_properties", { path: "Welcome.md", properties: { status: "fuzz" } }),
+    () => tool("search_tools", { query: "echo" }),
+    () => fail(503, '{"error":{"message":"overloaded"}}'),
+    () => fail(400, '{"error":{"message":"bad request"}}'),
+    () => breakAfter(text("This answer stops in the mid"), 2),
+    () => held(text("A slow answer.")),
+    () => held(tool("read", { path: "Welcome.md" })),
+  ];
+  return Array.from({ length: count }, () => pick(rng, makers)());
+}

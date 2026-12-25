@@ -12,12 +12,13 @@ import path from "node:path";
 
 /**
  * `explore`: a model drives the app (live or a replay of recorded decisions).
+ * `fuzz`: a seeded random user with an offline provider; no model, no cost.
  * `smoke`: a capped dry run of scripted actions; it proves the harness boots.
  * The focused (14 targets) and generic modes were deleted in #393 T23: the
  * committed e2e specs cover the same paths. The focused sequences stay as the
  * explorer's named scenarios.
  */
-export const CHAOS_MODES = ["explore", "smoke"] as const;
+export const CHAOS_MODES = ["explore", "fuzz", "smoke"] as const;
 export type ChaosMode = (typeof CHAOS_MODES)[number];
 
 export const CHAOS_TARGETS = [
@@ -74,13 +75,21 @@ export const DEFAULT_DRY_RUN_CAPS: ChaosCaps = {
 /**
  * Open-ended explore mode: an explorer model drives the UI. Tokens are real
  * usage (explorer responses plus the plugin session JSONL), not estimates.
- * One explorer call per step plus the plugin's own calls fit in maxCalls.
+ * One explorer call covers several steps; those calls and the plugin's own fit in maxCalls.
  */
 export const DEFAULT_EXPLORE_CAPS: ChaosCaps = {
-  maxSteps: 300,
+  maxSteps: 600,
   maxSeconds: 3600,
   maxCalls: 1200,
   maxTokens: 12_000_000,
+};
+
+/** A fuzz run is free, so only its time matters. */
+export const DEFAULT_FUZZ_CAPS: ChaosCaps = {
+  maxSteps: 400,
+  maxSeconds: 600,
+  maxCalls: 5_000,
+  maxTokens: 0,
 };
 
 /** The only model a live chaos run may use unless the caller opts out. */

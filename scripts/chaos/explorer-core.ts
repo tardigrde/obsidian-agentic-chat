@@ -9,6 +9,8 @@
  * action.
  */
 
+import type { PageFacts } from "./oracles";
+
 export type UiRegion =
   | "modal"
   | "menu"
@@ -34,6 +36,12 @@ export type UiElement = {
   options?: string[];
   checked?: boolean;
   disabled?: boolean;
+  /** An open dialog covers it, so a click cannot reach it. */
+  behind?: boolean;
+  /** A setting's description. */
+  hint?: string;
+  /** Nobody used this control yet in this run. */
+  untried?: boolean;
 };
 
 export type WindowObservation = {
@@ -48,6 +56,11 @@ export type WindowObservation = {
   mcpRows?: string[];
   /** Inline settings notes and validation hints. */
   settingsNotes?: string[];
+  /** Notices and status texts that came and went since the last view. */
+  seen?: string[];
+  /** The control with the keyboard focus. */
+  focus?: string;
+  facts?: PageFacts;
 };
 
 export type ChatState = {
@@ -61,6 +74,12 @@ export type ChatState = {
   messageCount?: number;
   /** The status line under the composer. */
   status?: string;
+  /** Names the open conversation: its tab and first message. */
+  key?: string;
+  /** Safe, Auto, or YOLO, as the mode button says. */
+  mode?: string;
+  /** Tool steps in this chat that the user allowed on a card. */
+  allowedCards?: number;
   /** Activity, tool step, subagent and chip rows, as the user reads them. */
   rows?: string[];
 };
@@ -75,6 +94,8 @@ export type Observation = {
   errors: string[];
   /** Oracle signals from the driver, for example a restored protected setting. */
   signals: string[];
+  /** Commands, slash commands, and settings pages this run has not used yet. */
+  notTried?: string[];
   budget: { stepsLeft: number; secondsLeft: number; tokensLeft: number };
 };
 
@@ -92,6 +113,7 @@ export const EXPLORER_ACTIONS = [
   "close_window",
   "reload_plugin",
   "scenario",
+  "fuzz",
   "report",
   "done",
 ] as const;
@@ -111,6 +133,7 @@ export type ExplorerAction =
   | { action: "close_window"; window: number }
   | { action: "reload_plugin" }
   | { action: "scenario"; name: string }
+  | { action: "fuzz"; steps: number }
   | { action: "report"; severity: "S1" | "S2" | "S3" | "S4"; title: string; detail: string }
   | { action: "done"; summary: string };
 
@@ -125,12 +148,17 @@ export type ExplorerDecision = ExplorerAction & {
   surprise?: string;
   /** Running notes that replace the previous memory. */
   memory?: string;
+  /** More actions to do without another reply, while each one goes as planned. */
+  then?: ExplorerAction[];
 };
 
 export type ParseResult = { ok: true; decision: ExplorerDecision } | { ok: false; error: string };
 
 const MAX_TEXT = 4_000;
 const MAX_WAIT_SECONDS = 30;
+/** Actions after the first one in a reply. More would act on a view that is too old. */
+export const MAX_FOLLOW_UPS = 5;
+const MAX_FUZZ_STEPS = 25;
 const SEVERITIES = new Set(["S1", "S2", "S3", "S4"]);
 
 function str(value: unknown, field: string, max = MAX_TEXT): string {
@@ -231,6 +259,8 @@ function parseAction(raw: Record<string, unknown>): ExplorerAction {
       return { action: "reload_plugin" };
     case "scenario":
       return { action: "scenario", name: str(raw.name, "name", 60).trim() };
+    case "fuzz":
+      return { action: "fuzz", steps: Math.min(MAX_FUZZ_STEPS, Math.max(1, Math.trunc(num(raw.steps ?? 10, "steps")))) };
     case "report": {
       const severity = typeof raw.severity === "string" ? raw.severity.toUpperCase() : "S3";
       return {
@@ -247,6 +277,22 @@ function parseAction(raw: Record<string, unknown>): ExplorerAction {
   }
 }
 
+/** The follow-up actions, up to the first one that does not parse. `done` and `fuzz` end a plan, so they stand alone. */
+function parseFollowUps(raw: unknown): ExplorerAction[] {
+  const actions: ExplorerAction[] = [];
+  for (const item of Array.isArray(raw) ? raw.slice(0, MAX_FOLLOW_UPS) : []) {
+    if (!item || typeof item !== "object") break;
+    try {
+      const action = parseAction(item as Record<string, unknown>);
+      if (action.action === "done" || action.action === "fuzz") break;
+      actions.push(action);
+    } catch {
+      break;
+    }
+  }
+  return actions;
+}
+
 /** Parse one explorer reply. Never throws; a bad reply is fed back to the explorer. */
 export function parseExplorerDecision(text: string): ParseResult {
   const json = extractJsonObject(text);
@@ -261,6 +307,7 @@ export function parseExplorerDecision(text: string): ParseResult {
   const record = raw as Record<string, unknown>;
   try {
     const action = parseAction(record);
+    const then = action.action === "done" || action.action === "fuzz" ? [] : parseFollowUps(record.then);
     const previous =
       record.previous === "as-expected" || record.previous === "surprising" ? record.previous : "n/a";
     return {
@@ -272,6 +319,7 @@ export function parseExplorerDecision(text: string): ParseResult {
         previous,
         surprise: optStr(record.surprise, 1_000),
         memory: optStr(record.memory, 2_000),
+        ...(then.length > 0 ? { then } : {}),
       },
     };
   } catch (error) {
@@ -353,6 +401,31 @@ export function resolveReplayRef(target: ElementTarget, elements: UiElement[]): 
   return sameLabel?.ref;
 }
 
+/**
+ * What must hold before a follow-up action runs without a new reply: the last
+ * step worked, nothing new broke, and the control is still the same one.
+ */
+export function followUpStillFits(
+  action: ExplorerAction,
+  planned: ElementTarget | undefined,
+  elements: UiElement[],
+  state: { failed: boolean; alarms: number; approvalOpened: boolean },
+): boolean {
+  if (state.failed || state.alarms > 0 || state.approvalOpened) return false;
+  const target = actionRef(action);
+  if (!target) return true;
+  const now = elements.find((element) => element.ref === target);
+  return now !== undefined && planned !== undefined && now.role === planned.role && now.label === planned.label && !now.disabled;
+}
+
+/**
+ * Most steps need no thinking: the model reads the view and picks. It thinks
+ * at the start, when something odd happened, and once in a while to replan.
+ */
+export function needsThought(state: { call: number; surprising: boolean; failed: boolean; alarms: number }): boolean {
+  return state.call === 0 || state.surprising || state.failed || state.alarms > 0 || state.call % 8 === 0;
+}
+
 /** Map an explorer key chord such as `Mod+Shift+P` to WebDriver key names. */
 export function parseKeyChord(chord: string, platform: string = process.platform): string[] {
   const names: Record<string, string> = {
@@ -399,6 +472,29 @@ export function parseKeyChord(chord: string, platform: string = process.platform
   });
 }
 
+/** The number of a new window: the lowest free one, so the first extra window is always window 1, as the prompt says. */
+export function freeWindowIndex(used: Iterable<number>): number {
+  const taken = new Set(used);
+  let index = 1;
+  while (taken.has(index)) index += 1;
+  return index;
+}
+
+/** The vault in few words: a folder with many notes is one entry. */
+export function vaultSummary(files: string[], many = 6): string[] {
+  const folderOf = (file: string): string => file.slice(0, file.lastIndexOf("/") + 1);
+  const counts = new Map<string, number>();
+  for (const file of files) counts.set(folderOf(file), (counts.get(folderOf(file)) ?? 0) + 1);
+  const out: string[] = [];
+  for (const file of [...files].sort((a, b) => a.localeCompare(b))) {
+    const folder = folderOf(file);
+    const count = counts.get(folder) ?? 0;
+    const entry = folder && count > many ? `${folder} (${count} notes)` : file;
+    if (!out.includes(entry)) out.push(entry);
+  }
+  return out;
+}
+
 /** Render one observation as compact text for the explorer. */
 export function formatObservation(observation: Observation): string {
   const lines: string[] = [];
@@ -409,6 +505,7 @@ export function formatObservation(observation: Observation): string {
   lines.push(
     `CHAT open=${chat.open} running=${chat.running} approvalOpen=${chat.approvalOpen} errorPanels=${chat.errorPanels} overflowX=${chat.overflowX}`,
   );
+  if (chat.mode) lines.push(`MODE ${chat.mode}`);
   if (chat.composer) lines.push(`COMPOSER "${clip(chat.composer, 200)}"`);
   if (chat.status) lines.push(`STATUS "${clip(chat.status, 200)}"`);
   if (chat.messageCount !== undefined) lines.push(`MESSAGES ${chat.messageCount} (last ${chat.lastMessages.length} shown)`);
@@ -424,10 +521,13 @@ export function formatObservation(observation: Observation): string {
     lines.push("SIGNALS");
     for (const signal of observation.signals) lines.push(`  * ${clip(signal, 300)}`);
   }
+  if (observation.notTried && observation.notTried.length > 0) lines.push(`NOT TRIED YET ${clip(observation.notTried.join(", "), 700)}`);
   for (const window of observation.windows) {
     lines.push(`WINDOW ${window.index} "${clip(window.title, 80)}"${window.index === 0 ? " (main)" : ""}`);
     if (window.modalTitles.length > 0) lines.push(`  modals: ${window.modalTitles.map((t) => `"${clip(t, 80)}"`).join(", ")}`);
     if (window.notices.length > 0) lines.push(`  notices: ${window.notices.map((t) => `"${clip(t, 120)}"`).join(", ")}`);
+    if (window.seen && window.seen.length > 0) lines.push(`  came and went: ${window.seen.map((t) => `"${clip(t, 120)}"`).join(", ")}`);
+    if (window.focus) lines.push(`  keyboard focus: ${clip(window.focus, 90)}`);
     let region = "";
     for (const element of window.elements) {
       if (element.region !== region) {
@@ -435,10 +535,13 @@ export function formatObservation(observation: Observation): string {
         lines.push(`  [${region}]`);
       }
       const flags = [
+        element.untried ? "*" : "",
+        element.behind ? "(behind the dialog)" : "",
         element.disabled ? "disabled" : "",
         element.checked === undefined ? "" : element.checked ? "on" : "off",
         element.value ? `value="${clip(element.value, 80)}"` : "",
         element.options && element.options.length > 0 ? `options=[${capOptions(element.options.map((option) => clip(option, 40))).join("|")}]` : "",
+        element.hint ? `(${clip(element.hint, 110)})` : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -472,7 +575,9 @@ export function explorerSystemPrompt(scenarios: string[], commands: string[]): s
 You drive the real Obsidian app in a disposable test vault. Each turn you get a text view of every open window and you reply with exactly ONE JSON object: the next action. Your job is to find bugs a human tester would find: broken flows, wrong or missing feedback, errors, stuck states, lost data, confusing UI, layout breaks, and crashes. Be curious and adversarial, but act like a real user: open menus, try odd inputs, change settings, interrupt turns, switch sessions, reload the plugin, resize the window, use keyboard shortcuts, and combine features.
 
 Reply format (JSON only, no prose):
-{"thought": "<why, one or two sentences>", "previous": "as-expected" | "surprising" | "n/a", "surprise": "<only if surprising: what you saw versus what you expected>", "expect": "<what you expect after this action>", "memory": "<optional: notes to keep; replaces earlier memory; keep under 1500 chars>", "action": "<name>", ...action fields}
+{"thought": "<why, one or two sentences>", "previous": "as-expected" | "surprising" | "n/a", "surprise": "<only if surprising: what you saw versus what you expected>", "expect": "<what you expect after this action>", "memory": "<optional: notes to keep; replaces earlier memory; keep under 1500 chars>", "action": "<name>", ...action fields, "then": [{"action": "<name>", ...}, ...]}
+
+"then" is optional: up to ${MAX_FOLLOW_UPS} more actions that run right after the first one, without another reply from you. Use it whenever you already know the next steps (open a tab, change two values, close it, check the chat), so the run covers more. The plan stops by itself, and you get a new view, when a step fails, an approval opens, a control is gone, or a check reports a problem. Refs keep their meaning while the control stays on the screen; do not plan a click on something that only appears later.
 
 Actions:
 - {"action":"click","ref":"w0e12"}                      click an element from the view
@@ -489,6 +594,7 @@ Actions:
 - {"action":"close_window","window":1}                 close a non-main window, for example settings
 - {"action":"reload_plugin"}                           disable and enable the plugin, like an update or restart
 - {"action":"scenario","name":"queue"}                 run a scripted multi-step scenario with built-in checks. Names: ${scenarios.join(", ")}
+- {"action":"fuzz","steps":10}                         let a fast random user press the plugin's controls from here, up to ${MAX_FUZZ_STEPS} steps, with every automatic check on. Use it after you have built an unusual state: an open edit, a waiting approval, a stopped turn, many tabs
 - {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected; severity as below
 - {"action":"done","summary":"..."}                    stop when you covered the charter or the budget is almost gone
 
@@ -500,7 +606,10 @@ How to report:
 - Rank by user impact. ${SEVERITY_SCALE} Hunt first for what a user would notice in the first minute.
 
 Rules:
-- Use only refs from the CURRENT view. Refs change every step.
+- Use only refs from the CURRENT view.
+- Controls marked * were not used yet in this run, and NOT TRIED YET lists commands and pages. Prefer them: a control you already used rarely shows a new bug.
+- Automatic checks run after every step and appear under SIGNALS as "check:". They are already recorded; do not report them again. Look at what they cannot judge: wrong content, a missing or confusing answer, a state that does not match what you did.
+- "came and went" lists notices and status texts that were on the screen between two views. Read it before you say that there was no feedback.
 - Do not change the provider, model, base URL, or API key settings. The driver restores them and the run uses one fixed model.
 - Do not quit Obsidian, open the developer tools, or leave the test vault.
 - Chat prompts cost tokens. Prefer short prompts; use a long prompt only when you test large input on purpose.
@@ -516,6 +625,8 @@ export type ExplorerPromptInput = {
   history: StepRecord[];
   observation: Observation;
   lastError?: string;
+  /** Titles this run already reported, so a long run does not report them twice. */
+  reported?: string[];
 };
 
 export function explorerUserPrompt(input: ExplorerPromptInput): string {
@@ -527,6 +638,7 @@ export function explorerUserPrompt(input: ExplorerPromptInput): string {
     `CHARTER\n${input.charter.trim()}`,
     `MEMORY\n${input.memory.trim() || "(empty)"}`,
     `HISTORY (latest last)\n${history}`,
+    input.reported && input.reported.length > 0 ? `ALREADY REPORTED (do not repeat)\n${input.reported.slice(-15).map((title) => `- ${title}`).join("\n")}` : "",
     input.lastError ? `YOUR LAST REPLY WAS REJECTED: ${input.lastError}. Reply with one valid JSON object.` : "",
     `CURRENT VIEW\n${formatObservation(input.observation)}`,
     "Reply with the next action as one JSON object.",
@@ -568,6 +680,8 @@ export function summarizeDecision(decision: ExplorerAction, elements: UiElement[
       return "reload plugin";
     case "scenario":
       return `scenario ${decision.name}`;
+    case "fuzz":
+      return `fuzz ${decision.steps} steps`;
     case "report":
       return `report ${decision.severity} "${clip(decision.title, 100)}"`;
     case "done":
@@ -612,7 +726,7 @@ export function sumSessionUsage(jsonlTexts: string[]): SessionUsage {
 /** Built-in charters. A charter file in the skill folder replaces them; `test/tooling/chaos-charters.test.ts` keeps `broad` equal to its file. */
 export const BUILTIN_CHARTERS: Record<string, string> = {
   broad:
-    "Explore the whole plugin like a curious new user on day one. This is a shallow pass over every surface, not a deep test of one.\n\nCover: the first-run and empty states (an empty chat, an empty session history), the chat composer, slash commands (type \"/\" and read the menu), @-mentions of notes, note reads and writes with approvals (allow some, deny some), session tabs and session history, every settings tab, the \"Send selection or note to chat\" command on selected editor text, the command palette (Mod+P, search \"Agentic\"), and a narrow window width.\n\nSpend at most a third of the steps on any one surface. Lead with what the user sees. Report every bug you are confident about. Send done when every surface has had a visit.",
+    "Explore the whole plugin like a curious new user on day one. This is a shallow pass over every surface, not a deep test of one.\n\nCover: the first-run and empty states (an empty chat, an empty session history), the chat composer, slash commands (type \"/\" and read the menu), @-mentions of notes, note reads and writes with approvals (allow some, deny some), an edit of an old message, session tabs and session history, every settings tab, the \"Send selection or note to chat\" command on selected editor text, the command palette (Mod+P, search \"Agentic\"), and a narrow window width.\n\nSpend at most a third of the steps on any one surface. Lead with what the user sees. Report every bug you are confident about. Send done when every surface has had a visit.",
 };
 
 export type LoopVerdict = { action: "run" } | { action: "warn"; message: string } | { action: "skip"; message: string };

@@ -44,6 +44,12 @@ import {
 import { lastApprovalOutcome, waitForApprovalSettled } from "../support/chat";
 import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
+import { fuzzTurns, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
+import { FakeGateway, listenGateway } from "../../support/fake-gateway";
+import { EXPERIMENTS } from "../../../src/experiments";
+import { startMcpStub } from "../support/mcp-stub";
+import { installStubPackage, setMcpEnabled } from "../support/mcp-scenario";
+import { addProfiles } from "../support/profiles";
 import {
   configurePlugin,
   installScriptedTurns,
@@ -91,6 +97,7 @@ type DriverResult = {
   caps: ChaosCaps;
   explorer?: ExplorerOutcome["explorer"];
   plugin?: ExplorerOutcome["plugin"];
+  metrics?: ExplorerOutcome["metrics"];
 };
 
 /** Scenarios the explorer may call as macros. */
@@ -120,6 +127,31 @@ const planPath = process.env.AGENTIC_CHAT_CHAOS_PLAN?.trim();
 const outDir = process.env.AGENTIC_CHAT_CHAOS_OUT?.trim();
 const apiKey = readApiKey();
 let plan: ChaosPlan;
+
+/** Every experiment is on in a fuzz run, so its code is reached too. The mode button still starts at Safe. */
+async function turnOnExperiments(): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, ids) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings: { experiments: Record<string, boolean> }; saveSettings: () => Promise<void> }> } }).plugins.plugins["agentic-chat"];
+      for (const id of ids) plugin.settings.experiments[id] = true;
+      await plugin.saveSettings();
+    },
+    EXPERIMENTS.map((experiment) => experiment.id),
+  );
+}
+
+/** `--mode fuzz`: the offline provider, and how many of its answers still wait. */
+let fuzzGateway: { gateway: FakeGateway; close: () => Promise<void> } | undefined;
+
+/** Let a slow answer go on now and then, so turns overlap with other steps. */
+function releaseAnswer(rng: Rng): void {
+  if (rng() > 0.25) return;
+  try {
+    fuzzGateway?.gateway.release();
+  } catch {
+    // No answer waits.
+  }
+}
 
 const LARGE_INPUT_CHARS = 20_000;
 const STEER_TEXT = "keep the answer concise and end with the word steered";
@@ -231,6 +263,11 @@ async function waitForCall(label: string): Promise<void> {
     timeout: 15_000,
     timeoutMsg: `scripted call ${label} never started`,
   });
+}
+
+/** True with a draft in the composer too, when no Stop button shows. */
+async function turnIsRunning(): Promise<boolean> {
+  return await browser.execute(() => document.querySelector('[data-ac="view"]')?.classList.contains("is-turn-running") === true);
 }
 
 async function isRunning(): Promise<boolean> {
@@ -583,10 +620,10 @@ async function runStopSend(action: ChaosAction): Promise<void> {
   else await waitForCall(`${action.id} held`);
 
   await sendWithButton(STOP_REPLACEMENT);
-  const stopButton = await $('[data-ac="stop"]');
-  await stopButton.waitForDisplayed({ timeout: 10_000 });
-  await stopButton.click();
-  await browser.waitUntil(async () => !(await $('[data-ac="stop"]').isDisplayed()), {
+  // With a queued draft the round button updates the queue, so Escape is the way to stop.
+  await $('[data-ac="composer-input"]').click();
+  await browser.keys("Escape");
+  await browser.waitUntil(async () => !(await turnIsRunning()), {
     timeout: 15_000,
     timeoutMsg: "the stopped turn never settled",
   });
@@ -1096,6 +1133,30 @@ describe("chaos monkey live driver", function () {
       caps: plan.caps,
     };
 
+    if (plan.mode === "fuzz") {
+      const gateway = new FakeGateway(fuzzTurns(seededRng(plan.seed), 5_000));
+      const served = await listenGateway(gateway);
+      fuzzGateway = { gateway, close: served.close };
+      await configurePlugin({
+        provider: "openai-compatible",
+        openaiCompatibleApiKey: "fuzz-key",
+        openaiCompatibleBaseUrl: `${served.origin}/v1`,
+        openaiCompatibleModel: "fake-model",
+        openaiCompatibleApiFormat: "chat-completions",
+        approval: { perTool: {} },
+        web: { enabled: false },
+      });
+      await turnOnExperiments();
+      const stub = await startMcpStub();
+      stub.server.unref();
+      await installStubPackage(stub.url);
+      await setMcpEnabled(true);
+      await addProfiles(["work"]);
+      await openChat();
+      await mark("chat open");
+      return;
+    }
+
     if (plan.mode === "explore") {
       if (!plan.live) await installScriptedTurns(dryReplayTurns(400));
       await configurePlugin({
@@ -1144,6 +1205,7 @@ describe("chaos monkey live driver", function () {
   });
 
   after(async function () {
+    await fuzzGateway?.close();
     if (!result) return;
     result.clock.finishedAt = Date.now();
     result.stopReason = stopReason;
@@ -1176,7 +1238,7 @@ describe("chaos monkey live driver", function () {
 
   it("drives the planned surfaces under the hard caps", async function () {
     this.timeout(Math.max(60_000, plan.caps.maxSeconds * 1000 + 300_000));
-    if (plan.mode === "explore") {
+    if (plan.mode !== "smoke") {
       await sessionDirPath(); // fill the cache while Obsidian answers
       const outcome = await runExplorer({
         plan,
@@ -1187,6 +1249,7 @@ describe("chaos monkey live driver", function () {
         runScenario: runScenarioForExplorer,
         sessionDir: sessionDirPath,
         assertSessionsValid,
+        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500 } : {}),
       });
       result.steps = outcome.steps;
       result.findings.push(...outcome.findings.map(({ severity, step, message, source }) => ({ severity, step, message: `[${source}] ${message}` })));
@@ -1194,6 +1257,7 @@ describe("chaos monkey live driver", function () {
       result.tokens = outcome.tokens;
       result.explorer = outcome.explorer;
       result.plugin = outcome.plugin;
+      result.metrics = outcome.metrics;
       stopReason = outcome.stopReason;
       expect(result.steps.length).toBeGreaterThan(0);
       return;
