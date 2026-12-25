@@ -75,8 +75,9 @@ export interface ChatChromeDeps {
   state: () => ChatTabWorkingState;
   transcript: () => TranscriptView;
   elements: ChatChromeElements;
-  isAnyTabStreaming: () => boolean;
   isViewFocused: () => boolean;
+  /** What sending the open edit removes; empty when no sent message is edited. */
+  editHint: () => string;
   syncControls: () => void;
 }
 
@@ -143,10 +144,9 @@ export class ChatChrome {
     if (error && !service.isTurnInFlight()) this.clearStatus();
   }
 
-  /** The line of an open edit stays: it says what the send removes, and that part is hidden now. */
+  /** The line of an open edit comes back: it says what the send removes, and that part is hidden now. */
   private clearStatus(): void {
-    const status = this.deps.elements.statusEl();
-    if (!status.hasClass("is-rewind-hint")) status.setText("");
+    this.deps.elements.statusEl().setText(this.deps.editHint());
   }
 
   /** The session total in the composer bar, subagents included (U4 #8). An unknown price shows `$?`, never `$0.00`. */
@@ -227,6 +227,7 @@ export class ChatChrome {
     // the step. The status line keeps only news that needs the user.
     const line = this.deps.elements.statusEl().parentElement;
     line?.toggleClass("is-running", running);
+    line?.closest('[data-ac="view"]')?.toggleClass("is-turn-running", running);
     const announce = line?.querySelector(".agentic-chat-sr-only");
     if (announce && announce.textContent !== (running ? "Working…" : "")) announce.textContent = running ? "Working…" : "";
     if (!running) this.clearStatus();

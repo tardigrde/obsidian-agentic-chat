@@ -260,6 +260,37 @@ describe("chat timeline U4-A", function () {
     await browser.saveScreenshot(`${SHOTS}/u5-subagent-background.png`);
   });
 
+  it("shows the approval card of a turn that a report starts while a sent message is edited (#784)", async function () {
+    await configureScriptedPlugin("safe");
+    await installScriptedTurns([
+      turn("e1", [{ type: "toolCall", id: "edit-sub", name: "subagent", arguments: { agent: "explorer", task: "Look at the plan" } }]),
+      textTurn("e-child", "CHILD-REPORT nothing is missing.", { hold: true }),
+      textTurn("e-parent", "EDIT-FREE I started the explorer."),
+      toolTurn("e-write", "edit-write", "write", { path: `${FOLDER}/Edited.md`, content: "x" }),
+      textTurn("e-end", "EDIT-END the note is there."),
+    ]);
+    await submitComposer("delegate it while I edit");
+    await waitForTranscript("EDIT-FREE I started the explorer.");
+    await waitForIdle();
+    await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="user-message"]')).at(-1)?.click());
+    const lastAnswer = '[data-ac="messages"] > :last-child';
+    expect(await $(lastAnswer).isDisplayed()).toBe(false);
+
+    await releaseScriptedTurns();
+    await waitForApproval();
+    await expectUserSees('[data-ac="approval"][data-ac-state="open"]');
+    await expectUserSees('[data-ac="approval-allow"]');
+    await allowApproval();
+    await waitForIdle();
+    // The turn is over: what sending the edit removes is hidden again, and the line says so.
+    await browser.waitUntil(async () => !(await $(lastAnswer).isDisplayed()), { timeout: 5_000, timeoutMsg: "the edit no longer hides what sending removes" });
+    await expectUserSees('[data-ac="status"]');
+    expect(await $('[data-ac="status"]').getText()).toContain("Rewind to here: sending removes this reply.");
+    await $('[data-ac="edit-cancel"]').click();
+    await waitForTranscript("EDIT-END the note is there.");
+    await configureScriptedPlugin("yolo");
+  });
+
   it("R1 (#593): a report that arrives while the parent still works sits between the steps before and after it, live and after a re-render", async function () {
     await installScriptedTurns([
       turn("r1-dispatch", [{ type: "toolCall", id: "r1-sub", name: "subagent", arguments: { agent: "explorer", task: "Count the notes" } }]),

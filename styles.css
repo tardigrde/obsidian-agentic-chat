@@ -306,8 +306,9 @@ body.is-mobile,
   outline-offset: var(--ac-line);
 }
 
-/* What sending the edit removes is hidden until then; Cancel shows it again (#784). Errors stay. */
-.agentic-chat-user.is-editing ~ *:not(.agentic-chat-info-error) {
+/* What sending the edit removes is hidden until then; Cancel shows it again (#784). Errors stay.
+   A subagent's report can start a turn meanwhile: its approval card must be in sight. */
+.agentic-chat-view:not(.is-turn-running) .agentic-chat-user.is-editing ~ *:not(.agentic-chat-info-error) {
   display: none;
 }
 

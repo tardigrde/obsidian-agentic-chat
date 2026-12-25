@@ -369,7 +369,25 @@
     "fix": "review of ab2e2a5 (#812)",
     "bug": "A settings save or a mode change while a sent message is edited clears the line that says what sending removes, and the messages stay hidden.",
     "path": "src/ui/chat-chrome.ts",
-    "old": "if (!status.hasClass(\"is-rewind-hint\")) status.setText(\"\");",
-    "new": "status.setText(\"\");"
+    "old": ".setText(this.deps.editHint());",
+    "new": ".setText(\"\");"
+  },
+  {
+    "id": "UI-edit-hides-approval",
+    "claim": "TURN-17",
+    "fix": "review of ab2e2a5 (#812)",
+    "bug": "A subagent's report starts a turn while a sent message is edited: its approval card is in the hidden part, so the turn waits for an answer the user cannot give.",
+    "path": "src/ui/chat-chrome.ts",
+    "old": "toggleClass(\"is-turn-running\", running)",
+    "new": "toggleClass(\"is-turn-running\", false)"
+  },
+  {
+    "id": "UI-edit-steers-report-turn",
+    "claim": "NONE",
+    "fix": "review of ab2e2a5 (#812)",
+    "bug": "Enter during a turn that a subagent's report started sends the edit of an old message into that turn as one more message.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (action !== \"send\" && composer.editIndex !== null) {",
+    "new": "if (false) {"
   }
 ]

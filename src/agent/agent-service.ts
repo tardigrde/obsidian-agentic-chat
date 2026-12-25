@@ -130,7 +130,7 @@ export class AgentService {
    * turn after a background subagent). The starting turn takes them; a turn
    * that never runs hands them back to the composer. Never dropped.
    */
-  private readonly heldSteers: AgentMessage[] = [];
+  private readonly heldSteers: { message: AgentMessage; text: string }[] = [];
   /** Once-per-conversation keys for the unknown-price and thinking-refused notices. */
   private readonly priceUnknownNoticed = new Set<string>();
   private readonly streamNotices = new StreamNotices(() => this.notifyChange());
@@ -322,7 +322,7 @@ export class AgentService {
           this.reports.reset();
           this.reports.restore(this.sessionManager.pendingReports());
           // A held steer is the user's draft, not the old session's data: it goes back to the composer, unsent.
-          this.steering.keepUndelivered(this.heldSteers.splice(0));
+          this.steering.keepUndelivered(this.heldSteers.splice(0).map(({ message }) => message));
           this.steering.takeDrainedReports();
         },
       },
@@ -694,22 +694,21 @@ export class AgentService {
       this.reportSessionChanged();
       return;
     }
-    const attached = images && images.length > 0 ? images : undefined;
+    const message = createMidTurnMessage(text, images);
     const agent = this.requireAgent();
     if (!agent.state.isStreaming) {
       if (this.promptTurns.isInFlight()) {
         // A send now would hit the "turn is already starting" guard and the text would be lost.
         this.reports.resume();
-        this.heldSteers.push(createMidTurnMessage(text, attached));
+        this.heldSteers.push({ message, text });
         onAccepted?.();
         this.notifyChange();
         return;
       }
-      await this.sendPrompt(text, attached, expectedSessionToken, onAccepted);
+      await this.sendPrompt(text, images, expectedSessionToken, onAccepted);
       return;
     }
 
-    const message = createMidTurnMessage(text, attached);
     this.reports.resume();
     const waiting = this.reports.takePending();
     // The model will hold this text: a note in it counts as sent at once (U4).
@@ -905,7 +904,8 @@ export class AgentService {
         this.steering.settling((agent, waiting) => {
           ran = true;
           // Held steers ride as follow-ups: pi reads them when the turn would end, even after a text-only reply.
-          for (const message of this.heldSteers.splice(0)) agent.followUp(message);
+          this.queuedMessages = this.heldSteers.splice(0);
+          for (const { message } of this.queuedMessages) agent.followUp(message);
           return run(agent, waiting);
         }),
         expectedSessionToken,
@@ -913,7 +913,7 @@ export class AgentService {
     } finally {
       // The turn never ran (blocked, or the session changed): the held text goes back to the composer.
       if (!ran && this.heldSteers.length > 0) {
-        this.steering.keepUndelivered(this.heldSteers.splice(0));
+        this.steering.keepUndelivered(this.heldSteers.splice(0).map(({ message }) => message));
         // The UI restores undelivered text on a change notification; the turn's last one came before this.
         this.notifyChange();
       }
@@ -929,7 +929,7 @@ export class AgentService {
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
     // A call that ended without executing must not leave its write preview (SON-5).
     if (event.type === "tool_execution_end") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);
-    if (event.type === "agent_start" || event.type === "agent_end") this.queuedMessages = [];
+    if (event.type === "agent_end") this.queuedMessages = [];
     if (event.type === "agent_start") this.capStop.reset();
     if (event.type === "turn_start") this.capStop.noteTurnStart();
     if (event.type === "message_end") {
