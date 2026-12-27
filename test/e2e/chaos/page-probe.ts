@@ -382,12 +382,14 @@ export function collectFacts(): PageFacts {
     const y = rect.top + rect.height / 2;
     let centerShows = x >= 0 && x <= window.innerWidth && y >= 0 && y <= window.innerHeight;
     let scrolls = false;
+    let moreBelow = false;
     for (let box = element.parentElement; box; box = box.parentElement) {
       const style = getComputedStyle(box);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const edge = box.getBoundingClientRect();
       if (x < edge.left || x > edge.right || y < edge.top || y > edge.bottom) centerShows = false;
       if (/auto|scroll/.test(style.overflowX) && box.scrollWidth > box.clientWidth + 1) scrolls = true;
+      if (/auto|scroll/.test(style.overflowY) && box.scrollHeight - box.scrollTop - box.clientHeight > 1) moreBelow = true;
       if (!scrolls && style.overflowX !== "visible" && (byWindow || view?.contains(box))) {
         left = Math.max(left, edge.left);
         right = Math.min(right, edge.right);
@@ -398,6 +400,8 @@ export function collectFacts(): PageFacts {
     const hit = document.elementFromPoint(x, y);
     // An open menu covers on purpose, and a sticky title bar covers what is scrolled under it.
     if (!hit || hit === element || element.contains(hit) || hit.contains(element) || hit.closest(".notice, .tooltip, label, .menu, .agentic-chat-tab-menu, .suggestion-container, .setting-page-titlebar")) continue;
+    // The composer floats over the end of the chat: what is under it scrolls clear, unless the list is at its end.
+    if (moreBelow && hit.closest(".agentic-chat-composer")) continue;
     covered.push(`${where(element)} is under <${hit.tagName.toLowerCase()} class="${(hit.getAttribute("class") ?? "").slice(0, 60)}">`);
   }
 
