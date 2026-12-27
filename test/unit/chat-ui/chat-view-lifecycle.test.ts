@@ -26,6 +26,23 @@ describe("ChatView async lifecycle", () => {
     expect(sendPrompt).not.toHaveBeenCalled();
   });
 
+  it("keeps the queued chip in step with an input event the plugin dispatched itself", () => {
+    const view = chatViewHarness({
+      state: { queuedPromptArmed: true },
+      chromeOwner: { syncSendAvailability: vi.fn() },
+      composerOwner: { pendingChipPreview: "see @No" },
+      renderChips: vi.fn(),
+    }) as unknown as { renderChips: ReturnType<typeof vi.fn>; reconcileQueuedInput(value: string, event: Event): void };
+
+    // Picking a mention sends a plain Event, which has none of Obsidian's UI event helpers.
+    view.reconcileQueuedInput("see @Note.md ", new Event("input"));
+    expect(view.renderChips).toHaveBeenCalledTimes(1);
+
+    // An IME composition still waits for its last event.
+    view.reconcileQueuedInput("see @Note.md に", Object.assign(new Event("input"), { isComposing: true }));
+    expect(view.renderChips).toHaveBeenCalledTimes(1);
+  });
+
   it("cancels the queue when the draft text is cleared, and keeps it while text remains", () => {
     vi.stubGlobal("InputEvent", class {});
     const typing = { instanceOf: () => false } as unknown as UIEvent;
