@@ -342,6 +342,11 @@ describe("chaos follow-up actions", () => {
     expect(plan([wait, { action: "click" }, wait])).toEqual([wait]);
     expect(plan(Array(9).fill(wait))).toHaveLength(5);
     expect(plan([wait, { action: "done", summary: "x" }, wait])).toEqual([wait]);
+    // A finding is reported after looking, never as part of a plan.
+    const report = { action: "report", severity: "S2", title: "Stop does nothing", detail: "planned" };
+    expect(plan([wait, report, wait])).toEqual([wait]);
+    const first = parseExplorerDecision(JSON.stringify({ ...report, then: [wait] }));
+    expect(first.ok && first.decision.followUps).toBeUndefined();
     expect(plan("nonsense")).toBeUndefined();
   });
 

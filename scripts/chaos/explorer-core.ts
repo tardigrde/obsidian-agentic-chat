@@ -279,14 +279,17 @@ function parseAction(raw: Record<string, unknown>): ExplorerAction {
   }
 }
 
-/** The follow-up actions, up to the first one that does not parse. `done` and `fuzz` end a plan, so they stand alone. */
+/** These are only issued from a fresh view: a plan never holds them, and none follows them. */
+const STANDS_ALONE: ReadonlySet<string> = new Set(["done", "fuzz", "report"]);
+
+/** The follow-up actions, up to the first one that does not parse or has to stand alone. */
 function parseFollowUps(raw: unknown): ExplorerAction[] {
   const actions: ExplorerAction[] = [];
   for (const item of Array.isArray(raw) ? raw.slice(0, MAX_FOLLOW_UPS) : []) {
     if (!item || typeof item !== "object") break;
     try {
       const action = parseAction(item as Record<string, unknown>);
-      if (action.action === "done" || action.action === "fuzz") break;
+      if (STANDS_ALONE.has(action.action)) break;
       actions.push(action);
     } catch {
       break;
@@ -309,7 +312,7 @@ export function parseExplorerDecision(text: string): ParseResult {
   const record = raw as Record<string, unknown>;
   try {
     const action = parseAction(record);
-    const followUps = action.action === "done" || action.action === "fuzz" ? [] : parseFollowUps(record.then);
+    const followUps = STANDS_ALONE.has(action.action) ? [] : parseFollowUps(record.then);
     const previous =
       record.previous === "as-expected" || record.previous === "surprising" ? record.previous : "n/a";
     return {

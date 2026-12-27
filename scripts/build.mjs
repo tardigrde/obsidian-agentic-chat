@@ -1,4 +1,5 @@
 import esbuild from "esbuild";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -180,6 +181,9 @@ const context = await esbuild.context({
   treeShaking: true,
   outfile,
 });
+
+// A map from an earlier build would place this build's coverage in the wrong lines.
+if (sourcemapKind() !== "external") rmSync(`${outfile}.map`, { force: true });
 
 if (production) {
   await context.rebuild();

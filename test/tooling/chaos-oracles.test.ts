@@ -74,13 +74,16 @@ describe("chaos reload check", () => {
 
 describe("chaos approval check", () => {
   it("expects a card again as soon as nothing allows a write any more", () => {
-    const safe = { mode: "safe", perTool: {}, chatGrants: 0 };
+    const safe = { mode: "safe", perTool: {}, chatGrants: [] as string[] };
     expect(asksForEveryWrite(safe)).toBe(true);
     expect(asksForEveryWrite({ ...safe, mode: "yolo" })).toBe(false);
     expect(asksForEveryWrite({ ...safe, mode: "auto" })).toBe(false);
     expect(asksForEveryWrite({ ...safe, perTool: { write: "allow" } })).toBe(false);
     expect(asksForEveryWrite({ ...safe, perTool: { write: "deny", edit: "ask" } })).toBe(true);
-    expect(asksForEveryWrite({ ...safe, chatGrants: 1 })).toBe(false);
+    expect(asksForEveryWrite({ ...safe, chatGrants: ["write"] })).toBe(false);
+    expect(asksForEveryWrite({ ...safe, perTool: { run_script: "allow" } })).toBe(false);
+    // Letting a reader run says nothing about writes.
+    expect(asksForEveryWrite({ ...safe, perTool: { read: "allow" }, chatGrants: ["web_fetch"] })).toBe(true);
     expect(asksForEveryWrite({ perTool: {} })).toBe(false);
   });
 
@@ -88,7 +91,8 @@ describe("chaos approval check", () => {
     const line = (patch: Record<string, unknown>) =>
       JSON.stringify({ type: "action_audit", event: { category: "approval", decision: "auto-approved", toolName: "write", touchedFiles: ["a.md"], diff: { kind: "write" }, timestamp: "2026-12-27T10:00:05.000Z", ...patch } });
     const since = Date.parse("2026-12-27T10:00:00.000Z");
-    expect(unaskedToolWrites([`${line({})}\n{"half`], since)).toEqual([{ severity: "S1", oracle: "unapproved-write", message: "write ran without an approval card: a.md" }]);
+    expect(unaskedToolWrites([line({})], since, ["write"])).toEqual([]);
+    expect(unaskedToolWrites([`${line({})}\n{"half`], since, ["read"])).toEqual([{ severity: "S1", oracle: "unapproved-write", message: "write ran without an approval card: a.md" }]);
     const fine = [
       line({ decision: "approved" }),
       line({ decision: "denied" }),
@@ -97,7 +101,7 @@ describe("chaos approval check", () => {
       line({ timestamp: "2026-12-27T09:59:59.000Z" }),
       JSON.stringify({ type: "message" }),
     ];
-    expect(unaskedToolWrites([fine.join("\n")], since)).toEqual([]);
+    expect(unaskedToolWrites([fine.join("\n")], since, [])).toEqual([]);
   });
 
   const vault = (patch: Partial<VaultState> = {}): VaultState => ({ files: { "a.md": "1:5" }, asks: true, allowedCards: 0, ...patch });

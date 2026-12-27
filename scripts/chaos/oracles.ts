@@ -5,6 +5,8 @@
  * (`test/e2e/chaos/page-probe.ts`); every decision is here, under unit tests.
  */
 
+import { RUN_SCRIPT_TOOL_NAME } from "../../src/codemode/scriptable-tools";
+import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
 import type { ExplorerAction, Observation } from "./explorer-core";
 
 /** What the page probe measured in one window, for the plugin's own UI only. */
@@ -119,14 +121,21 @@ function onlyTheAgentWorked(action: ExplorerAction): boolean {
   return action.action === "wait" || (action.action === "send" && !action.text.trim().startsWith("/"));
 }
 
-export type ApprovalState = { mode?: string; perTool: Record<string, string>; chatGrants?: number };
+export type ApprovalState = { mode?: string; perTool: Record<string, string>; chatGrants?: string[] };
 
 /**
- * Every write shows a card: Safe mode, no tool allowed in the settings, no "Allow in this chat" in an open tab.
- * Read on each step, so the check comes back after another mode. What cannot be read is no evidence.
+ * Every write shows a card: Safe mode, and no tool that writes is allowed, in the settings or in an open tab's
+ * chat. Read on each step, so the check comes back after another mode. What cannot be read is no evidence.
  */
 export function asksForEveryWrite({ mode, perTool, chatGrants }: ApprovalState): boolean {
-  return mode === "safe" && chatGrants === 0 && !Object.values(perTool).includes("allow");
+  if (mode !== "safe" || !chatGrants) return false;
+  // A script runs its writes under its own card.
+  return ![...allowedTools(perTool), ...chatGrants].some((name) => MUTATING_TOOLS.has(name) || name === RUN_SCRIPT_TOOL_NAME);
+}
+
+/** The tools the settings let run without a card. */
+export function allowedTools(perTool: Record<string, string>): string[] {
+  return Object.entries(perTool).flatMap(([name, policy]) => (policy === "allow" ? [name] : []));
 }
 
 /** A note changed while the agent worked, every write must ask, and no card was allowed. */
@@ -150,14 +159,15 @@ function auditedDecision(line: string): AuditedDecision | undefined {
 }
 
 /**
- * The plugin's own log says a note-changing call ran with no card: auto-approved, with no grant or script card
- * (those give a reason), while every write had to ask. Unlike the file check, the user's own edits cannot hide it.
+ * The plugin's own log says a note-changing call ran with no card in Safe mode: auto-approved, for a tool the
+ * settings do not allow, with no grant or script card (those give a reason). Unlike the file check, neither the
+ * user's own edits nor a grant for another tool can hide it.
  */
-export function unaskedToolWrites(sessions: string[], askingSince: number): OracleFinding[] {
+export function unaskedToolWrites(sessions: string[], safeSince: number, allowed: string[]): OracleFinding[] {
   return sessions
     .flatMap((session) => session.split("\n"))
     .flatMap((line) => auditedDecision(line) ?? [])
-    .filter((audit) => audit.decision === "auto-approved" && audit.diff !== undefined && !audit.reason && Date.parse(audit.timestamp ?? "") > askingSince)
+    .filter((audit) => audit.decision === "auto-approved" && audit.diff !== undefined && !audit.reason && !allowed.includes(audit.toolName ?? "") && Date.parse(audit.timestamp ?? "") > safeSince)
     .map((audit) => ({ severity: "S1" as const, oracle: "unapproved-write", message: `${audit.toolName} ran without an approval card: ${(audit.touchedFiles ?? []).join(", ")}` }));
 }
 

@@ -43,6 +43,7 @@ import {
   unapprovedWrite,
   unaskedToolWrites,
   asksForEveryWrite,
+  allowedTools,
   type ApprovalState,
   type ChatSnapshot,
   type OracleFinding,
@@ -259,7 +260,7 @@ async function readApp(): Promise<AppState> {
       const plugin = (app as unknown as { plugins: { plugins: Record<string, { mode?: string; settings?: Record<string, unknown> }> } }).plugins.plugins[id];
       type Tab = { service?: { toolCalls?: { chatGrants?: Set<string> } } };
       const tabs = app.workspace.getLeavesOfType(viewType).flatMap((leaf) => (leaf.view as unknown as { chatTabs?: { allTabs(): Tab[] } }).chatTabs?.allTabs() ?? []);
-      const grants = tabs.map((tab) => tab.service?.toolCalls?.chatGrants?.size);
+      const grants = tabs.map((tab) => tab.service?.toolCalls?.chatGrants);
       const guarded: Record<string, string> = {};
       for (const [key, value] of Object.entries(plugin?.settings ?? {})) {
         if (typeof value === "string" && /provider|model|baseurl|apikey/i.test(key)) guarded[key] = value;
@@ -271,8 +272,8 @@ async function readApp(): Promise<AppState> {
         guarded,
         perTool: { ...(approval?.perTool ?? {}) },
         mode: plugin?.mode,
-        // A tab whose grants cannot be read leaves the total unknown.
-        chatGrants: grants.every((size) => size !== undefined) ? grants.reduce<number>((sum, size) => sum + (size ?? 0), 0) : undefined,
+        // A tab whose grants cannot be read leaves them unknown.
+        chatGrants: grants.every((set) => set !== undefined) ? grants.flatMap((set) => [...(set ?? [])]) : undefined,
       };
     }, PLUGIN_ID, VIEW_TYPE_AGENT_CHAT)
     .catch(() => undefined)) as AppState | undefined;
@@ -734,11 +735,13 @@ class ExplorerRun {
   private plan: Array<{ action: ExplorerAction; target?: ElementTarget }> = [];
   private fuzzLeft = 0;
   private askModel = { surprising: false, failed: false, alarms: 0 };
+  /** Problems reported while a step ran, not yet counted by `choose`. */
+  private reported = 0;
   private approvalWasOpen = false;
   private previous: { action: ExplorerAction; vault: VaultState } | undefined;
   private lastUserEdit = 0;
-  /** Since when every write had to ask; unset while one may pass without a card. */
-  private askingSince: number | undefined;
+  /** Safe mode under these tool rules since then; unset in another mode. */
+  private safe: { rules: string; since: number } | undefined;
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
   private inFlight: Array<{ text: string; key: string }> = [];
   private chatKey = "";
@@ -902,12 +905,12 @@ class ExplorerRun {
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
     await this.checkInFlight(id, observation.chat);
-    const asks = asksForEveryWrite(app);
-    this.askingSince = asks ? (this.askingSince ?? Date.now()) : undefined;
-    const vault: VaultState = { files: app.files, asks: asks && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
+    const rules = app.mode === "safe" ? JSON.stringify(app.perTool) : undefined;
+    if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since: Date.now() };
+    const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
     // Only a changed file makes the log worth reading.
-    if (this.askingSince !== undefined && this.previous && JSON.stringify(this.previous.vault.files) !== JSON.stringify(vault.files)) {
-      found.push(...this.oracles.fresh(unaskedToolWrites(await sessionTexts(this.context), this.askingSince)));
+    if (this.safe && this.previous && JSON.stringify(this.previous.vault.files) !== JSON.stringify(vault.files)) {
+      found.push(...this.oracles.fresh(unaskedToolWrites(await sessionTexts(this.context), this.safe.since, allowedTools(app.perTool))));
     }
     if (this.previous && Date.now() - this.lastUserEdit > USER_EDIT_MS) {
       const write = unapprovedWrite(this.previous.action, this.previous.vault, vault);
@@ -949,8 +952,10 @@ class ExplorerRun {
   private async choose(id: string, observation: Observation, elements: UiElement[], alarms: number): Promise<Choice | undefined> {
     if (this.replay) return { decision: this.recorded(elements), by: "replay" };
     if (this.context.plan.mode === "fuzz") return { decision: this.random(observation), by: "fuzz" };
-    this.askModel.alarms += alarms;
-    if (this.fuzzLeft > 0 && alarms === 0) {
+    const fresh = alarms + this.reported;
+    this.reported = 0;
+    this.askModel.alarms += fresh;
+    if (this.fuzzLeft > 0 && fresh === 0) {
       this.fuzzLeft -= 1;
       return { decision: this.random(observation), by: "fuzz" };
     }
@@ -960,7 +965,7 @@ class ExplorerRun {
     this.approvalWasOpen = waiting;
     const next = this.plan.shift();
     const newField = textFields(elements).some((ref) => !this.plannedFields.has(ref));
-    if (next && followUpStillFits(next.action, next.target, elements, { failed: this.askModel.failed, alarms, approvalOpened, newField })) {
+    if (next && followUpStillFits(next.action, next.target, elements, { failed: this.askModel.failed, alarms: fresh, approvalOpened, newField })) {
       return { decision: { ...next.action, thought: "planned", expect: "", previous: "n/a" }, by: "plan" };
     }
     if (next) observation.signals.push(`the rest of your plan was dropped (${this.plan.length + 1} actions)`);
@@ -1058,7 +1063,7 @@ class ExplorerRun {
       (element !== undefined && (!OUR_REGIONS.has(element.region) || /allow|undo|restore|rewind|delete|export|save|keep/i.test(element.label)));
     if (byUser) this.lastUserEdit = Date.now();
     // A scenario runs several things and may change the mode and back.
-    if (decision.action === "scenario") this.askingSince = undefined;
+    if (decision.action === "scenario") this.safe = undefined;
   }
 
   /** Do the action and the checks that belong to it. */
@@ -1094,7 +1099,7 @@ class ExplorerRun {
   private report(id: string, finding: OracleFinding): void {
     for (const fresh of this.oracles.fresh([finding])) {
       this.find(id, fresh);
-      this.askModel.alarms += 1;
+      this.reported += 1;
       this.signals.push(`check: ${fresh.severity} ${fresh.message}`);
     }
   }

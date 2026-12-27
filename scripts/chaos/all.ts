@@ -26,6 +26,8 @@ async function main(): Promise<void> {
     .filter((file) => file.endsWith(".md") && file !== "broad.md")
     .map((file) => file.slice(0, -3));
   const { charters, parallel, rest } = splitBatchArgs(process.argv.slice(2), all);
+  // The runs share this build and do not build again: it needs the source map their coverage reads.
+  process.env.AGENTIC_CHAT_SOURCEMAP = "1";
   if ((await run(process.execPath, ["scripts/build.mjs", "production"])) !== 0) process.exit(1);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const runs: Array<{ charter: string; out: string; done: Promise<number> }> = [];
