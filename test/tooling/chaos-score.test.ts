@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findingKey, firstNewFinding, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
+import { findingKey, firstNewFinding, firstCatch, parseSeeds, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
 import { loadCorpus } from "../../scripts/sabotage.mjs";
 
 const plant = (id: string, patch: Partial<Plant> = {}): Plant => ({ id, bug: id, path: "src/a.ts", old: "ok()", new: "no()", ...patch });
@@ -30,6 +30,34 @@ describe("chaos score", () => {
     expect(summarize([row("c", "caught"), row("a", "missed")], "c")).toEqual({ ok: true, line: "caught 0 of 1; missed 1 (0 never ran), flaky 0, also on clean 0, broken 0; canary caught" });
     expect(summarize([row("c", "missed"), row("a", "caught")], "c").ok).toBe(false);
     expect(summarize([row("c", "caught"), row("a", "broken")], "c").ok).toBe(false);
+  });
+
+  it("reads a saved finding as the driver spelled it while it ran", () => {
+    // The shape of driver-result.json: no source field, the source in front of the message.
+    const saved = readFinding({ step: "x004", message: "[oracle:stuck] a turn ran for more than 90s" });
+    const live = { source: "oracle:stuck", message: "a turn ran for more than 90s" };
+    expect(findingKey(saved)).toBe(findingKey(live));
+    expect(firstNewFinding([live], new Set([findingKey(saved)]))).toBeUndefined();
+  });
+
+  it("goes on to the next seed when a find does not verify", async () => {
+    const hits = { 1: "flaky", 2: undefined, 3: "caught" } as const;
+    const asked: number[] = [];
+    const attempt = async (seed: number) => {
+      asked.push(seed);
+      const outcome = hits[seed as keyof typeof hits];
+      return outcome ? { outcome, seed } : undefined;
+    };
+    expect(await firstCatch([1, 2, 3], attempt)).toEqual({ outcome: "caught", seed: 3 });
+    expect(asked).toEqual([1, 2, 3]);
+    expect(await firstCatch([1, 2], attempt)).toEqual({ outcome: "flaky", seed: 1 });
+    expect(await firstCatch([2], attempt)).toBeUndefined();
+  });
+
+  it("refuses seeds that would run nothing", () => {
+    expect(parseSeeds(undefined)).toEqual([1, 2]);
+    expect(parseSeeds("21,3")).toEqual([21, 3]);
+    for (const bad of [",", "", "foo", "1,1", "-1", "1.5"]) expect(() => parseSeeds(bad)).toThrow("--seeds");
   });
 
   it("says whether the function that holds a plant ran", () => {

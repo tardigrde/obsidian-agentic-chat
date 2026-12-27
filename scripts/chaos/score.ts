@@ -1,7 +1,7 @@
 /**
  * The chaos score (#837): plant each bug of `score-set.json` in a copy of the tree,
  * let the offline random user run until it finds something new, and count.
- *   npm run chaos:score -- [--only a,b] [--seeds 1,2] [--jobs 3] [--max-steps 200]
+ *   npm run chaos:score -- [--only a,b] [--seeds 1,2] [--parallel 3] [--max-steps 200]
  * No model is called. A catch counts only when its replay finds it again on the
  * planted build and does not find it on the clean build.
  */
@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findingKey, firstNewFinding, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
+import { findingKey, firstCatch, firstNewFinding, parseSeeds, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
 
 type Finding = ScoreFinding & { step: string };
 type Run = { dir: string; steps: number; findings: Finding[]; ran: string[] };
@@ -29,9 +29,9 @@ const positive = (flag: string, fallback: number): number => {
   return value;
 };
 
-const seeds = (list("--seeds") ?? ["1", "2"]).map(Number);
+const seeds = parseSeeds(arg("--seeds"));
 const maxSteps = positive("--max-steps", 200);
-const jobs = positive("--jobs", Math.max(1, Math.min(3, os.cpus().length - 1)));
+const parallel = positive("--parallel", Math.max(1, Math.min(3, os.cpus().length - 1)));
 const out = path.resolve(arg("--out") ?? path.join("logs", "chaos", `score-${new Date().toISOString().replace(/[:.]/g, "-")}`));
 const copies: string[] = [];
 
@@ -66,20 +66,23 @@ async function build(copy: string): Promise<void> {
   if (built.code !== 0) throw new Error(`build failed: ${built.log.slice(-600)}`);
 }
 
-/** One fuzz run, or one replay of it. It stops at the first finding that is not in `known`. */
-async function fuzz(copy: string, name: string, known: string, source: { seed: number } | { replay: string }): Promise<Run> {
+/** One fuzz run, or one replay of it. With `known` it stops at the first finding that is not in it. */
+async function fuzz(copy: string, name: string, known: string | undefined, source: { seed: number } | { replay: string }): Promise<Run> {
   const dir = path.join(out, name);
   // A CANCEL file that an earlier, killed run left here would stop this one at once.
   rmSync(dir, { recursive: true, force: true });
   const from = "seed" in source ? ["--seed", String(source.seed)] : ["--replay", source.replay];
-  const args = ["--import", "tsx", "scripts/chaos-monkey.ts", "--mode", "fuzz", "--no-build", ...from, "--max-steps", String(maxSteps), "--until-finding", known, "--out", dir];
+  const until = known ? ["--until-finding", known] : [];
+  const args = ["--import", "tsx", "scripts/chaos-monkey.ts", "--mode", "fuzz", "--no-build", "--no-record", ...from, "--max-steps", String(maxSteps), ...until, "--out", dir];
   const { log } = await run(copy, args);
   const file = path.join(dir, "driver-result.json");
   if (!existsSync(file)) throw new Error(`no result: ${log.slice(-600)}`);
-  const result = JSON.parse(readFileSync(file, "utf8")) as { steps?: unknown[]; findings?: Array<{ step: string; message: string; source: string }> };
-  const findings = result.findings ?? [];
+  const result = JSON.parse(readFileSync(file, "utf8")) as { steps?: unknown[]; findings?: Array<{ step: string; message: string }> };
+  const findings = (result.findings ?? []).map(readFinding);
   const steps = result.steps?.length ?? 0;
-  if (steps < MIN_STEPS && findings.length === 0) throw new Error(`only ${steps} steps ran: ${log.slice(-600)}`);
+  // A replay is as long as the run it repeats, so only a fresh run has a length to reach.
+  const least = "seed" in source ? Math.min(MIN_STEPS, maxSteps) : 1;
+  if (steps < least && findings.length === 0) throw new Error(`only ${steps} steps ran: ${log.slice(-600)}`);
   const coverage = path.join(dir, "coverage.json");
   const ran = existsSync(coverage) ? ((JSON.parse(readFileSync(coverage, "utf8")) as { ran?: string[] }).ran ?? []) : [];
   return { dir, steps, findings, ran };
@@ -91,23 +94,24 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
   const file = path.join(copy, plant.path);
   const clean = readFileSync(file, "utf8");
   try {
-    writeFileSync(file, plantSource(clean, plant));
-    await build(copy);
     const ran = new Set<string>();
-    for (const seed of seeds) {
+    const hit = await firstCatch(seeds, async (seed) => {
+      writeFileSync(file, plantSource(clean, plant));
+      await build(copy);
       const first = await fuzz(copy, `${plant.id}-${seed}`, known.file, { seed });
       for (const place of first.ran) ran.add(place);
       const found = firstNewFinding(first.findings, known.keys);
-      if (!found) continue;
-      const hit = { seed, step: found.step, detail: found.message };
+      if (!found) return undefined;
+      const result = { seed, step: found.step, detail: found.message };
       const key = findingKey(found);
       const again = await fuzz(copy, `${plant.id}-${seed}-again`, known.file, { replay: first.dir });
-      if (!again.findings.some((finding) => findingKey(finding) === key)) return row({ outcome: "flaky", ...hit });
+      if (!again.findings.some((finding) => findingKey(finding) === key)) return { outcome: "flaky" as const, ...result };
       writeFileSync(file, clean);
       await build(copy);
       const onClean = await fuzz(copy, `${plant.id}-${seed}-clean`, known.file, { replay: first.dir });
-      return row({ outcome: onClean.findings.some((finding) => findingKey(finding) === key) ? "also-on-clean" : "caught", ...hit });
-    }
+      return { outcome: onClean.findings.some((finding) => findingKey(finding) === key) ? ("also-on-clean" as const) : ("caught" as const), ...result };
+    });
+    if (hit) return row(hit);
     return row({ outcome: "missed", ...(ran.size > 0 ? { ran: plantRan(clean, plant, [...ran]) } : {}) });
   } catch (error) {
     return row({ outcome: "broken", detail: error instanceof Error ? error.message : String(error) });
@@ -116,11 +120,11 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
   }
 }
 
-/** Every job owns one copy, so the builds do not meet. */
+/** Every parallel worker owns one copy, so the builds do not meet. */
 async function inParallel<T>(items: T[], work: (copy: string, item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   await Promise.all(
-    copies.slice(0, Math.min(jobs, items.length)).map(async (copy, index) => {
+    copies.slice(0, Math.min(parallel, items.length)).map(async (copy, index) => {
       // Displays are picked at start; give each job a moment.
       await new Promise((resolve) => setTimeout(resolve, index * 5_000));
       for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(copy, item);
@@ -142,20 +146,22 @@ async function main(): Promise<void> {
   const { plants, errors } = resolvePlants(set, loadCorpus(), (file) => (existsSync(file) ? readFileSync(file, "utf8") : null));
   if (errors.length > 0) throw new Error(errors.join("\n"));
   const only = list("--only");
+  if (only?.length === 0) throw new Error("--only names no bug");
   const unknown = only?.filter((id) => !plants.some((plant) => plant.id === id)) ?? [];
   if (unknown.length > 0) throw new Error(`not in the score set: ${unknown.join(", ")}`);
   const picked = only ? plants.filter((plant) => only.includes(plant.id)) : plants;
   mkdirSync(out, { recursive: true });
   const started = Date.now();
-  for (let job = 0; job < jobs; job += 1) makeCopy(scratchCopy);
+  for (let job = 0; job < parallel; job += 1) makeCopy(scratchCopy);
 
   // What the clean build already reports is never a catch: a false alarm, or a bug that is not fixed yet.
   const knownFile = path.join(out, "known.json");
   writeFileSync(knownFile, "[]\n");
   const alarms = new Map<string, Finding & { seed: number }>();
-  await Promise.all(copies.slice(0, Math.min(jobs, seeds.length)).map(build));
+  await Promise.all(copies.slice(0, Math.min(parallel, seeds.length)).map(build));
   await inParallel(seeds, async (copy, seed) => {
-    for (const finding of (await fuzz(copy, `control-${seed}`, knownFile, { seed })).findings) alarms.set(findingKey(finding), { ...finding, seed });
+    // To the end, not to its first finding: what it does not report here would count as a catch.
+    for (const finding of (await fuzz(copy, `control-${seed}`, undefined, { seed })).findings) alarms.set(findingKey(finding), { ...finding, seed });
   });
   writeFileSync(knownFile, `${JSON.stringify([...alarms.keys()], null, 2)}\n`);
   process.stdout.write(`[score] clean build: ${alarms.size} finding(s), left out of the score\n`);

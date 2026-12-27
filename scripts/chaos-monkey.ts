@@ -96,6 +96,7 @@ type Options = {
   charter?: string;
   replayFile?: string;
   untilFinding?: string[];
+  noRecord: boolean;
   allowAnyModel: boolean;
   noMine: boolean;
   faults: boolean;
@@ -165,7 +166,10 @@ function resolveReplay(value: string | undefined): string | undefined {
 
 /** `--until-finding <file>`: a JSON list of known finding keys; the run stops at the first other one. */
 function readKnownFindings(file: string | undefined): string[] | undefined {
-  return file ? (JSON.parse(readFileSync(file, "utf8")) as string[]) : undefined;
+  if (!file) return undefined;
+  const keys: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string")) fail(`--until-finding: ${file} is not a list of finding keys`);
+  return keys as string[];
 }
 
 function recordedRun(replayFile: string | undefined): ReturnType<typeof replayDefaults> {
@@ -286,6 +290,7 @@ function parseOptions(): Options {
     charter: explore ? resolveCharter(readArg("--charter")) : undefined,
     replayFile,
     untilFinding: readKnownFindings(readArg("--until-finding")),
+    noRecord: hasFlag("--no-record"),
     allowAnyModel,
     noMine: hasFlag("--no-mine"),
     faults: hasFlag("--faults"),
@@ -608,8 +613,8 @@ async function main(): Promise<void> {
         fail,
       )
     : undefined;
-  // A score run reads only the result, and frame extraction is slow.
-  const record = !options.untilFinding && recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
+  // `--no-record`: a score run reads only the result, and frame extraction is slow.
+  const record = !options.noRecord && recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
 
   await mkdir(options.outDir, { recursive: true });
   if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);

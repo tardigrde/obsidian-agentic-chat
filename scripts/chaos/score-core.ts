@@ -34,6 +34,34 @@ export function findingKey(finding: ScoreFinding): string {
   return `${finding.source}|${finding.message.replace(/vault-[A-Za-z0-9]+/g, "vault").replace(/\d+/g, "#")}`;
 }
 
+/** `driver-result.json` puts the source in front of the message; the driver compares them apart. */
+export function readFinding(saved: { step: string; message: string; source?: string }): ScoreFinding & { step: string } {
+  const spelled = /^\[([^\]]+)\] ([\s\S]*)$/.exec(saved.message);
+  if (saved.source || !spelled) return { step: saved.step, source: saved.source ?? "", message: saved.message };
+  return { step: saved.step, source: spelled[1], message: spelled[2] };
+}
+
+/** `--seeds 1,2`: at least one, each once. A list that runs nothing would score every bug as missed. */
+export function parseSeeds(value: string | undefined): number[] {
+  const seeds = (value ?? "1,2").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
+  if (seeds.some(Number.isNaN) || new Set(seeds).size !== seeds.length) throw new Error(`--seeds must be different whole numbers, got "${value}"`);
+  return seeds;
+}
+
+/** The first seed whose find verifies. A find that does not is kept until a later seed does better. */
+export async function firstCatch<T extends { outcome: ScoreOutcome }>(
+  seeds: readonly number[],
+  attempt: (seed: number) => Promise<T | undefined>,
+): Promise<T | undefined> {
+  let unsure: T | undefined;
+  for (const seed of seeds) {
+    const hit = await attempt(seed);
+    if (hit?.outcome === "caught") return hit;
+    unsure ??= hit;
+  }
+  return unsure;
+}
+
 export function firstNewFinding<T extends ScoreFinding>(findings: readonly T[], known: ReadonlySet<string>): T | undefined {
   return findings.find((finding) => !known.has(findingKey(finding)));
 }

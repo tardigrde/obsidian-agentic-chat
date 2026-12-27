@@ -127,7 +127,7 @@ reach. `code reached` flat for a while means: try another seed or charter.
 - Changing the harness itself? Measure it: `npm run chaos:score` plants the bugs
   of `scripts/chaos/score-set.json` one by one and counts which ones a fuzz run
   finds (#837). No model is called. `--only <ids>` runs a few, `--seeds`,
-  `--jobs`, `--max-steps` size it, and `report.md` has the table. A change that
+  `--parallel`, `--max-steps` size it, and `report.md` has the table. A change that
   catches more, or the same faster, is an improvement. Never swap a bug out of
   the set to move the number.
 - Check every finding in code or by replay before it becomes work. A real
