@@ -24,6 +24,8 @@ describe("chaos code coverage", () => {
     expect(wrapperShift([at("function used", 60), at("function idle", 60)], new Set([at("function used"), at("function idle")]))).toBe(60);
     const coverage = coverageBySource(ran, code, JSON.parse(map) as never);
     expect(coverage).toMatchObject({ run: 2, total: 4, files: [{ file: "src/ui/box.ts", run: 2, total: 4 }] });
+    // Real Obsidian always adds its wrapper, so the positions must survive the shift.
+    expect(coverage.ran).toHaveLength(2);
     // No wrapper here: two offsets alone would fit more than one shift.
     expect(coverageBySource([at("function used"), at("open()")], code, JSON.parse(map) as never).ran).toEqual(["src/ui/box.ts:1:7", "src/ui/box.ts:3:19"]);
   });

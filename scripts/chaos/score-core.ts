@@ -31,7 +31,7 @@ export type ScoreRow = {
 
 /** Numbers and the temp vault's name differ from run to run; the problem does not. */
 export function findingKey(finding: ScoreFinding): string {
-  return `${finding.source}|${finding.message.replace(/vault-[A-Za-z0-9]+/g, "vault").replace(/\d+/g, "#")}`;
+  return `${finding.source}|${finding.message.replace(/(chaos-monkey|vault)-[A-Za-z0-9]+/g, "$1").replace(/\d+/g, "#")}`;
 }
 
 /** `driver-result.json` puts the source in front of the message; the driver compares them apart. */
@@ -48,17 +48,42 @@ export function parseSeeds(value: string | undefined): number[] {
   return seeds;
 }
 
-/** The first seed whose find verifies. A find that does not is kept until a later seed does better. */
+/** A flag's value, so `--only` with nothing after it does not mean the whole set. */
+export function flagValue(argv: readonly string[], flag: string): string | undefined {
+  const at = argv.indexOf(flag);
+  if (at < 0) return undefined;
+  const value = argv[at + 1];
+  if (value === undefined || value.startsWith("--")) throw new Error(`${flag} needs a value`);
+  return value;
+}
+
+/** What the replay on the clean build says. One that stopped before the finding's step says nothing. */
+export function cleanVerdict(replay: { steps: number; findings: readonly ScoreFinding[] }, step: string, key: string): ScoreOutcome {
+  if (replay.findings.some((finding) => findingKey(finding) === key)) return "also-on-clean";
+  return replay.steps >= Number(step.replace(/\D/g, "")) ? "caught" : "flaky";
+}
+
+/**
+ * The first seed whose find verifies. A find that does not is kept until a later
+ * seed does better. A seed that does not run leaves the others to try; with
+ * nothing found, its error stands, because "missed" means every seed ran.
+ */
 export async function firstCatch<T extends { outcome: ScoreOutcome }>(
   seeds: readonly number[],
   attempt: (seed: number) => Promise<T | undefined>,
 ): Promise<T | undefined> {
   let unsure: T | undefined;
+  let failed: { error: unknown } | undefined;
   for (const seed of seeds) {
-    const hit = await attempt(seed);
-    if (hit?.outcome === "caught") return hit;
-    unsure ??= hit;
+    try {
+      const hit = await attempt(seed);
+      if (hit?.outcome === "caught") return hit;
+      unsure ??= hit;
+    } catch (error) {
+      failed ??= { error };
+    }
   }
+  if (!unsure && failed) throw failed.error;
   return unsure;
 }
 
@@ -77,7 +102,10 @@ export function resolvePlants(
   const seen = new Set<string>();
   const plants: Plant[] = [];
   for (const plant of [set.canary, ...set.bugs.map((bug) => byId.get(bug.id) ?? bug)]) {
-    if (seen.has(plant.id)) errors.push(`${plant.id}: listed twice`);
+    if (seen.has(plant.id)) {
+      errors.push(`${plant.id}: listed twice`);
+      continue;
+    }
     seen.add(plant.id);
     if (!("path" in plant)) {
       errors.push(`${plant.id}: not in test/sabotage`);
