@@ -137,6 +137,17 @@ describe("a sent message that carries attachments, drawn again", () => {
   });
 });
 
+describe("a redrawn message with an attached note whose name looks like a folder mark", () => {
+  it("still counts the note as a source", () => {
+    const context = composeContext(['Contents of note "folder:Weird.md":\n\nalpha'], "");
+    const { el, transcript } = view();
+
+    transcript.renderTranscript([user(`${context}\n\nsummarize`), assistant("done")]);
+
+    expect([...el.querySelectorAll(".agentic-chat-source-chip")].map((chip) => chip.getAttribute("title"))).toEqual(["folder:Weird.md"]);
+  });
+});
+
 describe("a redraw while the model is thinking", () => {
   it("keeps counting from the prompt, not from zero", () => {
     const { el, transcript } = view(true);

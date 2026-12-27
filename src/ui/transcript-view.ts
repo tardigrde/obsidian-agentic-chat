@@ -4,7 +4,7 @@ import { type App, type Component } from "obsidian";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
-import { FOLDER_PREFIX } from "./autocomplete";
+import { attachedPaths } from "../agent/prompt-context";
 import { type ContextAttachment, attachmentsNamedIn } from "./context-attachments";
 import { placeLastCompactionCardAtEnd, renderChatTranscriptHistory, showCompactionResult } from "./chat-transcript-renderer";
 import {
@@ -283,9 +283,10 @@ export class TranscriptView {
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
   collectAttached(message: AgentMessage): string[] {
-    const attached = attachmentsNamedIn(messageText(message));
-    for (const entry of attached) if (!entry.startsWith(FOLDER_PREFIX)) this.attachedSources.add(entry);
-    return attached;
+    const text = messageText(message);
+    // By the folder mark of the prompt, not by the label's: a note may be named like one.
+    for (const { path, folder } of attachedPaths(text)) if (!folder) this.attachedSources.add(path);
+    return attachmentsNamedIn(text);
   }
 
   /** agent_end: settle a bubble that never got final text. */

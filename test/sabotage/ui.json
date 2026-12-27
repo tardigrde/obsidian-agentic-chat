@@ -287,8 +287,8 @@
     "claim": "SUB-9",
     "bug": "A redrawn message loses its Attached label and its source chips.",
     "path": "src/ui/transcript-view.ts",
-    "old": "    const attached = attachmentsNamedIn(messageText(message));",
-    "new": "    const attached = attachmentsNamedIn(\"\");",
+    "old": "    const text = messageText(message);\n    // By the folder mark",
+    "new": "    const text = \"\";\n    // By the folder mark",
     "fix": "post-1.3.0 R1"
   },
   {
