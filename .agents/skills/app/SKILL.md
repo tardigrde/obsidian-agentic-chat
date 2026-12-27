@@ -124,6 +124,12 @@ reach. `code reached` flat for a while means: try another seed or charter.
   refuted one gets no draft.
 - Findings are leads: many are false. `npm run chaos:check -- <run folder...>`
   has a read-only worker mark each one against the code.
+- Changing the harness itself? Measure it: `npm run chaos:score` plants the bugs
+  of `scripts/chaos/score-set.json` one by one and counts which ones a fuzz run
+  finds (#837). No model is called. `--only <ids>` runs a few, `--seeds`,
+  `--jobs`, `--max-steps` size it, and `report.md` has the table. A change that
+  catches more, or the same faster, is an improvement. Never swap a bug out of
+  the set to move the number.
 - Check every finding in code or by replay before it becomes work. A real
   finding gets a deterministic test first (unit, replay, or e2e) that fails today.
 
