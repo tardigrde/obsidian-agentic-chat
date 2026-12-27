@@ -62,6 +62,14 @@ describe("chaos reload check", () => {
     expect(lost.map((finding) => finding.severity)).toEqual(["S2", "S1", "S2"]);
   });
 
+  it("does not count a message as gone because the reload drew a queued one after it", () => {
+    const snapshot = (user: string[]) => ({ user, assistant: [], tabs: [], running: true });
+    expect(reloadLoss(snapshot(["one", "two", "three"]), snapshot(["one", "two", "three", "queued"]))).toEqual([]);
+    // Only the last three count: the start of a long chat may not be drawn again.
+    expect(reloadLoss(snapshot(["zero", "one", "two", "three"]), snapshot(["one", "two", "three"]))).toEqual([]);
+    expect(reloadLoss(snapshot(["one", "two", "three"]), snapshot(["one", "three"]))).toMatchObject([{ severity: "S1" }]);
+  });
+
   it("does not expect a command's bubble, which only the screen ever held", () => {
     expect(reloadLoss(chat({ user: ["hi", "/compact"] }), chat({ user: ["hi"] }))).toEqual([]);
     expect(reloadLoss(chat({ user: ["/compact", "hi"] }), chat({ user: [] }))).toHaveLength(1);

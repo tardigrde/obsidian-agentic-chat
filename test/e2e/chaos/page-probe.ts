@@ -395,7 +395,8 @@ export function collectFacts(): PageFacts {
         right = Math.min(right, edge.right);
       }
     }
-    if (!scrolls && rect.width > 0 && (right - left) / rect.width < 0.5) cutOff.push(where(element));
+    // The tab strip clips on purpose: its menu lists every tab.
+    if (!scrolls && rect.width > 0 && (right - left) / rect.width < 0.5 && !element.closest(".agentic-chat-tabs")) cutOff.push(where(element));
     if (!centerShows || (element as HTMLButtonElement).disabled || (overlay && !overlay.contains(element))) continue;
     const hit = document.elementFromPoint(x, y);
     // An open menu covers on purpose, and a sticky title bar covers what is scrolled under it.
@@ -443,8 +444,7 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
   const texts = (selector: string): string[] =>
     Array.from(view?.querySelectorAll(selector) ?? [])
       .map((element) => flat(element.textContent))
-      .filter(Boolean)
-      .slice(-3);
+      .filter(Boolean);
   return {
     user: texts('[data-ac="user-message"]'),
     assistant: texts('[data-ac="assistant-text"]'),
