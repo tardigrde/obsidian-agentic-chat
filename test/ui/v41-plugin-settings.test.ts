@@ -9,15 +9,17 @@ import { boundedNumberRow, whileDisabled } from "../../src/settings-definition-k
 import { ARCHIVE_LIMITS } from "../../src/plugins/import/archive";
 import type { PluginService } from "../../src/plugins/service";
 
-type Modal = { status: HTMLElement; pickArchive: () => void; pickFolder: () => void };
+type Modal = { status: HTMLElement; contentEl: HTMLElement; pickArchive: () => void; pickFolder: () => void };
 
 function pick(method: "pickArchive" | "pickFolder", installFromTree = vi.fn()) {
   const modal = new InstallPluginModal({} as never, { installFromTree } as unknown as PluginService, vi.fn()) as unknown as Modal;
   modal.status = document.createElement("div");
-  const clicked: { input: HTMLInputElement; attached: boolean }[] = [];
+  // An open dialog is in the document.
+  document.body.replaceChildren(modal.contentEl);
+  const clicked: { input: HTMLInputElement; attached: boolean; parent: HTMLElement | null }[] = [];
   const original = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function () {
-    clicked.push({ input: this, attached: this.isConnected });
+    clicked.push({ input: this, attached: this.isConnected, parent: this.parentElement });
   };
   try {
     modal[method]();
@@ -46,6 +48,12 @@ describe("plugin install picker", () => {
     expect(attached).toBe(true);
     input.dispatchEvent(new Event("cancel"));
     expect(input.isConnected).toBe(false);
+  });
+
+  it.each(["pickArchive", "pickFolder"] as const)("%s puts its input in the dialog, so in the dialog's window", (method) => {
+    // Settings is a window of its own on desktop: the main window's body is not it.
+    const { modal, parent } = pick(method);
+    expect(parent).toBe(modal.contentEl);
   });
 
   it.each(["pickArchive", "pickFolder"] as const)("%s refuses a pick over the size cap before it reads it", async (method) => {
