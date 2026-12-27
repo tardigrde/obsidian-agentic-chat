@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promise
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
 import { assertChaosModel, decideStop, readsUsage, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
+import { firstNewFinding } from "../../../scripts/chaos/score-core";
 import {
   textKeys,
   BUILTIN_CHARTERS,
@@ -780,6 +781,10 @@ class ExplorerRun {
   private shouldStop(): boolean {
     const { plan, startedAt } = this.context;
     if (this.outcome.stopReason !== "completed") return true;
+    if (plan.untilFinding && firstNewFinding(this.outcome.findings, new Set(plan.untilFinding))) {
+      this.outcome.stopReason = "finding";
+      return true;
+    }
     const stop = decideStop(plan.caps, {
       startedAt,
       steps: this.outcome.steps.length,

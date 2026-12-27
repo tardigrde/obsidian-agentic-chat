@@ -262,6 +262,8 @@ export type ChaosPlan = {
   /** The plugin under test always uses an HTTP endpoint. */
   pluginBaseUrl?: string;
   pluginModel?: string;
+  /** Stop at the first finding whose key is not in this list (the chaos score, #837). */
+  untilFinding?: string[];
 };
 
 export type ChaosStopState = {

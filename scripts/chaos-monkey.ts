@@ -95,6 +95,8 @@ type Options = {
   backend: "http" | "opencode";
   charter?: string;
   replayFile?: string;
+  untilFinding?: string[];
+  noRecord: boolean;
   allowAnyModel: boolean;
   noMine: boolean;
   faults: boolean;
@@ -160,6 +162,14 @@ function resolveReplay(value: string | undefined): string | undefined {
     : candidate;
   if (!existsSync(file)) fail(`--replay: ${file} does not exist`);
   return file;
+}
+
+/** `--until-finding <file>`: a JSON list of known finding keys; the run stops at the first other one. */
+function readKnownFindings(file: string | undefined): string[] | undefined {
+  if (!file) return undefined;
+  const keys: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string")) fail(`--until-finding: ${file} is not a list of finding keys`);
+  return keys as string[];
 }
 
 function recordedRun(replayFile: string | undefined): ReturnType<typeof replayDefaults> {
@@ -279,6 +289,8 @@ function parseOptions(): Options {
     backend: llm.backend,
     charter: explore ? resolveCharter(readArg("--charter")) : undefined,
     replayFile,
+    untilFinding: readKnownFindings(readArg("--until-finding")),
+    noRecord: hasFlag("--no-record"),
     allowAnyModel,
     noMine: hasFlag("--no-mine"),
     faults: hasFlag("--faults"),
@@ -365,6 +377,7 @@ async function writePlan(
     mcpUrl: options.mcpUrl,
     charter: options.charter,
     replayFile: options.replayFile,
+    untilFinding: options.untilFinding,
     size: options.size,
     allowAnyModel: options.allowAnyModel,
     llm: options.llm,
@@ -600,7 +613,8 @@ async function main(): Promise<void> {
         fail,
       )
     : undefined;
-  const record = recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
+  // `--no-record`: a score run reads only the result, and frame extraction is slow.
+  const record = !options.noRecord && recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
 
   await mkdir(options.outDir, { recursive: true });
   if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);

@@ -1,0 +1,91 @@
+{
+  "canary": {
+    "id": "PLANT-write-without-card",
+    "path": "src/agent/approval-policy.ts",
+    "old": "? lift(\"ask\", query.mode) : \"allow\");",
+    "new": "? \"allow\" : \"allow\");",
+    "bug": "a write runs without the approval card"
+  },
+  "bugs": [
+    {
+      "id": "CHAOS-mention-hash-name",
+      "needs": "a note with # in its name"
+    },
+    {
+      "id": "PLUGIN-picker-on-document",
+      "needs": "the Install plugin window"
+    },
+    {
+      "id": "QUEUE-plain-input-event",
+      "needs": "a queued message"
+    },
+    {
+      "id": "SESS-first-turn-tab-lost",
+      "needs": "a reload during a new tab's first turn"
+    },
+    {
+      "id": "UI-blocked-mode-switch-stays-in-chat",
+      "needs": "a mode change during a turn"
+    },
+    {
+      "id": "UI-slash-during-turn-errors",
+      "needs": "a slash command during a turn"
+    },
+    {
+      "id": "UI-history-list-outlives-view",
+      "needs": "a reload with the history window open"
+    },
+    {
+      "id": "UI-tab-cap-reason-lost",
+      "needs": "the tab limit"
+    },
+    {
+      "id": "UI-redraw-drops-attachments-r1",
+      "needs": "an attached note, then a redraw"
+    },
+    {
+      "id": "UI-redraw-restarts-clock-u13",
+      "needs": "a tab switch while the model thinks"
+    },
+    {
+      "id": "UI-thinking-line-lost-on-tab-switch",
+      "needs": "a tab switch while the model thinks"
+    },
+    {
+      "id": "UI-history-reopen-shows-deleted",
+      "needs": "a delete in the history window"
+    },
+    {
+      "id": "UI-edit-hides-approval",
+      "needs": "a subagent report during an edit"
+    },
+    {
+      "id": "UI-open-current-reloads-c1",
+      "needs": "opening the open conversation"
+    },
+    {
+      "id": "UI-headline-green-while-child-runs-n5",
+      "needs": "a background subagent"
+    },
+    {
+      "id": "UI-blocked-send-stale-bubble",
+      "needs": "a send the service refuses"
+    },
+    {
+      "id": "UI-live-retry-unbound",
+      "needs": "Ask again on an earlier error"
+    },
+    {
+      "id": "EXPORT-json-without-header",
+      "needs": "a JSON export"
+    },
+    {
+      "id": "SESSION-d1-rewrite-drops-side-entries",
+      "needs": "a rewind or compaction"
+    },
+    {
+      "id": "SUB-report-sent-twice",
+      "needs": "a subagent, then another request"
+    }
+  ]
+}
