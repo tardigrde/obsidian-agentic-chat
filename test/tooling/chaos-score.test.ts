@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findingKey, firstNewFinding, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
+import { findingKey, firstNewFinding, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
 import { loadCorpus } from "../../scripts/sabotage.mjs";
 
 const plant = (id: string, patch: Partial<Plant> = {}): Plant => ({ id, bug: id, path: "src/a.ts", old: "ok()", new: "no()", ...patch });
@@ -27,9 +27,18 @@ describe("chaos score", () => {
 
   it("is not ok when the canary is missed or a plant is broken", () => {
     const row = (id: string, outcome: ScoreRow["outcome"]): ScoreRow => ({ id, outcome, seconds: 1 });
-    expect(summarize([row("c", "caught"), row("a", "missed")], "c")).toEqual({ ok: true, line: "caught 0 of 1; missed 1, flaky 0, also on clean 0, broken 0; canary caught" });
+    expect(summarize([row("c", "caught"), row("a", "missed")], "c")).toEqual({ ok: true, line: "caught 0 of 1; missed 1 (0 never ran), flaky 0, also on clean 0, broken 0; canary caught" });
     expect(summarize([row("c", "missed"), row("a", "caught")], "c").ok).toBe(false);
     expect(summarize([row("c", "caught"), row("a", "broken")], "c").ok).toBe(false);
+  });
+
+  it("says whether the function that holds a plant ran", () => {
+    const source = "function used() {\n  return ok();\n}\nfunction idle() {\n  return later();\n}\n";
+    const ran = ["src/a.ts:0:0", "src/other.ts:3:0"];
+    expect(plantRan(source, plant("p", { old: "ok()" }), ran)).toBe(true);
+    expect(plantRan(source, plant("p", { old: "later()" }), ran)).toBe(false);
+    expect(plantRan("const x = ok();", plant("p"), ran)).toBeUndefined();
+    expect(plantRan(source, plant("p", { path: "src/a.svelte" }), ran)).toBeUndefined();
   });
 
   it("keeps the committed set planted on real code", () => {

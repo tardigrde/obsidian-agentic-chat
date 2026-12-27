@@ -9,10 +9,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findingKey, firstNewFinding, plantSource, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
+import { findingKey, firstNewFinding, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
 
 type Finding = ScoreFinding & { step: string };
-type Run = { dir: string; steps: number; findings: Finding[] };
+type Run = { dir: string; steps: number; findings: Finding[]; ran: string[] };
 
 /** A run that did less than this tested nothing. */
 const MIN_STEPS = 20;
@@ -59,7 +59,8 @@ function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<
 }
 
 async function build(copy: string): Promise<void> {
-  const built = await run(copy, ["scripts/build.mjs", "production"], { AGENTIC_CHAT_ENABLE_E2E_STREAM: "1" });
+  // The source map is for the coverage; main.js stays the same.
+  const built = await run(copy, ["scripts/build.mjs", "production"], { AGENTIC_CHAT_ENABLE_E2E_STREAM: "1", AGENTIC_CHAT_SOURCEMAP: "1" });
   if (built.code !== 0) throw new Error(`build failed: ${built.log.slice(-600)}`);
 }
 
@@ -75,7 +76,9 @@ async function fuzz(copy: string, name: string, known: string, source: { seed: n
   const findings = result.findings ?? [];
   const steps = result.steps?.length ?? 0;
   if (steps < MIN_STEPS && findings.length === 0) throw new Error(`only ${steps} steps ran: ${log.slice(-600)}`);
-  return { dir, steps, findings };
+  const coverage = path.join(dir, "coverage.json");
+  const ran = existsSync(coverage) ? ((JSON.parse(readFileSync(coverage, "utf8")) as { ran?: string[] }).ran ?? []) : [];
+  return { dir, steps, findings, ran };
 }
 
 async function score(copy: string, plant: Plant, known: { file: string; keys: Set<string> }): Promise<ScoreRow> {
@@ -86,8 +89,10 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
   try {
     writeFileSync(file, plantSource(clean, plant));
     await build(copy);
+    const ran = new Set<string>();
     for (const seed of seeds) {
       const first = await fuzz(copy, `${plant.id}-${seed}`, known.file, { seed });
+      for (const place of first.ran) ran.add(place);
       const found = firstNewFinding(first.findings, known.keys);
       if (!found) continue;
       const hit = { seed, step: found.step, detail: found.message };
@@ -99,7 +104,7 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
       const onClean = await fuzz(copy, `${plant.id}-${seed}-clean`, known.file, { replay: first.dir });
       return row({ outcome: onClean.findings.some((finding) => findingKey(finding) === key) ? "also-on-clean" : "caught", ...hit });
     }
-    return row({ outcome: "missed" });
+    return row({ outcome: "missed", ...(ran.size > 0 ? { ran: plantRan(clean, plant, [...ran]) } : {}) });
   } catch (error) {
     return row({ outcome: "broken", detail: error instanceof Error ? error.message : String(error) });
   } finally {
@@ -119,7 +124,9 @@ async function inParallel<T>(items: T[], work: (copy: string, item: T) => Promis
   );
 }
 
-const describeRow = (row: ScoreRow): string => `| ${row.id} | ${row.outcome} | ${row.seed ?? ""} | ${row.step ?? ""} | ${row.seconds} | ${(row.detail ?? "").replace(/[\n|]+/g, " ").slice(0, 160)} |`;
+const codeRan = (ran: boolean | undefined): string => (ran === undefined ? "" : ran ? "yes" : "never");
+
+const describeRow = (row: ScoreRow): string => `| ${row.id} | ${row.outcome} | ${codeRan(row.ran)} | ${row.seed ?? ""} | ${row.step ?? ""} | ${row.seconds} | ${(row.detail ?? "").replace(/[\n|]+/g, " ").slice(0, 160)} |`;
 
 async function main(): Promise<void> {
   // It has a top-level await, so a require() of this file cannot load it.
@@ -162,8 +169,8 @@ async function main(): Promise<void> {
     "",
     `${line}; found on the clean build ${alarms.size}; ${minutes} min; seeds ${seeds.join(",")}; ${maxSteps} steps a run`,
     "",
-    "| bug | outcome | seed | step | seconds | finding |",
-    "|---|---|---|---|---|---|",
+    "| bug | outcome | code ran | seed | step | seconds | finding |",
+    "|---|---|---|---|---|---|---|",
     ...rows.map(describeRow),
     ...(alarms.size > 0 ? ["", "## Found on the clean build: a false alarm, or a real bug", "", ...[...alarms.values()].map((finding) => `- seed ${finding.seed} ${finding.step}: ${finding.message}`)] : []),
   ].join("\n");

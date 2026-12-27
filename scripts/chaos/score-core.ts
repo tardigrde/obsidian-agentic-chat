@@ -3,6 +3,8 @@
  * The bugs come from the sabotage corpus; `score.ts` builds and drives them.
  */
 
+import ts from "typescript";
+
 export type ScoreFinding = { source: string; message: string };
 
 export type Plant = { id: string; bug: string; path: string; old: string; new: string };
@@ -16,7 +18,16 @@ export type ScoreSet = {
 
 export type ScoreOutcome = "caught" | "missed" | "flaky" | "also-on-clean" | "broken";
 
-export type ScoreRow = { id: string; outcome: ScoreOutcome; seed?: number; step?: string; detail?: string; seconds: number };
+export type ScoreRow = {
+  id: string;
+  outcome: ScoreOutcome;
+  seed?: number;
+  step?: string;
+  detail?: string;
+  seconds: number;
+  /** A missed bug: did the function that holds it run? Unset when that cannot be told. */
+  ran?: boolean;
+};
 
 /** Numbers and the temp vault's name differ from run to run; the problem does not. */
 export function findingKey(finding: ScoreFinding): string {
@@ -56,10 +67,37 @@ export function plantSource(source: string, plant: Plant): string {
   return source.split(plant.old).join(plant.new);
 }
 
+/**
+ * Whether a run executed the innermost function around a plant. False means the
+ * random user never got there; true means no check saw what went wrong.
+ */
+export function plantRan(source: string, plant: Plant, ran: readonly string[]): boolean | undefined {
+  if (!plant.path.endsWith(".ts")) return undefined;
+  const file = ts.createSourceFile(plant.path, source, ts.ScriptTarget.ESNext, true);
+  const innermost = (offset: number): ts.Node | undefined => {
+    let found: ts.Node | undefined;
+    const visit = (node: ts.Node): void => {
+      if (offset < node.getStart(file) || offset >= node.end) return;
+      if (ts.isFunctionLike(node) && "body" in node && node.body) found = node;
+      ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(file, visit);
+    return found;
+  };
+  const target = innermost(source.indexOf(plant.old) + (plant.old.length - plant.old.trimStart().length));
+  if (!target) return undefined;
+  const lines = file.getLineStarts();
+  return ran.some((place) => {
+    const [path, line, column] = place.split(":");
+    return path === plant.path && innermost(lines[Number(line)] + Number(column)) === target;
+  });
+}
+
 export function summarize(rows: readonly ScoreRow[], canaryId: string): { line: string; ok: boolean } {
   const bugs = rows.filter((row) => row.id !== canaryId);
   const count = (outcome: ScoreOutcome): number => bugs.filter((row) => row.outcome === outcome).length;
   const canary = rows.find((row) => row.id === canaryId)?.outcome ?? "not run";
-  const line = `caught ${count("caught")} of ${bugs.length}; missed ${count("missed")}, flaky ${count("flaky")}, also on clean ${count("also-on-clean")}, broken ${count("broken")}; canary ${canary}`;
+  const neverRan = bugs.filter((row) => row.outcome === "missed" && row.ran === false).length;
+  const line = `caught ${count("caught")} of ${bugs.length}; missed ${count("missed")} (${neverRan} never ran), flaky ${count("flaky")}, also on clean ${count("also-on-clean")}, broken ${count("broken")}; canary ${canary}`;
   return { line, ok: count("broken") === 0 && (canary === "caught" || canary === "not run") };
 }

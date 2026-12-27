@@ -23,7 +23,9 @@ describe("chaos code coverage", () => {
     const ran = [at("function used", 60), at("open()", 60)];
     expect(wrapperShift([at("function used", 60), at("function idle", 60)], new Set([at("function used"), at("function idle")]))).toBe(60);
     const coverage = coverageBySource(ran, code, JSON.parse(map) as never);
-    expect(coverage).toEqual({ run: 2, total: 4, files: [{ file: "src/ui/box.ts", run: 2, total: 4 }] });
+    expect(coverage).toMatchObject({ run: 2, total: 4, files: [{ file: "src/ui/box.ts", run: 2, total: 4 }] });
+    // No wrapper here: two offsets alone would fit more than one shift.
+    expect(coverageBySource([at("function used"), at("open()")], code, JSON.parse(map) as never).ran).toEqual(["src/ui/box.ts:1:7", "src/ui/box.ts:3:19"]);
   });
 
   it("names the files with the most code that never ran", () => {

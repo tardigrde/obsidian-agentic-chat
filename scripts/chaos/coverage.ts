@@ -24,7 +24,13 @@ export function ranOffsets(coverage: V8Coverage): number[] {
     .map((fn) => fn.ranges[0].startOffset);
 }
 
-export type SourceCoverage = { run: number; total: number; files: Array<{ file: string; run: number; total: number }> };
+export type SourceCoverage = {
+  run: number;
+  total: number;
+  files: Array<{ file: string; run: number; total: number }>;
+  /** Where each function that ran starts: `src/file.ts:line:column`, both from 0. */
+  ran?: string[];
+};
 
 /** The head of a function: from its first character to its body. V8 starts a method at its name, TypeScript at `async` or `static`. */
 export type FunctionHead = { start: number; body: number };
@@ -54,7 +60,9 @@ export function wrapperShift(ran: readonly number[], starts: ReadonlySet<number>
   return best.shift;
 }
 
-function sourceLookup(code: string, map: ConstructorParameters<typeof SourceMap>[0]): (offset: number) => string | undefined {
+type SourcePlace = { file: string; at: string };
+
+function sourceLookup(code: string, map: ConstructorParameters<typeof SourceMap>[0]): (offset: number) => SourcePlace | undefined {
   const lines = [0];
   for (let index = code.indexOf("\n"); index >= 0; index = code.indexOf("\n", index + 1)) lines.push(index + 1);
   const sourceMap = new SourceMap(map);
@@ -69,7 +77,8 @@ function sourceLookup(code: string, map: ConstructorParameters<typeof SourceMap>
     const entry = sourceMap.findEntry(low, offset - lines[low]);
     const source = "originalSource" in entry ? entry.originalSource : undefined;
     const at = source ? source.lastIndexOf("src/") : -1;
-    return source && at >= 0 && !source.includes("node_modules") && !source.includes("src/vendor/") ? source.slice(at) : undefined;
+    if (!source || at < 0 || source.includes("node_modules") || source.includes("src/vendor/") || !("originalLine" in entry)) return undefined;
+    return { file: source.slice(at), at: `${source.slice(at)}:${entry.originalLine}:${entry.originalColumn}` };
   };
 }
 
@@ -80,20 +89,24 @@ export function coverageBySource(ran: readonly number[], code: string, map: Cons
   const sourceOf = sourceLookup(code, map);
   const files = new Map<string, { run: number; total: number }>();
   const hits = new Set(ran.map((offset) => offset - shift));
+  const ranAt: string[] = [];
   const didRun = ({ start, body }: FunctionHead): boolean => {
     for (let offset = start; offset <= body; offset += 1) if (hits.has(offset)) return true;
     return false;
   };
   for (const head of heads) {
-    const file = sourceOf(head.start);
-    if (!file) continue;
-    const entry = files.get(file) ?? { run: 0, total: 0 };
+    const place = sourceOf(head.start);
+    if (!place) continue;
+    const entry = files.get(place.file) ?? { run: 0, total: 0 };
     entry.total += 1;
-    if (didRun(head)) entry.run += 1;
-    files.set(file, entry);
+    if (didRun(head)) {
+      entry.run += 1;
+      ranAt.push(place.at);
+    }
+    files.set(place.file, entry);
   }
   const rows = [...files].map(([file, counts]) => ({ file, ...counts })).sort((a, b) => a.file.localeCompare(b.file));
-  return { run: rows.reduce((sum, row) => sum + row.run, 0), total: rows.reduce((sum, row) => sum + row.total, 0), files: rows };
+  return { run: rows.reduce((sum, row) => sum + row.run, 0), total: rows.reduce((sum, row) => sum + row.total, 0), files: rows, ran: ranAt };
 }
 
 export function readSourceCoverage(ran: readonly number[], bundle: string, mapFile: string): SourceCoverage | undefined {
