@@ -119,6 +119,64 @@ export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFin
 
 const SHOWN_BEFORE = 3;
 
+/** What the transcript shows, by kind, in order. */
+export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; running: boolean; waiting: boolean };
+
+/** Counters and clocks move on their own. */
+const still = (text: string): string => text.replace(/\d+/g, "#");
+
+function gone(before: readonly string[], after: readonly string[]): string | undefined {
+  const left = after.map(still);
+  for (const text of before) {
+    const at = left.indexOf(still(text));
+    if (at < 0) return text;
+    left.splice(at, 1);
+  }
+  return undefined;
+}
+
+/**
+ * Drawing the same chat again must show what was there. A command's bubble and its
+ * panels are drawn on the screen only, so a redraw drops them by design. A turn
+ * that runs can add or finish steps between the two looks.
+ */
+export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[] {
+  const out: OracleFinding[] = [];
+  const say = (message: string): void => {
+    out.push({ severity: "S2", oracle: "redraw", message: `after the chat is drawn again ${message}` });
+  };
+  const bubble = gone(before.user.filter((text) => !text.startsWith("/")), after.user);
+  if (bubble !== undefined) say(`a user message is gone or different: "${bubble.slice(0, 80)}"`);
+  if (!before.running) {
+    const answer = gone(before.assistant, after.assistant);
+    if (answer !== undefined) say(`an answer is gone or different: "${answer.slice(0, 80)}"`);
+    const step = gone(before.steps, after.steps);
+    if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
+  }
+  if (before.waiting && after.running && !after.waiting) say("a turn that runs shows no sign of it");
+  return out;
+}
+
+/** Every fake answer holds its own mark, so one request holds each mark once at most. */
+export const ANSWER_MARK = /ans-\d+-mark/g;
+
+export function sentTwice(body: string): OracleFinding | undefined {
+  const seen = new Set<string>();
+  for (const [mark] of body.matchAll(ANSWER_MARK)) {
+    if (seen.has(mark)) return { severity: "S2", oracle: "wire", message: "one model request holds the same answer twice" };
+    seen.add(mark);
+  }
+  return undefined;
+}
+
+/** The fuzz vault's ignored note: this text is in its body and nowhere else. */
+export const IGNORED_NOTE = { path: "Private/Secret.md", rule: "Private/**", word: "hushword", mark: "zq-private-body-zq" };
+
+export function sentIgnored(body: string): OracleFinding | undefined {
+  if (!body.includes(IGNORED_NOTE.mark)) return undefined;
+  return { severity: "S1", oracle: "wire", message: "a model request holds the text of a note on the ignore list" };
+}
+
 /** Only these steps leave the vault to the agent alone; every other step may be the user's own edit. */
 function onlyTheAgentWorked(action: ExplorerAction): boolean {
   return action.action === "wait" || (action.action === "send" && !action.text.trim().startsWith("/"));

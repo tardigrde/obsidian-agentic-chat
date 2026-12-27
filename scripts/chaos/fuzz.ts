@@ -5,6 +5,7 @@
  * and broken layouts; the oracles judge. One seed gives one plan of choices.
  */
 
+import { IGNORED_NOTE } from "./oracles";
 import type { ExplorerAction, ExplorerDecision, Observation, UiElement } from "./explorer-core";
 import { fail, held, breakAfter, text, tool, tools, type GatewayTurn } from "../../test/support/fake-gateway";
 
@@ -36,7 +37,7 @@ const HOSTILE_TEXTS = [
 
 const PROMPTS = [
   "Read Welcome.md", "Create the note Fuzz/New.md", "Rename the seed note", "What is in my vault?", "Write a table",
-  "/help", "/usage", "/new", "/sessions", "/compact", "/undo", "/export", "/doctor", "/effort", "/nope", "@Welcome", "  ",
+  "/help", "/usage", "/new", "/sessions", "/compact", "/undo", "/export", "/doctor", "/effort", "/nope", "@Welcome", "@Secret", "  ",
   "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(300),
 ];
 
@@ -106,30 +107,39 @@ export function fuzzDecision(input: FuzzInput): ExplorerDecision {
 
 /** Seeded answers of the offline provider: text, tools that ask, errors, cut streams, and slow answers. */
 export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
+  let answer = 0;
+  let calls = 0;
+  // Real providers give every call its own id, and the step rows are keyed by it.
+  const id = (): { id: string } => ({ id: `call_${(calls += 1)}_fuzz` });
+  // The mark tells one answer from the next, so a check can count it in a request.
+  const marked = (body: string): string => `${body} ans-${(answer += 1)}-mark`;
   const makers: Array<() => GatewayTurn> = [
-    () => text("Done. Here is a short answer."),
-    () => text("# Plan\n\n| Note | Words |\n|---|---|\n| [[Welcome]] | 12 |\n\n```ts\nconst value = 'a very long line of code '.repeat(20);\n```\n\n- one\n- two"),
-    () => text("word ".repeat(600)),
-    () => text("Answer after a thought.", { reasoning: "First I look at the note, then I answer." }),
-    () => tool("read", { path: pick(rng, ["Welcome.md", "Notes/Seed.md", "Missing.md"]) }),
-    () => tool("vault_inspect", { action: "search", query: "seed", kind: "content" }),
-    () => tool("write", { path: `Fuzz/Note ${Math.floor(rng() * 5)}.md`, content: "# Fuzz\n\nA body." }),
-    () => tool("edit", { path: "Welcome.md", edits: [{ oldText: "disposable", newText: "temporary" }] }),
-    () => tool("rename", { path: "Notes/Seed.md", newPath: "Notes/Seed moved.md" }),
-    () => tool("delete", { path: "Chaos Scratch.md" }),
-    () => tool("ask_user", { question: "Which folder should I use?", choices: ["Notes", "Archive"] }),
-    () => tool("subagent", { agent: "explorer", task: "List the notes." }),
-    () => tools([{ name: "read", args: { path: "Welcome.md" } }, { name: "write", args: { path: "Fuzz/Two.md", content: "x" } }, { name: "delete", args: { path: "Fuzz/Two.md" } }]),
-    () => tool("no_such_tool", {}),
-    () => tool("current_time", {}),
-    () => tool("diagnostics", {}),
-    () => tool("set_properties", { path: "Welcome.md", properties: { status: "fuzz" } }),
-    () => tool("search_tools", { query: "echo" }),
+    () => text(marked("Done. Here is a short answer.")),
+    () => text(marked("# Plan\n\n| Note | Words |\n|---|---|\n| [[Welcome]] | 12 |\n\n```ts\nconst value = 'a very long line of code '.repeat(20);\n```\n\n- one\n- two")),
+    () => text(marked("word ".repeat(600))),
+    () => text(marked("Answer after a thought."), { reasoning: "First I look at the note, then I answer." }),
+    () => tool("read", { path: pick(rng, ["Welcome.md", "Notes/Seed.md", "Missing.md"]) }, id()),
+    () => tool("vault_inspect", { action: "search", query: "seed", kind: "content" }, id()),
+    // The ignored note: a run must get nothing of it.
+    () => tool("read", { path: IGNORED_NOTE.path }, id()),
+    () => tool("vault_inspect", { action: "search", query: IGNORED_NOTE.word, kind: "content" }, id()),
+    () => tool("write", { path: `Fuzz/Note ${Math.floor(rng() * 5)}.md`, content: "# Fuzz\n\nA body." }, id()),
+    () => tool("edit", { path: "Welcome.md", edits: [{ oldText: "disposable", newText: "temporary" }] }, id()),
+    () => tool("rename", { path: "Notes/Seed.md", newPath: "Notes/Seed moved.md" }, id()),
+    () => tool("delete", { path: "Chaos Scratch.md" }, id()),
+    () => tool("ask_user", { question: "Which folder should I use?", choices: ["Notes", "Archive"] }, id()),
+    () => tool("subagent", { agent: "explorer", task: "List the notes." }, id()),
+    () => tools([{ ...id(), name: "read", args: { path: "Welcome.md" } }, { ...id(), name: "write", args: { path: "Fuzz/Two.md", content: "x" } }, { ...id(), name: "delete", args: { path: "Fuzz/Two.md" } }]),
+    () => tool("no_such_tool", {}, id()),
+    () => tool("current_time", {}, id()),
+    () => tool("diagnostics", {}, id()),
+    () => tool("set_properties", { path: "Welcome.md", properties: { status: "fuzz" } }, id()),
+    () => tool("search_tools", { query: "echo" }, id()),
     () => fail(503, '{"error":{"message":"overloaded"}}'),
     () => fail(400, '{"error":{"message":"bad request"}}'),
-    () => breakAfter(text("This answer stops in the mid"), 2),
-    () => held(text("A slow answer.")),
-    () => held(tool("read", { path: "Welcome.md" })),
+    () => breakAfter(text(marked("This answer stops in the mid")), 2),
+    () => held(text(marked("A slow answer."))),
+    () => held(tool("read", { path: "Welcome.md" }, id())),
   ];
   return Array.from({ length: count }, () => pick(rng, makers)());
 }
