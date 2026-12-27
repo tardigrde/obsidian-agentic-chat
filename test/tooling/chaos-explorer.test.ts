@@ -356,6 +356,13 @@ describe("chaos follow-up actions", () => {
     expect(followUpStillFits(click, elements[0], [{ ...elements[0], disabled: true }], calm)).toBe(false);
   });
 
+  it("does not type on when a text field opened that the reply never saw", () => {
+    const state = { failed: false, alarms: 0, approvalOpened: false, newField: true };
+    expect(followUpStillFits({ action: "type", ref: "w0e2", text: "x", submit: false }, elements[1], elements, state)).toBe(false);
+    expect(followUpStillFits({ action: "key", keys: "Enter" }, undefined, elements, state)).toBe(false);
+    expect(followUpStillFits({ action: "click", ref: "w0e1" }, elements[0], elements, state)).toBe(true);
+  });
+
   it("thinks at the start, after something odd, and once in a while", () => {
     const calm = { call: 3, surprising: false, failed: false, alarms: 0 };
     expect(needsThought(calm)).toBe(false);
@@ -377,6 +384,13 @@ describe("chaos view details", () => {
     const text = formatObservation(view);
     for (const part of ["NOT TRIED YET /compact, settings: Tools", "MODE Safe", 'came and went: "Copied"', "keyboard focus: Ask about your vault", "(behind the dialog)"]) expect(text).toContain(part);
     expect(text).toMatch(/w0e1 .*\*/);
+  });
+
+  it("says when the agent waits for an answer", () => {
+    const view = observation();
+    expect(formatObservation(view)).not.toContain("questionOpen");
+    view.chat.questionOpen = true;
+    expect(formatObservation(view)).toContain("questionOpen=true");
   });
 
   it("tells the explorer what this run already reported", () => {

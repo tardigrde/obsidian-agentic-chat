@@ -76,6 +76,8 @@ export type ChatState = {
   status?: string;
   /** Names the open conversation: its tab and first message. */
   key?: string;
+  /** A question card of the agent waits for an answer. */
+  questionOpen?: boolean;
   /** Safe, Auto, or YOLO, as the mode button says. */
   mode?: string;
   /** Tool steps in this chat that the user allowed on a card. */
@@ -411,15 +413,18 @@ export function resolveReplayRef(target: ElementTarget, shown: UiElement[]): str
 
 /**
  * What must hold before a follow-up action runs without a new reply: the last
- * step worked, nothing new broke, and the control is still the same one.
+ * step worked, nothing new broke, and the control is still the same one. Keys
+ * also wait when a text field opened that the reply never saw: typing belongs
+ * there, or would close it.
  */
 export function followUpStillFits(
   action: ExplorerAction,
   planned: ElementTarget | undefined,
   elements: UiElement[],
-  state: { failed: boolean; alarms: number; approvalOpened: boolean },
+  state: { failed: boolean; alarms: number; approvalOpened: boolean; newField?: boolean },
 ): boolean {
   if (state.failed || state.alarms > 0 || state.approvalOpened) return false;
+  if (state.newField && (action.action === "type" || action.action === "send" || action.action === "key")) return false;
   const target = actionRef(action);
   if (!target) return true;
   const now = elements.find((element) => element.ref === target);
@@ -511,7 +516,7 @@ export function formatObservation(observation: Observation): string {
   );
   const chat = observation.chat;
   lines.push(
-    `CHAT open=${chat.open} running=${chat.running} approvalOpen=${chat.approvalOpen} errorPanels=${chat.errorPanels} overflowX=${chat.overflowX}`,
+    `CHAT open=${chat.open} running=${chat.running} approvalOpen=${chat.approvalOpen}${chat.questionOpen ? " questionOpen=true" : ""} errorPanels=${chat.errorPanels} overflowX=${chat.overflowX}`,
   );
   if (chat.mode) lines.push(`MODE ${chat.mode}`);
   if (chat.composer) lines.push(`COMPOSER "${clip(chat.composer, 200)}"`);

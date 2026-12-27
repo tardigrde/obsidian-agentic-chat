@@ -290,6 +290,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
       composer: flat(view.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value).slice(0, 200),
       errorPanels: view.querySelectorAll('[data-ac="error"], [data-ac="turn-error"]').length,
       approvalOpen: Boolean(document.querySelector('[data-ac="approval"]:not(.is-resolved)')),
+      questionOpen: Boolean(document.querySelector('[data-ac="ask-submit"]:not([disabled])')),
       overflowX: Boolean(messagesEl && messagesEl.scrollWidth > messagesEl.clientWidth + 2),
       lastMessages: messages,
       messageCount: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="user-message"], [data-ac="assistant-message"]')).filter((element) => element.getClientRects().length > 0).length,
@@ -395,7 +396,8 @@ export function collectFacts(): PageFacts {
     if (!scrolls && rect.width > 0 && (right - left) / rect.width < 0.5) cutOff.push(where(element));
     if (!centerShows || (element as HTMLButtonElement).disabled || (overlay && !overlay.contains(element))) continue;
     const hit = document.elementFromPoint(x, y);
-    if (!hit || hit === element || element.contains(hit) || hit.contains(element) || hit.closest(".notice, .tooltip, label")) continue;
+    // An open menu covers on purpose, and a sticky title bar covers what is scrolled under it.
+    if (!hit || hit === element || element.contains(hit) || hit.contains(element) || hit.closest(".notice, .tooltip, label, .menu, .suggestion-container, .setting-page-titlebar")) continue;
     covered.push(`${where(element)} is under <${hit.tagName.toLowerCase()} class="${(hit.getAttribute("class") ?? "").slice(0, 60)}">`);
   }
 

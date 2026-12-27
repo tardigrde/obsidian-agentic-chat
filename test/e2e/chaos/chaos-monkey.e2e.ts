@@ -893,6 +893,12 @@ async function clickMcpHeaderButton(buttonText: string): Promise<boolean> {
   }, buttonText);
 }
 
+const mcpRowShows = (name: string): Promise<boolean> =>
+  browser.execute(
+    (wanted) => Array.from(document.querySelectorAll(".agentic-chat-mcp-server-header")).some((header) => header.textContent?.includes(wanted)),
+    name,
+  );
+
 async function runMcpLifecycle(action: ChaosAction): Promise<void> {
   await openAgenticChatSettings();
   await selectSettingsTab("Advanced");
@@ -901,18 +907,13 @@ async function runMcpLifecycle(action: ChaosAction): Promise<void> {
   await setSettingTextByPlaceholder("Server name", "chaos-lifecycle");
   await setSettingTextByPlaceholder("MCP endpoint URL", "http://127.0.0.1:9/mcp");
   await clickMcpAddButton("Add MCP server");
-  await browser.waitUntil(
-    async () => (await browser.$$(".agentic-chat-mcp-server-header")).length > 0,
-    { timeout: 15_000, timeoutMsg: "the MCP server row did not render" },
-  );
+  // Other scenarios leave rows behind, so wait for this server's own row.
+  await browser.waitUntil(async () => await mcpRowShows("chaos-lifecycle"), {
+    timeout: 15_000,
+    timeoutMsg: "the added MCP server row did not render with its name",
+  });
   result.mcp.rendered = true;
   result.mcp.added = true;
-  const rowText = await browser.execute(() =>
-    Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-mcp-server-header"))
-      .map((header) => header.textContent ?? "")
-      .join("\n"),
-  );
-  if (!rowText.includes("chaos-lifecycle")) throw new Error("the added MCP server row is missing its name");
   const serversAfterAdd = await readMcpSettingsServers();
   if (serversAfterAdd.some((server) => server.name.includes("chaos-lifecycle") && server.source !== "plugin")) {
     throw new Error("the plugin-package server leaked into client-owned MCP settings");
@@ -971,10 +972,10 @@ async function runMcpLifecycle(action: ChaosAction): Promise<void> {
   await closeAgenticChatSettings();
   await openAgenticChatSettings();
   await selectSettingsTab("Advanced");
-  await browser.waitUntil(
-    async () => (await browser.$$(".agentic-chat-mcp-server-header")).length === 0,
-    { timeout: 15_000, timeoutMsg: "the MCP server row did not disappear after removal" },
-  );
+  await browser.waitUntil(async () => !(await mcpRowShows("chaos-lifecycle")), {
+    timeout: 15_000,
+    timeoutMsg: "the MCP server row did not disappear after removal",
+  });
   const serversAfterRemove = await readMcpSettingsServers();
   if (serversAfterRemove.some((server) => server.name.includes("chaos-lifecycle"))) {
     throw new Error(`removed MCP server is still in settings: ${JSON.stringify(serversAfterRemove)}`);
@@ -1038,6 +1039,8 @@ async function runAction(action: ChaosAction): Promise<void> {
     result.findings.push({ severity: "S2", step: action.id, message });
     await logAction(action, "failed", message);
     await screenshot(`${action.id}-failed`);
+    // A scenario that stops halfway leaves its dialog open, and every later one would fail on it.
+    await closeAgenticChatSettings().catch(() => undefined);
     // Repeated identical failures mean the harness is broken, not the product.
     const sameCause = result.findings.filter((finding) => finding.message === message).length;
     if (sameCause >= 2) stopReason = "repeated-failure";

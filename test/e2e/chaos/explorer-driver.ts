@@ -299,6 +299,8 @@ async function waitForTurn(maxMs: number): Promise<string> {
     // Seconds counters would make every sample new.
     if (status) seen.add(status.replace(/\d+\s*s\b/g, "Ns"));
     if (await $('[data-ac="approval"]:not(.is-resolved)').isExisting()) return done("approval requested");
+    // Only the user can finish this turn, so waiting on is time lost.
+    if (await $('[data-ac="ask-submit"]:not([disabled])').isExisting()) return done("the agent asks a question");
     await browser.pause(200);
   }
   return done(`turn still running after ${Math.round(maxMs / 1000)}s`);
@@ -691,6 +693,9 @@ class CoverageProbe {
 // Loop
 
 /** Where the next action comes from. */
+const textFields = (elements: UiElement[]): string[] =>
+  elements.filter((element) => element.role.startsWith("input:") || element.role === "textarea").map((element) => element.ref);
+
 type Choice = { decision: ExplorerDecision; by: "model" | "plan" | "fuzz" | "replay" };
 
 class ExplorerRun {
@@ -896,7 +901,7 @@ class ExplorerRun {
     }
     this.previous = { action: { action: "wait", seconds: 0 }, vault };
 
-    if (observation.chat.running && !observation.chat.approvalOpen) this.runningSince ??= Date.now();
+    if (observation.chat.running && !observation.chat.approvalOpen && !observation.chat.questionOpen) this.runningSince ??= Date.now();
     else this.runningSince = undefined;
     if (this.runningSince && Date.now() - this.runningSince > STUCK_TURN_MS) {
       found.push({ severity: "S2", oracle: "stuck", message: `a turn ran for more than ${STUCK_TURN_MS / 1000}s` });
@@ -936,16 +941,19 @@ class ExplorerRun {
       return { decision: this.random(observation), by: "fuzz" };
     }
     this.fuzzLeft = 0;
-    const approvalOpened = observation.chat.approvalOpen && !this.approvalWasOpen;
-    this.approvalWasOpen = observation.chat.approvalOpen;
+    const waiting = observation.chat.approvalOpen || observation.chat.questionOpen === true;
+    const approvalOpened = waiting && !this.approvalWasOpen;
+    this.approvalWasOpen = waiting;
     const next = this.plan.shift();
-    if (next && followUpStillFits(next.action, next.target, elements, { failed: this.askModel.failed, alarms, approvalOpened })) {
+    const newField = textFields(elements).some((ref) => !this.plannedFields.has(ref));
+    if (next && followUpStillFits(next.action, next.target, elements, { failed: this.askModel.failed, alarms, approvalOpened, newField })) {
       return { decision: { ...next.action, thought: "planned", expect: "", previous: "n/a" }, by: "plan" };
     }
     if (next) observation.signals.push(`the rest of your plan was dropped (${this.plan.length + 1} actions)`);
     this.plan = [];
     const decision = await this.ask(id, observation);
     if (!decision) return undefined;
+    this.plannedFields = new Set(textFields(elements));
     this.plan = (decision.then ?? []).map((action) => {
       const element = elements.find((candidate) => candidate.ref === actionRef(action));
       return { action, target: element ? targetOf(element) : undefined };
@@ -953,6 +961,8 @@ class ExplorerRun {
     if (decision.action === "fuzz") this.fuzzLeft = decision.steps;
     return { decision, by: "model" };
   }
+
+  private plannedFields = new Set<string>();
 
   private random(observation: Observation): ExplorerDecision {
     return fuzzDecision({ observation, tried: this.tried, commands: this.commands, rng: this.rng });
