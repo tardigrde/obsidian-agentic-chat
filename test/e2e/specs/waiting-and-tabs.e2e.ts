@@ -113,6 +113,24 @@ describe("waiting, not-run changes, and tabs", function () {
     await expectUserSees(chip);
   });
 
+  it("names the attached note again on the message Ask again sends", async function () {
+    await newConversation();
+    await browser.executeObsidian(async ({ app }) => {
+      await app.vault.create("E2E-Again.md", "asked again");
+    });
+    await useGateway([text("First reading."), text("Second reading.")]);
+    await $('[data-ac="composer-input"]').setValue("@E2E-Agai");
+    await browser.waitUntil(async () => (await browser.execute(() => document.body.innerText.includes("E2E-Again.md"))) === true);
+    await browser.keys("Enter");
+    await ask("what does it say", "First reading.");
+
+    await $('[aria-label="Ask again"]').click();
+    await waitForTranscript("Second reading.");
+    await waitForIdle();
+    const labels = () => browser.execute(() => Array.from(document.querySelectorAll('[data-ac="user-message"]'), (message) => message.querySelector(".agentic-chat-user-attachments")?.textContent ?? ""));
+    expect(await labels()).toEqual(["Attached: E2E-Again.md", "Attached: E2E-Again.md"]);
+  });
+
   it("attaches a note whose name has a # and keeps the words typed after it (chaos rg2 2026-12-19)", async function () {
     await newConversation();
     await browser.executeObsidian(async ({ app }) => {
