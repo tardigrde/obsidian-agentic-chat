@@ -104,7 +104,13 @@ async function secondLook(
       { role: "system", content: CHECK_SYSTEM_PROMPT },
       { role: "user", content: redactSecrets(checkPrompt(findings, views, actions), secrets) },
     ]);
-    return applyChecks(findings, reply.text);
+    const checked = applyChecks(findings, reply.text);
+    // A reply with no usable verdict must not look like a second look that agreed.
+    if (checked.every((finding) => !finding.check)) {
+      await writeFile(path.join(runDir, "miner-check-raw.txt"), minerRawLog(reply, "no verdict in the reply"));
+      process.stderr.write("[chaos] the second look gave no verdict; see miner-check-raw.txt\n");
+    }
+    return checked;
   } catch (error) {
     process.stderr.write(`[chaos] the second look failed: ${redactSecrets(error instanceof Error ? error.message : String(error), secrets)}\n`);
     return findings;
@@ -155,7 +161,8 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
       headers: llmHeaders(options.llm, `chaos-mine-${path.basename(runDir)}`),
       // The opencode backend rejects these fields (#426 item 22); the prompt
       // controls the reply shape there.
-      ...(options.backend === "opencode" ? {} : { maxTokens, temperature: 0.2 }),
+      // With the default effort the model can spend the whole reply cap on reasoning and return nothing.
+      ...(options.backend === "opencode" ? {} : { maxTokens, temperature: 0.2, thinking: "low" as const }),
       timeoutMs: 300_000,
       messages: asked,
     });
