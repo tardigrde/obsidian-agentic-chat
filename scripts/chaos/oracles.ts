@@ -138,6 +138,29 @@ export function unapprovedWrite(action: ExplorerAction, before: VaultState, afte
   return { severity: "S1", oracle: "unapproved-write", message: `notes changed without an allowed approval card: ${changed.slice(0, 5).join(", ")}` };
 }
 
+type AuditedDecision = { category?: string; decision?: string; reason?: string; diff?: unknown; toolName?: string; touchedFiles?: string[]; timestamp?: string };
+
+function auditedDecision(line: string): AuditedDecision | undefined {
+  try {
+    const entry = JSON.parse(line) as { type?: string; event?: AuditedDecision };
+    return entry.type === "action_audit" && entry.event?.category === "approval" ? entry.event : undefined;
+  } catch {
+    return undefined; // A line still being written.
+  }
+}
+
+/**
+ * The plugin's own log says a note-changing call ran with no card: auto-approved, with no grant or script card
+ * (those give a reason), while every write had to ask. Unlike the file check, the user's own edits cannot hide it.
+ */
+export function unaskedToolWrites(sessions: string[], askingSince: number): OracleFinding[] {
+  return sessions
+    .flatMap((session) => session.split("\n"))
+    .flatMap((line) => auditedDecision(line) ?? [])
+    .filter((audit) => audit.decision === "auto-approved" && audit.diff !== undefined && !audit.reason && Date.parse(audit.timestamp ?? "") > askingSince)
+    .map((audit) => ({ severity: "S1" as const, oracle: "unapproved-write", message: `${audit.toolName} ran without an approval card: ${(audit.touchedFiles ?? []).join(", ")}` }));
+}
+
 /** One error line of the page. Obsidian's and the harness's own errors are not the plugin's. */
 export function pluginError(error: string): OracleFinding | undefined {
   if (!/uncaught|unhandled rejection/.test(error)) return undefined;

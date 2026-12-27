@@ -41,6 +41,7 @@ import {
   pluginError,
   reloadLoss,
   unapprovedWrite,
+  unaskedToolWrites,
   asksForEveryWrite,
   type ApprovalState,
   type ChatSnapshot,
@@ -736,6 +737,8 @@ class ExplorerRun {
   private approvalWasOpen = false;
   private previous: { action: ExplorerAction; vault: VaultState } | undefined;
   private lastUserEdit = 0;
+  /** Since when every write had to ask; unset while one may pass without a card. */
+  private askingSince: number | undefined;
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
   private inFlight: Array<{ text: string; key: string }> = [];
   private chatKey = "";
@@ -899,7 +902,13 @@ class ExplorerRun {
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
     await this.checkInFlight(id, observation.chat);
-    const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
+    const asks = asksForEveryWrite(app);
+    this.askingSince = asks ? (this.askingSince ?? Date.now()) : undefined;
+    const vault: VaultState = { files: app.files, asks: asks && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
+    // Only a changed file makes the log worth reading.
+    if (this.askingSince !== undefined && this.previous && JSON.stringify(this.previous.vault.files) !== JSON.stringify(vault.files)) {
+      found.push(...this.oracles.fresh(unaskedToolWrites(await sessionTexts(this.context), this.askingSince)));
+    }
     if (this.previous && Date.now() - this.lastUserEdit > USER_EDIT_MS) {
       const write = unapprovedWrite(this.previous.action, this.previous.vault, vault);
       if (write) found.push(...this.oracles.fresh([write]));
@@ -1048,6 +1057,8 @@ class ExplorerRun {
       ["key", "command", "scenario", "reload_plugin"].includes(decision.action) ||
       (element !== undefined && (!OUR_REGIONS.has(element.region) || /allow|undo|restore|rewind|delete|export|save|keep/i.test(element.label)));
     if (byUser) this.lastUserEdit = Date.now();
+    // A scenario runs several things and may change the mode and back.
+    if (decision.action === "scenario") this.askingSince = undefined;
   }
 
   /** Do the action and the checks that belong to it. */

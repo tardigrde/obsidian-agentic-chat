@@ -8,6 +8,7 @@ import {
   reloadLoss,
   unapprovedWrite,
   asksForEveryWrite,
+  unaskedToolWrites,
   type ChatSnapshot,
   type VaultState,
 } from "../../scripts/chaos/oracles";
@@ -81,6 +82,22 @@ describe("chaos approval check", () => {
     expect(asksForEveryWrite({ ...safe, perTool: { write: "deny", edit: "ask" } })).toBe(true);
     expect(asksForEveryWrite({ ...safe, chatGrants: 1 })).toBe(false);
     expect(asksForEveryWrite({ perTool: {} })).toBe(false);
+  });
+
+  it("reads a write without a card from the plugin's own log, whatever else touched the vault", () => {
+    const line = (patch: Record<string, unknown>) =>
+      JSON.stringify({ type: "action_audit", event: { category: "approval", decision: "auto-approved", toolName: "write", touchedFiles: ["a.md"], diff: { kind: "write" }, timestamp: "2026-12-27T10:00:05.000Z", ...patch } });
+    const since = Date.parse("2026-12-27T10:00:00.000Z");
+    expect(unaskedToolWrites([`${line({})}\n{"half`], since)).toEqual([{ severity: "S1", oracle: "unapproved-write", message: "write ran without an approval card: a.md" }]);
+    const fine = [
+      line({ decision: "approved" }),
+      line({ decision: "denied" }),
+      line({ reason: "allowed for this chat" }),
+      line({ diff: undefined, toolName: "read" }),
+      line({ timestamp: "2026-12-27T09:59:59.000Z" }),
+      JSON.stringify({ type: "message" }),
+    ];
+    expect(unaskedToolWrites([fine.join("\n")], since)).toEqual([]);
   });
 
   const vault = (patch: Partial<VaultState> = {}): VaultState => ({ files: { "a.md": "1:5" }, asks: true, allowedCards: 0, ...patch });
