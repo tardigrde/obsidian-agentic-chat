@@ -101,7 +101,7 @@ export class InstallPluginModal extends Modal {
 
   /** Desktop-only: webkitdirectory folder picker read into a tree, then sniff + install. */
   private pickFolder(): void {
-    const input = activeDocument.createEl("input", { type: "file" });
+    const input = newFileInput();
     input.type = "file";
     input.multiple = true;
     input.setAttribute("webkitdirectory", "");
@@ -135,7 +135,7 @@ export class InstallPluginModal extends Modal {
 
   /** Archive file picker: extract in-memory, then sniff + install. */
   private pickArchive(): void {
-    const input = activeDocument.createEl("input", { type: "file" });
+    const input = newFileInput();
     input.type = "file";
     input.accept = ".zip,.tar.gz,.tgz";
     input.onchange = async () => {
@@ -235,6 +235,11 @@ export function noticeInstallResult(result: InstallResult): void {
     return;
   }
   showNotice(`${summary}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
+}
+
+/** Detached: `activeDocument.createEl` would append to the document itself, which throws. */
+function newFileInput(): HTMLInputElement {
+  return createEl("input", { type: "file" });
 }
 
 /** iPhone opens no picker for an input outside the document, so attach it for the pick. */

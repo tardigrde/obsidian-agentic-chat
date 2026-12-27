@@ -619,6 +619,45 @@ describe("agentic-chat settings UI", function () {
     await waitForAgenticChatSetting((settings) => (settings as unknown as SettingsSnapshot).web.enabled, "web access was not turned back on");
   });
 
+  it("Vault folder… and Archive file… in the Install plugin modal open a file picker", async () => {
+    await selectSettingsTab("Advanced");
+    await clickSettingButton("Import", "Install plugin…");
+    await browser.waitUntil(async () => (await $(".agentic-chat-install-url").isExisting()), {
+      timeout: 5_000,
+      timeoutMsg: "Install plugin modal did not open",
+    });
+    const picks = await browser.execute(() => {
+      const seen: boolean[] = [];
+      // A capture listener sees the click of an attached input, whichever window
+      // made it, and keeps the native dialog, which no test can close, shut.
+      const watch = (event: Event) => {
+        const input = event.target as HTMLInputElement;
+        if (input.type !== "file") return;
+        event.preventDefault();
+        seen.push(input.hasAttribute("webkitdirectory"));
+        input.dispatchEvent(new Event("cancel"));
+      };
+      document.addEventListener("click", watch, true);
+      try {
+        for (const label of ["Vault folder…", "Archive file…"]) {
+          Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+            .find((button) => button.innerText.trim() === label)
+            ?.click();
+        }
+      } finally {
+        document.removeEventListener("click", watch, true);
+      }
+      return seen;
+    });
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => !(await $(".agentic-chat-install-url").isExisting()), {
+      timeout: 5_000,
+      timeoutMsg: "Install plugin modal did not close",
+    });
+    // One picker each: the folder one first, then the archive one.
+    expect(picks).toEqual([true, false]);
+  });
+
   it("installs a plugin package from an archive URL through the Install plugin modal", async function () {
     this.timeout(30_000);
     const encoder = new TextEncoder();
