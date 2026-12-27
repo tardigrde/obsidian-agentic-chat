@@ -104,7 +104,8 @@ export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFin
   };
   const closed = before.tabs.filter((tab) => !after.tabs.includes(tab));
   if (closed.length > 0) say("S2", `${closed.length} of ${before.tabs.length} chat tabs with messages are gone`);
-  const missing = before.user.filter((text) => !after.user.includes(text));
+  // A command's bubble is drawn on the screen only, so a reload drops it by design.
+  const missing = before.user.filter((text) => !text.startsWith("/") && !after.user.includes(text));
   if (missing.length > 0) say("S1", `a user message is gone from the open chat: "${missing[0].slice(0, 80)}"`);
   if (!before.running) {
     const lost = before.assistant.filter((text) => text && !after.assistant.includes(text));

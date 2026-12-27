@@ -397,7 +397,7 @@ export function collectFacts(): PageFacts {
     if (!centerShows || (element as HTMLButtonElement).disabled || (overlay && !overlay.contains(element))) continue;
     const hit = document.elementFromPoint(x, y);
     // An open menu covers on purpose, and a sticky title bar covers what is scrolled under it.
-    if (!hit || hit === element || element.contains(hit) || hit.contains(element) || hit.closest(".notice, .tooltip, label, .menu, .suggestion-container, .setting-page-titlebar")) continue;
+    if (!hit || hit === element || element.contains(hit) || hit.contains(element) || hit.closest(".notice, .tooltip, label, .menu, .agentic-chat-tab-menu, .suggestion-container, .setting-page-titlebar")) continue;
     covered.push(`${where(element)} is under <${hit.tagName.toLowerCase()} class="${(hit.getAttribute("class") ?? "").slice(0, 60)}">`);
   }
 

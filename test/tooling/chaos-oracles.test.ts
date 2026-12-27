@@ -60,6 +60,11 @@ describe("chaos reload check", () => {
     expect(lost.map((finding) => finding.severity)).toEqual(["S2", "S1", "S2"]);
   });
 
+  it("does not expect a command's bubble, which only the screen ever held", () => {
+    expect(reloadLoss(chat({ user: ["hi", "/compact"] }), chat({ user: ["hi"] }))).toEqual([]);
+    expect(reloadLoss(chat({ user: ["/compact", "hi"] }), chat({ user: [] }))).toHaveLength(1);
+  });
+
   it("does not expect the answer of a turn that was still running", () => {
     expect(reloadLoss(chat({ running: true }), chat({ assistant: [] }))).toEqual([]);
   });
