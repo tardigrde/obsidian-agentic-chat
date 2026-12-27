@@ -51,6 +51,18 @@ describe("attachments after a send", () => {
     expect(userBubbles()[1]).not.toContain("Attached:");
   });
 
+  it("keeps the label on the message Ask again sends, as a reload would draw it", async () => {
+    await mount([replayTextTurn("one"), replayTextTurn("two")]);
+    await attachNote();
+    await ui.send("first");
+    await ui.idle();
+    ui.$<HTMLButtonElement>('[aria-label="Ask again"]')?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+    expect(userBubbles()).toHaveLength(2);
+    expect(userBubbles()[1]).toContain("Attached: Notes/Seed.md");
+  });
+
   it("clears the chips when a queued message is sent", async () => {
     const held = holds();
     await mount([replayTextTurn("one", { hold: true }), replayTextTurn("two")], { waitForRelease: held.wait });

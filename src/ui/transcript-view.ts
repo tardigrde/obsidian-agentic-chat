@@ -4,8 +4,8 @@ import { type App, type Component } from "obsidian";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
-import { FOLDER_PREFIX } from "./autocomplete";
-import type { ContextAttachment } from "./context-attachments";
+import { attachedPaths } from "../agent/prompt-context";
+import { type ContextAttachment, attachmentsNamedIn } from "./context-attachments";
 import { placeLastCompactionCardAtEnd, renderChatTranscriptHistory, showCompactionResult } from "./chat-transcript-renderer";
 import {
   assistantUsage,
@@ -23,7 +23,6 @@ import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
 import { parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
-import { attachedPaths } from "../agent/prompt-context";
 import type { AgentProblem } from "../agent/agent-problems";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
@@ -284,11 +283,10 @@ export class TranscriptView {
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
   collectAttached(message: AgentMessage): string[] {
-    return attachedPaths(messageText(message)).map(({ path, folder }) => {
-      if (folder) return `${FOLDER_PREFIX}${path}`;
-      this.attachedSources.add(path);
-      return path;
-    });
+    const text = messageText(message);
+    // By the folder mark of the prompt, not by the label's: a note may be named like one.
+    for (const { path, folder } of attachedPaths(text)) if (!folder) this.attachedSources.add(path);
+    return attachmentsNamedIn(text);
   }
 
   /** agent_end: settle a bubble that never got final text. */
