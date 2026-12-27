@@ -429,6 +429,7 @@
     "SEARCH-send-timeout-missing",
     "SEARCH-zero-cap-no-matches",
     "SEARCH-zero-cap-returns-one",
+    "SESS-first-turn-tab-lost",
     "SESS-heal-compaction-cut",
     "SESSION-append-after-torn-tail",
     "SESSION-checkpoint-slims-against-other-session",
