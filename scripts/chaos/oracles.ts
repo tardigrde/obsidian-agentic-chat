@@ -99,7 +99,9 @@ export function lostMessage(sent: string, chat: string): OracleFinding | undefin
 /** What a plugin reload changed in the open chat. A running turn may end differently, so then only the user's side counts. */
 export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFinding[] {
   const out: OracleFinding[] = [];
-  const say = (severity: OracleSeverity, message: string): void => void out.push({ severity, oracle: "reload", message: `after a plugin reload ${message}` });
+  const say = (severity: OracleSeverity, message: string): void => {
+    out.push({ severity, oracle: "reload", message: `after a plugin reload ${message}` });
+  };
   const closed = before.tabs.filter((tab) => !after.tabs.includes(tab));
   if (closed.length > 0) say("S2", `${closed.length} of ${before.tabs.length} chat tabs with messages are gone`);
   const missing = before.user.filter((text) => !after.user.includes(text));

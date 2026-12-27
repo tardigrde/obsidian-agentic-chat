@@ -334,7 +334,7 @@ describe("explorer text and option helpers (#494)", () => {
 describe("chaos follow-up actions", () => {
   const plan = (then: unknown): unknown => {
     const parsed = parseExplorerDecision(JSON.stringify({ action: "click", ref: "w0e1", then }));
-    return parsed.ok ? parsed.decision.then : parsed.error;
+    return parsed.ok ? parsed.decision.followUps : parsed.error;
   };
 
   it("keeps the plan up to the first action that does not parse, and at most five", () => {

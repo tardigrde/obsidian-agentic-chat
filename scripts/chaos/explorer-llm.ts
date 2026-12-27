@@ -87,7 +87,7 @@ export async function chatComplete(request: ChatRequest, attempts = 3): Promise<
     usage: { include: true },
   };
   // Both fields are OpenRouter's own; another gateway may refuse them.
-  if (/^https:\/\/openrouter\.ai\//.test(url)) {
+  if (url.startsWith("https://openrouter.ai/")) {
     if (request.thinking !== undefined) payload.reasoning = request.thinking === false ? { enabled: false } : { effort: request.thinking };
     // The default is the cheapest host. A run waits for every reply, so take the fastest.
     payload.provider = { sort: "throughput" };

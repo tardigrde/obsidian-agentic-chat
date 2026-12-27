@@ -98,7 +98,8 @@ async function secondLook(
   ask: (maxTokens: number, messages: ChatMessage[]) => Promise<ChatReply>,
   secrets: Array<string | undefined>,
 ): Promise<MinedFinding[]> {
-  const views = new Map((await readJsonl(path.join(runDir, "observations.jsonl"))).map((entry) => [String(entry.id), String(entry.text ?? "")]));
+  const observed = await readJsonl(path.join(runDir, "observations.jsonl"));
+  const views = new Map(observed.map((entry) => [String(entry.id), String(entry.text ?? "")]));
   try {
     const reply = await ask(MINER_MAX_TOKENS, [
       { role: "system", content: CHECK_SYSTEM_PROMPT },

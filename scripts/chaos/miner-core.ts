@@ -304,7 +304,9 @@ export function applyChecks(findings: MinedFinding[], reply: string): MinedFindi
     const check = checks.find((entry) => Number(entry?.finding) === index + 1);
     const verdict = check?.verdict;
     if (verdict !== "confirmed" && verdict !== "refuted" && verdict !== "unclear") return finding;
-    const confidence = verdict === "refuted" ? "low" : verdict === "unclear" && finding.confidence === "high" ? "medium" : finding.confidence;
+    let confidence = finding.confidence;
+    if (verdict === "refuted") confidence = "low";
+    else if (verdict === "unclear" && confidence === "high") confidence = "medium";
     return { ...finding, confidence, check: { verdict, reason: clip(check?.reason, 300) } };
   });
 }
@@ -368,6 +370,11 @@ Promote this to a deterministic test before the fix: a unit, replay, or e2e test
   return { title: `chaos: ${finding.title}`, body };
 }
 
+/** A `|` would end a table cell. */
+const cell = (value: string): string => value.replaceAll("|", "/");
+
+const secondLookCell = ({ check }: MinedFinding): string => (check ? `${check.verdict}: ${cell(check.reason)}` : "-");
+
 export function renderFindingsMarkdown(report: MinerReport, context: DraftContext, drafts: string[]): string {
   const rows = report.findings.length
     ? report.findings
@@ -376,7 +383,7 @@ export function renderFindingsMarkdown(report: MinerReport, context: DraftContex
             .filter((step) => context.clock.has(step))
             .map((step) => formatClock(context.clock.get(step) as number));
           const dup = finding.duplicateOf ? ` (dup of #${finding.duplicateOf})` : "";
-          return `| ${index + 1} | ${finding.severity} | ${finding.kind} | ${finding.confidence} | ${finding.check ? `${finding.check.verdict}: ${finding.check.reason.replace(/\|/g, "/")}` : "-"} | ${finding.title.replace(/\|/g, "/")}${dup} | ${finding.steps.join(" ") || "-"} | ${clips.join(" ") || "-"} |`;
+          return `| ${index + 1} | ${finding.severity} | ${finding.kind} | ${finding.confidence} | ${secondLookCell(finding)} | ${cell(finding.title)}${dup} | ${finding.steps.join(" ") || "-"} | ${clips.join(" ") || "-"} |`;
         })
         .join("\n")
     : "| - | - | - | - | - | none | - | - |";

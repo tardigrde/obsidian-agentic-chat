@@ -797,8 +797,7 @@ class ExplorerRun {
     await mark(`${id} ${decision.action}`);
     await append(context.outDir, "observations.jsonl", { step, id, stats, text: this.redact(formatObservation(observation)) });
     // One line per step that ran, so a replay needs no model and no plan.
-    const { then, ...single } = decision;
-    void then;
+    const single = { ...decision, followUps: undefined };
     await append(context.outDir, "explorer-decisions.jsonl", { step, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
 
     this.noteUse(decision, element);
@@ -954,7 +953,7 @@ class ExplorerRun {
     const decision = await this.ask(id, observation);
     if (!decision) return undefined;
     this.plannedFields = new Set(textFields(elements));
-    this.plan = (decision.then ?? []).map((action) => {
+    this.plan = (decision.followUps ?? []).map((action) => {
       const element = elements.find((candidate) => candidate.ref === actionRef(action));
       return { action, target: element ? targetOf(element) : undefined };
     });

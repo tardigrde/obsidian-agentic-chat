@@ -151,7 +151,7 @@ export type ExplorerDecision = ExplorerAction & {
   /** Running notes that replace the previous memory. */
   memory?: string;
   /** More actions to do without another reply, while each one goes as planned. */
-  then?: ExplorerAction[];
+  followUps?: ExplorerAction[];
 };
 
 export type ParseResult = { ok: true; decision: ExplorerDecision } | { ok: false; error: string };
@@ -309,7 +309,7 @@ export function parseExplorerDecision(text: string): ParseResult {
   const record = raw as Record<string, unknown>;
   try {
     const action = parseAction(record);
-    const then = action.action === "done" || action.action === "fuzz" ? [] : parseFollowUps(record.then);
+    const followUps = action.action === "done" || action.action === "fuzz" ? [] : parseFollowUps(record.then);
     const previous =
       record.previous === "as-expected" || record.previous === "surprising" ? record.previous : "n/a";
     return {
@@ -321,7 +321,7 @@ export function parseExplorerDecision(text: string): ParseResult {
         previous,
         surprise: optStr(record.surprise, 1_000),
         memory: optStr(record.memory, 2_000),
-        ...(then.length > 0 ? { then } : {}),
+        ...(followUps.length > 0 ? { followUps } : {}),
       },
     };
   } catch (error) {
@@ -428,7 +428,7 @@ export function followUpStillFits(
   const target = actionRef(action);
   if (!target) return true;
   const now = elements.find((element) => element.ref === target);
-  return now !== undefined && planned !== undefined && now.role === planned.role && now.label === planned.label && !now.disabled;
+  return planned !== undefined && now?.role === planned.role && now.label === planned.label && !now.disabled;
 }
 
 /**
@@ -539,7 +539,7 @@ export function formatObservation(observation: Observation): string {
     lines.push(`WINDOW ${window.index} "${clip(window.title, 80)}"${window.index === 0 ? " (main)" : ""}`);
     if (window.modalTitles.length > 0) lines.push(`  modals: ${window.modalTitles.map((t) => `"${clip(t, 80)}"`).join(", ")}`);
     if (window.notices.length > 0) lines.push(`  notices: ${window.notices.map((t) => `"${clip(t, 120)}"`).join(", ")}`);
-    if (window.seen && window.seen.length > 0) lines.push(`  came and went: ${window.seen.map((t) => `"${clip(t, 120)}"`).join(", ")}`);
+    if (window.seen?.length) lines.push(`  came and went: ${window.seen.map((t) => `"${clip(t, 120)}"`).join(", ")}`);
     if (window.focus) lines.push(`  keyboard focus: ${clip(window.focus, 90)}`);
     let region = "";
     for (const element of window.elements) {
@@ -642,6 +642,11 @@ export type ExplorerPromptInput = {
   reported?: string[];
 };
 
+function reportedBlock(reported: string[] = []): string {
+  const lines = reported.slice(-15).map((title) => `- ${title}`);
+  return lines.length > 0 ? ["ALREADY REPORTED (do not repeat)", ...lines].join("\n") : "";
+}
+
 export function explorerUserPrompt(input: ExplorerPromptInput): string {
   const history =
     input.history.length > 0
@@ -651,7 +656,7 @@ export function explorerUserPrompt(input: ExplorerPromptInput): string {
     `CHARTER\n${input.charter.trim()}`,
     `MEMORY\n${input.memory.trim() || "(empty)"}`,
     `HISTORY (latest last)\n${history}`,
-    input.reported && input.reported.length > 0 ? `ALREADY REPORTED (do not repeat)\n${input.reported.slice(-15).map((title) => `- ${title}`).join("\n")}` : "",
+    reportedBlock(input.reported),
     input.lastError ? `YOUR LAST REPLY WAS REJECTED: ${input.lastError}. Reply with one valid JSON object.` : "",
     `CURRENT VIEW\n${formatObservation(input.observation)}`,
     "Reply with the next action as one JSON object.",
