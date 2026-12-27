@@ -43,6 +43,7 @@
     "AUTO-steer-answers-the-agent",
     "AUTO-switch-sends-local-turn",
     "CAP-env-change-keeps-miss",
+    "CHAT-ask-again-drops-label",
     "CHILD-cut-off-reports-done",
     "CHILD-guard-notice-ignored",
     "CHILD-guard-shared",

@@ -1,4 +1,6 @@
 import { fnv1a32 } from "../utils/hash";
+import { attachedPaths } from "../agent/prompt-context";
+import { FOLDER_PREFIX } from "./autocomplete";
 /** A literal text slice the user attached from the editor context menu. */
 export interface TextContextAttachment {
   type: "text";
@@ -83,4 +85,9 @@ export function textContextSection(entry: TextContextAttachment, restricted: boo
 
 function hashText(text: string): string {
   return fnv1a32(text, { codePoints: true }).toString(36);
+}
+
+/** The notes and folders a stored prompt names, as the attachments its message label shows. */
+export function attachmentsNamedIn(prompt: string): string[] {
+  return attachedPaths(prompt).map(({ path, folder }) => (folder ? `${FOLDER_PREFIX}${path}` : path));
 }

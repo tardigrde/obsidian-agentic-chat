@@ -6,7 +6,7 @@ import { errorMessage } from "../utils/errors";
 import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState } from "./chat-tab-state";
-import type { ContextAttachment } from "./context-attachments";
+import { attachmentsNamedIn, type ContextAttachment } from "./context-attachments";
 import { chatMessages } from "./chat-history";
 
 interface RetryTurnDeps {
@@ -51,7 +51,8 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   deps.clearEmptyState();
   deps.scrollToBottom({ force: true });
   await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
-    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, [], images, chatMessages(service).length + waitingReports);
+    // The re-sent prompt still names its notes: label them as the sent message and a reload do.
+    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, attachmentsNamedIn(prompt), images, chatMessages(service).length + waitingReports);
   });
   if (deps.isLiveTab(tab)) deps.showServiceError();
 }
