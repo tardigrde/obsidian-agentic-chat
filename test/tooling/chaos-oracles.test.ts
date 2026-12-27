@@ -7,6 +7,7 @@ import {
   pluginError,
   reloadLoss,
   unapprovedWrite,
+  asksForEveryWrite,
   type ChatSnapshot,
   type VaultState,
 } from "../../scripts/chaos/oracles";
@@ -71,6 +72,17 @@ describe("chaos reload check", () => {
 });
 
 describe("chaos approval check", () => {
+  it("expects a card again as soon as nothing allows a write any more", () => {
+    const safe = { mode: "safe", perTool: {}, chatGrants: 0 };
+    expect(asksForEveryWrite(safe)).toBe(true);
+    expect(asksForEveryWrite({ ...safe, mode: "yolo" })).toBe(false);
+    expect(asksForEveryWrite({ ...safe, mode: "auto" })).toBe(false);
+    expect(asksForEveryWrite({ ...safe, perTool: { write: "allow" } })).toBe(false);
+    expect(asksForEveryWrite({ ...safe, perTool: { write: "deny", edit: "ask" } })).toBe(true);
+    expect(asksForEveryWrite({ ...safe, chatGrants: 1 })).toBe(false);
+    expect(asksForEveryWrite({ perTool: {} })).toBe(false);
+  });
+
   const vault = (patch: Partial<VaultState> = {}): VaultState => ({ files: { "a.md": "1:5" }, asks: true, allowedCards: 0, ...patch });
   const wait: ExplorerAction = { action: "wait", seconds: 0 };
   const send: ExplorerAction = { action: "send", text: "write a note", wait: true };

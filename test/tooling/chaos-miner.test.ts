@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyChecks,
   checkPrompt,
+  checkInBatches,
   evidenceMarks,
   buildMinerDigest,
   condenseSessions,
@@ -158,6 +159,18 @@ describe("chaos miner evidence and second look", () => {
     const prompt = checkPrompt([{ ...finding, steps: ["x004"] }], views, [{ step: "x004", description: "press Stop", detail: "pressed" }]);
     expect(prompt).toContain("THEN THE TESTER DID press Stop -> pressed");
     expect([1, 2, 3, 4, 5].filter((step) => prompt.includes(`VIEW-${step}`))).toEqual([3, 4, 5]);
+  });
+
+  it("takes a second look at every finding, a dozen at a time", async () => {
+    const many = Array.from({ length: 27 }, (_, index) => ({ ...finding, title: `finding ${index}` }));
+    const sizes: number[] = [];
+    const checked = await checkInBatches(many, async (batch) => {
+      sizes.push(batch.length);
+      return batch.map((entry) => ({ ...entry, check: { verdict: "refuted" as const, reason: "seen" } }));
+    });
+    expect(sizes).toEqual([12, 12, 3]);
+    expect(checked.map((entry) => entry.title)).toEqual(many.map((entry) => entry.title));
+    expect(checked.every((entry) => entry.check)).toBe(true);
   });
 
   it("never drafts a refuted finding, and keeps findings when the reply is broken", () => {

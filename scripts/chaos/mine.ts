@@ -12,6 +12,7 @@ import {
   buildMinerDigest,
   CHECK_SYSTEM_PROMPT,
   checkPrompt,
+  checkInBatches,
   isDraftWorthy,
   minerSystemPrompt,
   MINER_JSON_ONLY_RETRY,
@@ -100,22 +101,24 @@ async function secondLook(
 ): Promise<MinedFinding[]> {
   const observed = await readJsonl(path.join(runDir, "observations.jsonl"));
   const views = new Map(observed.map((entry) => [String(entry.id), String(entry.text ?? "")]));
-  try {
-    const reply = await ask(MINER_MAX_TOKENS, [
-      { role: "system", content: CHECK_SYSTEM_PROMPT },
-      { role: "user", content: redactSecrets(checkPrompt(findings, views, actions), secrets) },
-    ]);
-    const checked = applyChecks(findings, reply.text);
-    // A reply with no usable verdict must not look like a second look that agreed.
-    if (checked.every((finding) => !finding.check)) {
-      await writeFile(path.join(runDir, "miner-check-raw.txt"), minerRawLog(reply, "no verdict in the reply"));
-      process.stderr.write("[chaos] the second look gave no verdict; see miner-check-raw.txt\n");
+  return checkInBatches(findings, async (batch) => {
+    try {
+      const reply = await ask(MINER_MAX_TOKENS, [
+        { role: "system", content: CHECK_SYSTEM_PROMPT },
+        { role: "user", content: redactSecrets(checkPrompt(batch, views, actions), secrets) },
+      ]);
+      const checked = applyChecks(batch, reply.text);
+      // A reply with no usable verdict must not look like a second look that agreed.
+      if (checked.every((finding) => !finding.check)) {
+        await writeFile(path.join(runDir, "miner-check-raw.txt"), minerRawLog(reply, "no verdict in the reply"));
+        process.stderr.write("[chaos] the second look gave no verdict; see miner-check-raw.txt\n");
+      }
+      return checked;
+    } catch (error) {
+      process.stderr.write(`[chaos] the second look failed: ${redactSecrets(error instanceof Error ? error.message : String(error), secrets)}\n`);
+      return batch;
     }
-    return checked;
-  } catch (error) {
-    process.stderr.write(`[chaos] the second look failed: ${redactSecrets(error instanceof Error ? error.message : String(error), secrets)}\n`);
-    return findings;
-  }
+  });
 }
 
 export async function mineRun(options: MineOptions): Promise<{ report: MinerReport; drafts: string[]; cost: number }> {

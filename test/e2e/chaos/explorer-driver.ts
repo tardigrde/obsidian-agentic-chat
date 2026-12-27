@@ -41,6 +41,8 @@ import {
   pluginError,
   reloadLoss,
   unapprovedWrite,
+  asksForEveryWrite,
+  type ApprovalState,
   type ChatSnapshot,
   type OracleFinding,
   type PageFacts,
@@ -55,6 +57,7 @@ import { llmHeaders } from "../../../scripts/chaos/llm-provider";
 import { mark } from "../support/record";
 import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
+import { VIEW_TYPE_AGENT_CHAT } from "../support/chat";
 import { chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
 
 /**
@@ -247,12 +250,15 @@ async function observe(
 }
 
 /** The app's own state, read in one call: the vault, and the settings the explorer must not change. */
-type AppState = { active?: string; files: Record<string, string>; guarded: Guarded; perTool: Record<string, string> };
+type AppState = { active?: string; files: Record<string, string>; guarded: Guarded } & ApprovalState;
 
 async function readApp(): Promise<AppState> {
   const state = (await browser
-    .executeObsidian(({ app }, id) => {
-      const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings?: Record<string, unknown> }> } }).plugins.plugins[id];
+    .executeObsidian(({ app }, id, viewType) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { mode?: string; settings?: Record<string, unknown> }> } }).plugins.plugins[id];
+      type Tab = { service?: { toolCalls?: { chatGrants?: Set<string> } } };
+      const tabs = app.workspace.getLeavesOfType(viewType).flatMap((leaf) => (leaf.view as unknown as { chatTabs?: { allTabs(): Tab[] } }).chatTabs?.allTabs() ?? []);
+      const grants = tabs.map((tab) => tab.service?.toolCalls?.chatGrants?.size);
       const guarded: Record<string, string> = {};
       for (const [key, value] of Object.entries(plugin?.settings ?? {})) {
         if (typeof value === "string" && /provider|model|baseurl|apikey/i.test(key)) guarded[key] = value;
@@ -263,8 +269,11 @@ async function readApp(): Promise<AppState> {
         files: Object.fromEntries(app.vault.getFiles().slice(0, 1_000).map((file) => [file.path, `${file.stat.mtime}:${file.stat.size}`])),
         guarded,
         perTool: { ...(approval?.perTool ?? {}) },
+        mode: plugin?.mode,
+        // A tab whose grants cannot be read leaves the total unknown.
+        chatGrants: grants.every((size) => size !== undefined) ? grants.reduce<number>((sum, size) => sum + (size ?? 0), 0) : undefined,
       };
-    }, PLUGIN_ID)
+    }, PLUGIN_ID, VIEW_TYPE_AGENT_CHAT)
     .catch(() => undefined)) as AppState | undefined;
   return state ? { ...state, active: state.active ?? undefined } : { files: {}, guarded: {}, perTool: {} };
 }
@@ -703,6 +712,7 @@ class ExplorerRun {
   private readonly oracles = new OracleLog();
   private readonly coverage = new CoverageProbe();
   private readonly rng: Rng;
+  private readonly tickRng: Rng;
   private readonly history: StepRecord[] = [];
   private readonly allSteps: StepRecord[] = [];
   private readonly tried = new Set<string>();
@@ -729,8 +739,6 @@ class ExplorerRun {
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
   private inFlight: Array<{ text: string; key: string }> = [];
   private chatKey = "";
-  /** Set once a write may pass without a card: another mode, or "always allow". */
-  private asksEveryTime = true;
   private hint = "";
   private modelMs = 0;
 
@@ -740,6 +748,7 @@ class ExplorerRun {
   ) {
     const { plan } = context;
     this.rng = seededRng(plan.seed);
+    this.tickRng = seededRng(plan.seed ^ 0x5eed);
     this.outcome = {
       stopReason: "completed",
       steps: [],
@@ -781,7 +790,7 @@ class ExplorerRun {
   private async step(step: number): Promise<boolean> {
     const { context } = this;
     const id = `x${String(step).padStart(3, "0")}`;
-    context.tick?.(this.rng);
+    context.tick?.(this.tickRng);
     const seen = await this.look(step, id);
     if (!seen) return false;
     const { observation, errors, stats, app } = seen;
@@ -890,10 +899,8 @@ class ExplorerRun {
     const found: OracleFinding[] = this.oracles.check(factsOf(observation));
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
-    if (observation.chat.open && observation.chat.mode !== "Safe") this.asksEveryTime = false;
-    if (Object.values(app.perTool).includes("allow")) this.asksEveryTime = false;
     await this.checkInFlight(id, observation.chat);
-    const vault: VaultState = { files: app.files, asks: this.asksEveryTime && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
+    const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
     if (this.previous && Date.now() - this.lastUserEdit > USER_EDIT_MS) {
       const write = unapprovedWrite(this.previous.action, this.previous.vault, vault);
       if (write) found.push(...this.oracles.fresh([write]));
@@ -1042,7 +1049,6 @@ class ExplorerRun {
       ["key", "command", "scenario", "reload_plugin"].includes(decision.action) ||
       (element !== undefined && (!OUR_REGIONS.has(element.region) || /allow|undo|restore|rewind|delete|export|save|keep/i.test(element.label)));
     if (byUser) this.lastUserEdit = Date.now();
-    if (element && /always/i.test(element.label)) this.asksEveryTime = false;
   }
 
   /** Do the action and the checks that belong to it. */

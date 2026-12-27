@@ -262,13 +262,19 @@ export function parseMinerReport(raw: unknown): MinerReport {
 }
 
 const CHECKED_FINDINGS = 12;
+
+/** The second look takes a dozen findings per call, so that none is drafted unchecked. */
+export async function checkInBatches(findings: MinedFinding[], look: (batch: MinedFinding[]) => Promise<MinedFinding[]>): Promise<MinedFinding[]> {
+  const checked: MinedFinding[] = [];
+  for (let at = 0; at < findings.length; at += CHECKED_FINDINGS) checked.push(...(await look(findings.slice(at, at + CHECKED_FINDINGS))));
+  return checked;
+}
 const VIEW_CHARS = 5_000;
 
 /** The question of the second look: each finding next to what the app really showed around its steps. */
 export function checkPrompt(findings: MinedFinding[], views: Map<string, string>, actions: Array<Record<string, unknown>>): string {
   const ids = [...views.keys()];
   return findings
-    .slice(0, CHECKED_FINDINGS)
     .map((finding, index) => {
       const near = new Set<number>();
       for (const step of finding.steps.slice(0, 3)) {

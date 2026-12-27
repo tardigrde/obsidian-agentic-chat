@@ -119,6 +119,16 @@ function onlyTheAgentWorked(action: ExplorerAction): boolean {
   return action.action === "wait" || (action.action === "send" && !action.text.trim().startsWith("/"));
 }
 
+export type ApprovalState = { mode?: string; perTool: Record<string, string>; chatGrants?: number };
+
+/**
+ * Every write shows a card: Safe mode, no tool allowed in the settings, no "Allow in this chat" in an open tab.
+ * Read on each step, so the check comes back after another mode. What cannot be read is no evidence.
+ */
+export function asksForEveryWrite({ mode, perTool, chatGrants }: ApprovalState): boolean {
+  return mode === "safe" && chatGrants === 0 && !Object.values(perTool).includes("allow");
+}
+
 /** A note changed while the agent worked, every write must ask, and no card was allowed. */
 export function unapprovedWrite(action: ExplorerAction, before: VaultState, after: VaultState): OracleFinding | undefined {
   if (!before.asks || !after.asks || !onlyTheAgentWorked(action) || after.allowedCards > before.allowedCards) return undefined;
