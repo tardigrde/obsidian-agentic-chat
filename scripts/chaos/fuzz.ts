@@ -59,9 +59,8 @@ export function fuzzTargets(observation: Observation): UiElement[] {
 }
 
 function touch(element: UiElement, rng: Rng): ExplorerAction {
-  if (element.role === "dropdown" && element.options && element.options.length > 0) {
-    return { action: "select", ref: element.ref, option: pick(rng, element.options).slice(0, 40) };
-  }
+  const choices = element.role === "dropdown" ? (element.options ?? []).filter((option) => !option.endsWith(" (disabled)")) : [];
+  if (choices.length > 0) return { action: "select", ref: element.ref, option: pick(rng, choices) };
   if (element.region === "chat" && element.role === "textarea" && element.label === "Message") return send(rng);
   if (/^(input:(text|search|number|password|url)|textarea|editor)$/.test(element.role)) {
     return { action: "type", ref: element.ref, text: pick(rng, HOSTILE_TEXTS), submit: rng() < 0.4 };

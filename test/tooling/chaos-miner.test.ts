@@ -173,6 +173,13 @@ describe("chaos miner evidence and second look", () => {
     expect(checked.every((entry) => entry.check)).toBe(true);
   });
 
+  it("shows each listed step and what followed it, the later ones before anything earlier", () => {
+    const ids = Array.from({ length: 35 }, (_, index) => `x${String(index + 1).padStart(3, "0")}`);
+    const views = new Map(ids.map((id) => [id, `VIEW-${id}`] as const));
+    const prompt = checkPrompt([{ ...finding, steps: ["x010", "x020", "x030"] }], views, []);
+    expect(ids.filter((id) => prompt.includes(`VIEW-${id}`))).toEqual(["x010", "x020", "x021", "x030", "x031"]);
+  });
+
   it("never drafts a refuted finding, and keeps findings when the reply is broken", () => {
     const [refuted, unclear] = applyChecks([finding, finding], '{"checks":[{"finding":1,"verdict":"refuted","reason":"the view says Stopped"},{"finding":2,"verdict":"unclear"}]}');
     expect(refuted).toMatchObject({ confidence: "low", check: { verdict: "refuted", reason: "the view says Stopped" } });

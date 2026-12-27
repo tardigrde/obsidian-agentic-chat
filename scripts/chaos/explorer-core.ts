@@ -349,8 +349,13 @@ export function matchSelectOption(
   const target = wanted.trim().toLowerCase();
   const byText = options.findIndex((option) => !option.disabled && option.text.trim().toLowerCase() === target);
   if (byText >= 0) return byText;
-  return options.findIndex((option) => !option.disabled && option.value === wanted);
+  const byValue = options.findIndex((option) => !option.disabled && option.value === wanted);
+  if (byValue >= 0 || wanted.length < SHOWN_OPTION_CHARS) return byValue;
+  // The probe shows the first characters of a long option, with its spaces collapsed.
+  return options.findIndex((option) => !option.disabled && option.text.replace(/\s+/g, " ").trim().toLowerCase().startsWith(target));
 }
+
+const SHOWN_OPTION_CHARS = 40;
 
 /** The keys to type for a text: one per character, so an emoji stays whole (not two lone surrogates). */
 export function textKeys(text: string): string[] {

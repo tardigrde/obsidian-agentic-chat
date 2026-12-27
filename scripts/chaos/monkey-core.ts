@@ -301,3 +301,19 @@ export function redactSecrets(text: string, secrets: Array<string | undefined>):
   }
   return redacted;
 }
+
+/**
+ * When a run reads the plugin's usage from its sessions. A live run reads it after every step: any step can
+ * start a billed turn, and the caps and the model lock must see it. Offline, every 10th step is enough.
+ */
+export function readsUsage(step: { live: boolean; byModel: boolean; step: number }): boolean {
+  return step.live || step.byModel || step.step % 10 === 0;
+}
+
+/**
+ * A fuzz run is not recorded, as ffmpeg takes CPU that the app needs; its replay is.
+ * A real display holds the user's other windows and is recorded only when asked.
+ */
+export function recordsVideo(run: { mode: string; replay: boolean; realDisplay: boolean; asked: boolean }): boolean {
+  return (run.mode !== "fuzz" || run.replay) && (!run.realDisplay || run.asked);
+}

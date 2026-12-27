@@ -7,6 +7,7 @@ import path from "node:path";
 import process from "node:process";
 import {
   replayDefaults,
+  recordsVideo,
   CHAOS_MODEL,
   ChaosGuardError,
   DEFAULT_CAPS,
@@ -599,9 +600,7 @@ async function main(): Promise<void> {
         fail,
       )
     : undefined;
-  // A real display holds the user's other windows. Never record it unless asked.
-  // Fuzz is not recorded: ffmpeg takes CPU that the app needs, and a replay of the run records it.
-  const record = options.mode !== "fuzz" && (!options.displayOverride || options.recordDisplay);
+  const record = recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
 
   await mkdir(options.outDir, { recursive: true });
   if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);

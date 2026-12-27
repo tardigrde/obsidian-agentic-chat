@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
-import { assertChaosModel, decideStop, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
+import { assertChaosModel, decideStop, readsUsage, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
 import {
   textKeys,
   BUILTIN_CHARTERS,
@@ -823,8 +823,7 @@ class ExplorerRun {
     }
     if (step % 10 === 0) await this.checkSessions(id);
     if (step % COVERAGE_EVERY === 0) await this.steer(step);
-    // The model lock is checked after every model step; a fuzz or replay step sends nothing to a real provider.
-    if (by === "model" || step % 10 === 0) await this.refreshUsage();
+    if (readsUsage({ live: context.plan.live, byModel: by === "model", step })) await this.refreshUsage();
     await append(context.outDir, "action-log.jsonl", {
       t: elapsed(context),
       step: id,

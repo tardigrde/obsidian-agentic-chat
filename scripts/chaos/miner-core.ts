@@ -271,17 +271,27 @@ export async function checkInBatches(findings: MinedFinding[], look: (batch: Min
 }
 const VIEW_CHARS = 5_000;
 
+const SHOWN_VIEWS = 5;
+
+/**
+ * Which views go with a finding: each of its last steps first, then what followed them, then what came
+ * before. A bug shows late, so the last step and its result must never be the ones that are cut.
+ */
+function viewsAround(steps: string[], ids: string[]): number[] {
+  const listed = steps.map((step) => ids.indexOf(step)).filter((at) => at >= 0).sort((a, b) => b - a).slice(0, 3);
+  const near = new Set<number>();
+  for (const offset of [0, 1, -1]) {
+    for (const at of listed) if (near.size < SHOWN_VIEWS && at + offset >= 0 && at + offset < ids.length) near.add(at + offset);
+  }
+  return [...near].sort((a, b) => a - b);
+}
+
 /** The question of the second look: each finding next to what the app really showed around its steps. */
 export function checkPrompt(findings: MinedFinding[], views: Map<string, string>, actions: Array<Record<string, unknown>>): string {
   const ids = [...views.keys()];
   return findings
     .map((finding, index) => {
-      const near = new Set<number>();
-      for (const step of finding.steps.slice(0, 3)) {
-        const at = ids.indexOf(step);
-        if (at >= 0) for (const offset of [-1, 0, 1]) near.add(at + offset);
-      }
-      const shown = [...near].filter((at) => at >= 0 && at < ids.length).sort((a, b) => a - b).slice(0, 5);
+      const shown = viewsAround(finding.steps, ids);
       const parts = shown.map((at) => {
         const action = actions.find((entry) => entry.step === ids[at]);
         const did = action ? `\nTHEN THE TESTER DID ${clip(action.description, 200)} -> ${clip(action.detail, 200)}` : "";

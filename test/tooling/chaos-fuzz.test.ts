@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { controlKey, fuzzAction, fuzzTargets, fuzzTurns, seededRng } from "../../scripts/chaos/fuzz";
-import type { ExplorerAction, Observation, UiElement } from "../../scripts/chaos/explorer-core";
+import { matchSelectOption, type ExplorerAction, type Observation, type UiElement } from "../../scripts/chaos/explorer-core";
 
 const control = (ref: string, label: string, patch: Partial<UiElement> = {}): UiElement => ({ ref, window: 0, region: "chat", role: "button", label, ...patch });
 
@@ -70,5 +70,26 @@ describe("chaos random user", () => {
     const kinds = new Set(plan(5, [control("w0e1", "Search", { role: "input:search" })]).map((action) => action.action));
     expect(kinds.has("type")).toBe(true);
     expect(kinds.has("click")).toBe(false);
+  });
+});
+
+describe("chaos random user and dropdowns", () => {
+  const long = "A long option whose text is cut where the probe stops showing it";
+
+  it("picks only options it can select", () => {
+    const dropdown: UiElement = { ref: "w1e2", window: 1, region: "settings", role: "dropdown", label: "Mode", options: ["Safe", "Auto (disabled)"] };
+    const observation = view([dropdown]);
+    observation.windows = [{ ...observation.windows[0]!, index: 1, modalTitles: ["Agentic Chat"] }];
+    const rng = seededRng(3);
+    const actions = Array.from({ length: 100 }, () => fuzzAction({ observation, tried: new Set(), commands: [], rng }));
+    const picked = actions.flatMap((action) => (action.action === "select" ? [action.option] : []));
+    expect(picked.length).toBeGreaterThan(0);
+    expect(new Set(picked)).toEqual(new Set(["Safe"]));
+  });
+
+  it("finds a long option by the part the probe showed", () => {
+    const options = [{ text: "Short", value: "a" }, { text: long, value: "b" }];
+    expect(matchSelectOption(options, long.slice(0, 40))).toBe(1);
+    expect(matchSelectOption(options, "Sho")).toBe(-1);
   });
 });
