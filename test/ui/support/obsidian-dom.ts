@@ -196,8 +196,8 @@ export function installObsidianDom(): void {
     return fragment;
   };
   globals.activeDocument = document;
-  // Obsidian's way from a document to its window, which has the global helpers.
-  Object.defineProperty(document, "win", { configurable: true, value: window });
+  // Obsidian's way from a node or document to its window, which has the global helpers.
+  Object.defineProperty(Node.prototype, "win", { configurable: true, get: () => window });
   globals.activeWindow = window;
 }
 

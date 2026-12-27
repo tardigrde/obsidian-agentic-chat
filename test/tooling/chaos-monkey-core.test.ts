@@ -15,6 +15,8 @@ import {
   parseCaps,
   redactSecrets,
   selectMode,
+  readsUsage,
+  recordsVideo,
 } from "../../scripts/chaos/monkey-core";
 
 describe("chaos monkey caps", () => {
@@ -152,5 +154,22 @@ describe("chaos monkey redaction and token estimate", () => {
   it("estimates tokens from characters and seconds", () => {
     expect(estimateTokens("a".repeat(400))).toBe(100);
     expect(estimateTokens("", 10)).toBe(40);
+  });
+});
+
+describe("chaos monkey usage and recording", () => {
+  it("reads a live run's usage after every step, so no burst outruns the caps", () => {
+    expect([1, 2, 7].every((step) => readsUsage({ live: true, byModel: false, step }))).toBe(true);
+    expect([1, 2, 10].map((step) => readsUsage({ live: false, byModel: false, step }))).toEqual([false, false, true]);
+    expect(readsUsage({ live: false, byModel: true, step: 3 })).toBe(true);
+  });
+
+  it("records the replay of a fuzz run, and a real display only when asked", () => {
+    const run = { mode: "fuzz", replay: false, realDisplay: false, asked: false };
+    expect(recordsVideo(run)).toBe(false);
+    expect(recordsVideo({ ...run, replay: true })).toBe(true);
+    expect(recordsVideo({ ...run, mode: "explore" })).toBe(true);
+    expect(recordsVideo({ ...run, replay: true, realDisplay: true })).toBe(false);
+    expect(recordsVideo({ ...run, replay: true, realDisplay: true, asked: true })).toBe(true);
   });
 });

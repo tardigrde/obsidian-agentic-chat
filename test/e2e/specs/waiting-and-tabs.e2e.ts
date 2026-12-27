@@ -143,11 +143,11 @@ describe("waiting, not-run changes, and tabs", function () {
 
     await reloadPlugin();
 
-    await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
+    // The tabs fill in one by one, and the active one is chosen last: wait for the whole state.
+    await browser.waitUntil(async () => JSON.stringify(await openTabs()) === JSON.stringify(before), {
       timeout: 10_000,
       timeoutMsg: `the waiting tab did not come back: ${JSON.stringify(await openTabs())}`,
     });
-    expect(await openTabs()).toEqual(before);
     await waitForTranscript("Write the first turn note");
     // Leave one tab open for the next test.
     await browser.executeObsidian(({ app }, viewType) => {

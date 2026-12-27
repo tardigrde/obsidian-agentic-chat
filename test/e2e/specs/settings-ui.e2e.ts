@@ -627,14 +627,15 @@ describe("agentic-chat settings UI", function () {
       timeoutMsg: "Install plugin modal did not open",
     });
     const picks = await browser.execute(() => {
-      const seen: boolean[] = [];
+      const seen: Array<{ folder: boolean; ownWindow: boolean }> = [];
       // A capture listener sees the click of an attached input, whichever window
       // made it, and keeps the native dialog, which no test can close, shut.
       const watch = (event: Event) => {
         const input = event.target as HTMLInputElement;
         if (input.type !== "file") return;
         event.preventDefault();
-        seen.push(input.hasAttribute("webkitdirectory"));
+        // Settings is a window of its own: an input made by the main window is not one of its inputs.
+        seen.push({ folder: input.hasAttribute("webkitdirectory"), ownWindow: input instanceof HTMLInputElement });
         input.dispatchEvent(new Event("cancel"));
       };
       document.addEventListener("click", watch, true);
@@ -655,7 +656,10 @@ describe("agentic-chat settings UI", function () {
       timeoutMsg: "Install plugin modal did not close",
     });
     // One picker each: the folder one first, then the archive one.
-    expect(picks).toEqual([true, false]);
+    expect(picks).toEqual([
+      { folder: true, ownWindow: true },
+      { folder: false, ownWindow: true },
+    ]);
   });
 
   it("installs a plugin package from an archive URL through the Install plugin modal", async function () {

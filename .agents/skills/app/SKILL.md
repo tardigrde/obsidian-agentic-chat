@@ -13,7 +13,7 @@ which change: [testing.md](../../../docs/development/testing.md).
 ```bash
 npm run verify -- app [spec...] [--mobile] [--dogfood]   # assertions: the verdict
 npm run verify -- app --record <scenario> [--live]       # video + keyframes + metrics
-npm run verify -- explore [--mode explore --live] [--charter c]   # leads, not proof
+npm run verify -- explore --mode fuzz|explore [--live --charter c]   # leads, not proof
 ```
 
 On Linux every run is on a hidden display, so no window takes the cursor. To
@@ -79,6 +79,18 @@ Obsidian window, acts (click, type, command, prompt, resize, reload), and a mine
 writes `findings.md` and issue drafts under `logs/chaos/<run>/`. Nothing is
 filed: a human reads the drafts.
 
+Two kinds of run:
+
+| run | who acts | cost | use it for |
+|---|---|---|---|
+| `--mode fuzz [--seed n]` | a seeded random user, offline provider | free, up to 10 min | first: crashes, lost text, writes without a card, broken layout |
+| `--mode explore --live --charter c` | a model with a charter | real calls | what needs judgement: wrong or confusing content |
+
+Both run the automatic checks after every step (`scripts/chaos/oracles.ts`) and
+end with a scoreboard in `report.md`: steps a minute, plugin controls used, and
+functions of `src/` that ran. `coverage.json` lists the files the run did not
+reach. `code reached` flat for a while means: try another seed or charter.
+
 - Charters: `charters/` next to this file, a path, or plain text. One per
   journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,
   `commands-skills`, `subagents-context`, `scripts`, `mcp`, `layout`, `mobile`,
@@ -106,7 +118,10 @@ filed: a human reads the drafts.
 - Model lock: the plugin, explorer, and miner use `deepseek/deepseek-v4.1-flash`.
 - Caps: steps, seconds, calls, tokens. Stop a run with
   `touch logs/chaos/<run>/CANCEL`.
-- `--replay <run>` repeats recorded decisions without explorer calls.
+- `--replay <run>` repeats recorded decisions without explorer calls, a fuzz run
+  too.
+- The miner takes a second look at its own findings against the raw views. A
+  refuted one gets no draft.
 - Findings are leads: many are false. `npm run chaos:check -- <run folder...>`
   has a read-only worker mark each one against the code.
 - Check every finding in code or by replay before it becomes work. A real

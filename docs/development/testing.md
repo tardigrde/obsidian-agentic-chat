@@ -43,7 +43,7 @@ sizes and scrolling stay in e2e.
 | `app --record <scenario> [--live]` | a recorded run (video, keyframes, metrics) of `layout-smoke` or `live-chat`; must execute a test |
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite <name>`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
-| `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
+| `explore [--mode explore --live\|--mode fuzz\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
 | `sabotage [--only ids] [--diff <base>] [--fixes]` | catch rate of seeded bugs and real past bugs ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 

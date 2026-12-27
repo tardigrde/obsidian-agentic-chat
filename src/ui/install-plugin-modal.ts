@@ -99,10 +99,23 @@ export class InstallPluginModal extends Modal {
     }
   }
 
+  /**
+   * Built by the dialog's window (Settings is one of its own; `createEl` on a
+   * node builds in the main one) and kept in the dialog: iPhone opens no picker
+   * for an input outside a document.
+   */
+  private newFileInput(): HTMLInputElement {
+    const input = (this.contentEl.win as Window & typeof globalThis).createEl("input", { type: "file" });
+    this.contentEl.appendChild(input);
+    input.hidden = true;
+    input.addEventListener("change", () => input.remove());
+    input.addEventListener("cancel", () => input.remove());
+    return input;
+  }
+
   /** Desktop-only: webkitdirectory folder picker read into a tree, then sniff + install. */
   private pickFolder(): void {
-    const input = newFileInput();
-    input.type = "file";
+    const input = this.newFileInput();
     input.multiple = true;
     input.setAttribute("webkitdirectory", "");
     input.setAttribute("directory", "");
@@ -130,13 +143,12 @@ export class InstallPluginModal extends Modal {
       // archive; strip it so sniffing sees the package root.
       await this.installTree(stripSingleTopLevelDir(picked), "Local folder");
     };
-    openFilePicker(input);
+    input.click();
   }
 
   /** Archive file picker: extract in-memory, then sniff + install. */
   private pickArchive(): void {
-    const input = newFileInput();
-    input.type = "file";
+    const input = this.newFileInput();
     input.accept = ".zip,.tar.gz,.tgz";
     input.onchange = async () => {
       const file = input.files?.[0];
@@ -159,7 +171,7 @@ export class InstallPluginModal extends Modal {
         this.setStatus(errorMessage(error), "error");
       }
     };
-    openFilePicker(input);
+    input.click();
   }
 
   /** Sniff the tree; offer marketplace picks when the source is a catalog. */
@@ -235,18 +247,4 @@ export function noticeInstallResult(result: InstallResult): void {
     return;
   }
   showNotice(`${summary}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
-}
-
-/** Detached: `activeDocument.createEl` would append to the document itself, which throws. */
-function newFileInput(): HTMLInputElement {
-  return createEl("input", { type: "file" });
-}
-
-/** iPhone opens no picker for an input outside the document, so attach it for the pick. */
-function openFilePicker(input: HTMLInputElement): void {
-  input.hidden = true;
-  input.addEventListener("change", () => input.remove());
-  input.addEventListener("cancel", () => input.remove());
-  activeDocument.body.appendChild(input);
-  input.click();
 }

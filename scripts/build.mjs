@@ -1,4 +1,5 @@
 import esbuild from "esbuild";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -150,6 +151,12 @@ const codemodeWorkerSource = {
   },
 };
 
+/** External only when asked: a chaos run reads it to map coverage back to src/. */
+function sourcemapKind() {
+  if (process.env.AGENTIC_CHAT_SOURCEMAP === "1") return "external";
+  return production ? false : "inline";
+}
+
 const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ["src/main.ts"],
@@ -169,10 +176,14 @@ const context = await esbuild.context({
   logLevel: "info",
   legalComments: production ? "eof" : "inline",
   minify: production,
-  sourcemap: production ? false : "inline",
+  // AGENTIC_CHAT_SOURCEMAP=1 writes main.js.map next to an unchanged main.js (chaos runs measure coverage with it).
+  sourcemap: sourcemapKind(),
   treeShaking: true,
   outfile,
 });
+
+// A map from an earlier build would place this build's coverage in the wrong lines.
+if (sourcemapKind() !== "external") rmSync(`${outfile}.map`, { force: true });
 
 if (production) {
   await context.rebuild();

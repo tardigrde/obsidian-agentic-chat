@@ -3839,7 +3839,7 @@
     "fix": "v4.1 PR-4",
     "bug": "Archive file… did nothing on iPhone: the input was not in the document.",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  activeDocument.body.appendChild(input);\n",
+    "old": "    this.contentEl.appendChild(input);\n",
     "new": ""
   },
   {
@@ -4559,8 +4559,8 @@
     "fix": "chaos explore 2026-12-25",
     "bug": "Vault folder… and Archive file… in the Install plugin modal did nothing: the file input was created on the document, which throws.",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  return createEl(\"input\", { type: \"file\" });",
-    "new": "  return activeDocument.createEl(\"input\", { type: \"file\" });"
+    "old": "    const input = (this.contentEl.win as Window & typeof globalThis).createEl(\"input\", { type: \"file\" });",
+    "new": "    const input = activeDocument.createEl(\"input\", { type: \"file\" });"
   },
   {
     "id": "QUEUE-plain-input-event",

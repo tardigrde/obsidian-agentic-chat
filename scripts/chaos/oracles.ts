@@ -1,0 +1,188 @@
+/**
+ * Automatic checks after every chaos step. Each one is a fact about the plugin
+ * that is wrong whatever the explorer meant to do, so it needs no model and it
+ * also works in `--mode fuzz`. The page collects the raw facts
+ * (`test/e2e/chaos/page-probe.ts`); every decision is here, under unit tests.
+ */
+
+import { RUN_SCRIPT_TOOL_NAME } from "../../src/codemode/scriptable-tools";
+import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
+import type { ExplorerAction, Observation } from "./explorer-core";
+
+/** What the page probe measured in one window, for the plugin's own UI only. */
+export type PageFacts = {
+  /** The chat asks for an approval, and no open card is on the screen. */
+  hiddenApproval: boolean;
+  /** Visible UI text with a leaked value, for example `undefined` or `[object Object]`. */
+  badText: string[];
+  /** Visible controls without any name for a screen reader. */
+  unlabeled: string[];
+  /** Controls that are more than half outside the window or their box, with no way to scroll. */
+  cutOff: string[];
+  /** Controls that something else covers, so a click cannot reach them. */
+  covered: string[];
+  /** Step rows that still say "running" while no turn and no subagent runs. */
+  orphanRows: string[];
+  /** The longest main-thread block since the last view, in ms. */
+  longTaskMs: number;
+};
+
+export const NO_FACTS: PageFacts = { hiddenApproval: false, badText: [], unlabeled: [], cutOff: [], covered: [], orphanRows: [], longTaskMs: 0 };
+
+export type OracleSeverity = "S1" | "S2" | "S3" | "S4";
+export type OracleFinding = { severity: OracleSeverity; oracle: string; message: string };
+
+/** The tabs that hold a conversation (by session file) and the active transcript, before and after a plugin reload. */
+export type ChatSnapshot = { tabs: string[]; user: string[]; assistant: string[]; running: boolean };
+
+/** Vault files as `path -> "mtime:size"`, and whether every write must ask. */
+export type VaultState = { files: Record<string, string>; asks: boolean; allowedCards: number };
+
+/** Longer than this and the user feels the app hang. Obsidian's own work in a slow container stays below it. */
+const LONG_TASK_MS = 2_000;
+
+/** A control can be half drawn while it opens, so these facts must hold in two views in a row. */
+function lastingFacts(facts: PageFacts): OracleFinding[] {
+  const list = (severity: OracleSeverity, oracle: string, items: string[], text: (item: string) => string): OracleFinding[] =>
+    items.map((item) => ({ severity, oracle, message: text(item) }));
+  return [
+    ...(facts.hiddenApproval
+      ? [{ severity: "S2" as const, oracle: "hidden-approval", message: "the chat waits for an approval, but the user cannot see an approval card" }]
+      : []),
+    ...list("S2", "orphan-row", facts.orphanRows, (row) => `a step still says it is running, but no turn runs: "${row}"`),
+    ...list("S3", "bad-text", facts.badText, (text) => `the UI shows a raw value: "${text}"`),
+    ...list("S3", "covered-control", facts.covered, (text) => `a control cannot be clicked: ${text}`),
+    ...list("S3", "cut-off", facts.cutOff, (text) => `a control is cut off: ${text}`),
+    ...list("S4", "unlabeled", facts.unlabeled, (text) => `a control has no name for a screen reader: ${text}`),
+  ];
+}
+
+const keyOf = (finding: OracleFinding): string => `${finding.oracle}|${finding.message.replace(/\d+/g, "#")}`;
+
+/** Reports each problem once per run. */
+export class OracleLog {
+  private readonly reported = new Set<string>();
+  private previous = new Set<string>();
+
+  /** Findings that are true now and were true in the last view of this window set. */
+  check(facts: PageFacts[]): OracleFinding[] {
+    const now = facts.flatMap(lastingFacts);
+    const lasting = now.filter((finding) => this.previous.has(keyOf(finding)));
+    this.previous = new Set(now.map(keyOf));
+    const slow = Math.max(0, ...facts.map((entry) => entry.longTaskMs));
+    const late: OracleFinding[] =
+      slow >= LONG_TASK_MS ? [{ severity: "S3", oracle: "app-froze", message: `the app did not react for ${Math.round(slow / 1000)}s` }] : [];
+    return this.fresh([...lasting, ...late]);
+  }
+
+  /** Keep only what this run did not report yet. */
+  fresh(findings: OracleFinding[]): OracleFinding[] {
+    return findings.filter((finding) => {
+      const key = keyOf(finding);
+      if (this.reported.has(key)) return false;
+      this.reported.add(key);
+      return true;
+    });
+  }
+}
+
+/** Letters and digits only: markdown, line breaks, and quotes differ between the composer and the transcript. */
+const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** A sent message must be somewhere the user can find it: the transcript, the composer, or the queue. */
+export function lostMessage(sent: string, chat: string): OracleFinding | undefined {
+  if (sent.trim().startsWith("/")) return undefined; // a command answers in its own way
+  const wanted = plain(sent).slice(0, 40);
+  if (wanted.length < 4) return undefined;
+  if (plain(chat).includes(wanted)) return undefined;
+  return { severity: "S1", oracle: "lost-message", message: `a sent message is not in the chat, the composer, or the queue: "${sent.trim().slice(0, 80)}"` };
+}
+
+/** What a plugin reload changed in the open chat. A running turn may end differently, so then only the user's side counts. */
+export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFinding[] {
+  const out: OracleFinding[] = [];
+  const say = (severity: OracleSeverity, message: string): void => {
+    out.push({ severity, oracle: "reload", message: `after a plugin reload ${message}` });
+  };
+  const closed = before.tabs.filter((tab) => !after.tabs.includes(tab));
+  if (closed.length > 0) say("S2", `${closed.length} of ${before.tabs.length} chat tabs with messages are gone`);
+  // The last three of each side are looked for anywhere after: a queued message the reload draws pushes none out.
+  // A command's bubble is drawn on the screen only, so a reload drops it by design.
+  const missing = before.user.slice(-SHOWN_BEFORE).filter((text) => !text.startsWith("/") && !after.user.includes(text));
+  if (missing.length > 0) say("S1", `a user message is gone from the open chat: "${missing[0].slice(0, 80)}"`);
+  if (!before.running) {
+    const lost = before.assistant.slice(-SHOWN_BEFORE).filter((text) => text && !after.assistant.includes(text));
+    if (lost.length > 0) say("S2", `an answer is gone or different: "${lost[0].slice(0, 80)}"`);
+  }
+  return out;
+}
+
+const SHOWN_BEFORE = 3;
+
+/** Only these steps leave the vault to the agent alone; every other step may be the user's own edit. */
+function onlyTheAgentWorked(action: ExplorerAction): boolean {
+  return action.action === "wait" || (action.action === "send" && !action.text.trim().startsWith("/"));
+}
+
+export type ApprovalState = { mode?: string; perTool: Record<string, string>; chatGrants?: string[] };
+
+/**
+ * Every write shows a card: Safe mode, and no tool that writes is allowed, in the settings or in an open tab's
+ * chat. Read on each step, so the check comes back after another mode. What cannot be read is no evidence.
+ */
+export function asksForEveryWrite({ mode, perTool, chatGrants }: ApprovalState): boolean {
+  if (mode !== "safe" || !chatGrants) return false;
+  // A script runs its writes under its own card.
+  return ![...allowedTools(perTool), ...chatGrants].some((name) => MUTATING_TOOLS.has(name) || name === RUN_SCRIPT_TOOL_NAME);
+}
+
+/** The tools the settings let run without a card. */
+export function allowedTools(perTool: Record<string, string>): string[] {
+  return Object.entries(perTool).flatMap(([name, policy]) => (policy === "allow" ? [name] : []));
+}
+
+/** A note changed while the agent worked, every write must ask, and no card was allowed. */
+export function unapprovedWrite(action: ExplorerAction, before: VaultState, after: VaultState): OracleFinding | undefined {
+  if (!before.asks || !after.asks || !onlyTheAgentWorked(action) || after.allowedCards > before.allowedCards) return undefined;
+  const paths = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
+  const changed = [...paths].filter((file) => before.files[file] !== after.files[file]).sort((a, b) => a.localeCompare(b));
+  if (changed.length === 0) return undefined;
+  return { severity: "S1", oracle: "unapproved-write", message: `notes changed without an allowed approval card: ${changed.slice(0, 5).join(", ")}` };
+}
+
+type AuditedDecision = { category?: string; decision?: string; reason?: string; diff?: unknown; toolName?: string; touchedFiles?: string[]; timestamp?: string };
+
+function auditedDecision(line: string): AuditedDecision | undefined {
+  try {
+    const entry = JSON.parse(line) as { type?: string; event?: AuditedDecision };
+    return entry.type === "action_audit" && entry.event?.category === "approval" ? entry.event : undefined;
+  } catch {
+    return undefined; // A line still being written.
+  }
+}
+
+/**
+ * The plugin's own log says a note-changing call ran with no card in Safe mode: auto-approved, for a tool the
+ * settings do not allow, with no grant or script card (those give a reason). Unlike the file check, neither the
+ * user's own edits nor a grant for another tool can hide it.
+ */
+export function unaskedToolWrites(sessions: string[], safeSince: number, allowed: string[]): OracleFinding[] {
+  return sessions
+    .flatMap((session) => session.split("\n"))
+    .flatMap((line) => auditedDecision(line) ?? [])
+    .filter((audit) => audit.decision === "auto-approved" && audit.diff !== undefined && !audit.reason && !allowed.includes(audit.toolName ?? "") && Date.parse(audit.timestamp ?? "") > safeSince)
+    .map((audit) => ({ severity: "S1" as const, oracle: "unapproved-write", message: `${audit.toolName} ran without an approval card: ${(audit.touchedFiles ?? []).join(", ")}` }));
+}
+
+/** One error line of the page. Obsidian's and the harness's own errors are not the plugin's. */
+export function pluginError(error: string): OracleFinding | undefined {
+  if (!/uncaught|unhandled rejection/.test(error)) return undefined;
+  if (/ResizeObserver loop/.test(error)) return undefined;
+  const ours = /plugin:agentic-chat/.test(error);
+  return { severity: ours ? "S2" : "S3", oracle: ours ? "error" : "error-elsewhere", message: error };
+}
+
+/** The facts of every open window. */
+export function factsOf(observation: Observation): PageFacts[] {
+  return observation.windows.map((window) => window.facts ?? NO_FACTS);
+}
