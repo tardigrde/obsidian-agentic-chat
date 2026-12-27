@@ -4552,5 +4552,23 @@
     "path": "src/session/export.ts",
     "old": "(mark.startsWith(fence) && !rest.trim())",
     "new": "mark.startsWith(fence)"
+  },
+  {
+    "id": "PLUGIN-picker-on-document",
+    "claim": "NONE",
+    "fix": "chaos explore 2026-12-25",
+    "bug": "Vault folder… and Archive file… in the Install plugin modal did nothing: the file input was created on the document, which throws.",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "  return createEl(\"input\", { type: \"file\" });",
+    "new": "  return activeDocument.createEl(\"input\", { type: \"file\" });"
+  },
+  {
+    "id": "QUEUE-plain-input-event",
+    "claim": "NONE",
+    "fix": "chaos fuzz 2026-12-25",
+    "bug": "with a draft queued, the attach (@) button threw before the note list could open, so it seemed to do nothing.",
+    "path": "src/ui/chat-view.ts",
+    "old": "(\"isComposing\" in inputEvent && inputEvent.isComposing)) return;",
+    "new": "((inputEvent as UIEvent).instanceOf(InputEvent) && (inputEvent as InputEvent).isComposing)) return;"
   }
 ]

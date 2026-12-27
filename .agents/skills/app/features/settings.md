@@ -27,6 +27,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-19 | In Settings exactly one profile is the default. Every new chat starts with it. Changing the default does not change existing chats. | agreed 2026-12-22 | `test/e2e/specs/model-profiles.e2e.ts#starts new chats with the default profile, and does not move the open ones`, `test/unit/settings/profile-settings.test.ts#exactly one profile is the default, and it cannot be deleted` |
 | SET-20 | Changing one profile never changes another, and a key only goes to its own profile's URL. | agreed 2026-12-22 | `test/unit/settings/profile-settings.test.ts#reads and writes a custom profile through the provider keys, and leaves the starting one alone`, `test/unit/agent/model-profiles.test.ts#a chat's turns follow its profile; a switch changes server, key and model together`, `test/unit/agent/model-profiles.test.ts#a background question to a gateway carries only that gateway's key`, `test/unit/agent/model-profiles.test.ts#a profile deleted or moved during a turn gets no key for the next request of that turn` |
 | SET-21 | Spend caps count all profiles together. | agreed 2026-12-22 | `test/unit/agent/agent-service-spend.test.ts#counts every profile toward the same caps (#673)` |
+| SET-22 | In the Install plugin window, on a computer, “Vault folder…” and “Archive file…” open a file picker. | draft | `test/e2e/specs/settings-ui.e2e.ts#Vault folder… and Archive file… in the Install plugin modal open a file picker` |
 
 ## Sub-features
 

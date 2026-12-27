@@ -716,9 +716,9 @@ export class ChatView extends ItemView {
   }
 
   /** Keep the queued-prompt chip in step with real typing, but not IME composition. */
-  private reconcileQueuedInput(value: string, inputEvent: UIEvent): void {
+  private reconcileQueuedInput(value: string, inputEvent: Event): void {
     this.chrome.syncSendAvailability();
-    if (!this.state.queuedPromptArmed || (inputEvent.instanceOf(InputEvent) && inputEvent.isComposing)) return;
+    if (!this.state.queuedPromptArmed || ("isComposing" in inputEvent && inputEvent.isComposing)) return;
     const text = value.trim();
     if (!text) {
       this.state.queuedPromptArmed = false;

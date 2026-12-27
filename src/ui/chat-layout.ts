@@ -41,7 +41,7 @@ export interface ChatLayoutCallbacks {
   isTurnInFlight(): boolean;
   /** Whether Web access is on; off blocks remote images in answers. */
   isWebEnabled?(): boolean;
-  reconcileQueuedInput(value: string, event: UIEvent): void;
+  reconcileQueuedInput(value: string, event: Event): void;
 }
 
 export interface ChatLayoutDeps {
@@ -234,10 +234,8 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     callbacks.resetHistoryNav();
     // Composition (IME) inputs may briefly leave the value empty; don't drop a
     // queued prompt mid-composition — the trailing non-composing input event
-    // reconciles the state. The listener type is Event, but an `input` event
-    // is an InputEvent; use Obsidian's cross-window instanceOf() check.
-    const inputEvent = event as UIEvent;
-    callbacks.reconcileQueuedInput(inputEl.value, inputEvent);
+    // reconciles the state. The composer also sends plain `Event("input")`s.
+    callbacks.reconcileQueuedInput(inputEl.value, event);
     callbacks.scheduleAutocomplete();
     autoGrow(inputEl);
   });
