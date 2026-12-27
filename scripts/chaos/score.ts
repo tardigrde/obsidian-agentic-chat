@@ -6,7 +6,7 @@
  * planted build and does not find it on the clean build.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findingKey, firstNewFinding, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
@@ -51,7 +51,9 @@ function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<
   return new Promise((resolve) => {
     let log = "";
     const child = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-    const keep = (chunk: Buffer): void => void (log = (log + chunk.toString()).slice(-20_000));
+    const keep = (chunk: Buffer): void => {
+      log = (log + chunk.toString()).slice(-20_000);
+    };
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
     child.on("close", (code) => resolve({ code: code ?? 1, log }));
@@ -67,6 +69,8 @@ async function build(copy: string): Promise<void> {
 /** One fuzz run, or one replay of it. It stops at the first finding that is not in `known`. */
 async function fuzz(copy: string, name: string, known: string, source: { seed: number } | { replay: string }): Promise<Run> {
   const dir = path.join(out, name);
+  // A CANCEL file that an earlier, killed run left here would stop this one at once.
+  rmSync(dir, { recursive: true, force: true });
   const from = "seed" in source ? ["--seed", String(source.seed)] : ["--replay", source.replay];
   const args = ["--import", "tsx", "scripts/chaos-monkey.ts", "--mode", "fuzz", "--no-build", ...from, "--max-steps", String(maxSteps), "--until-finding", known, "--out", dir];
   const { log } = await run(copy, args);
@@ -124,7 +128,10 @@ async function inParallel<T>(items: T[], work: (copy: string, item: T) => Promis
   );
 }
 
-const codeRan = (ran: boolean | undefined): string => (ran === undefined ? "" : ran ? "yes" : "never");
+function codeRan(ran: boolean | undefined): string {
+  if (ran === undefined) return "";
+  return ran ? "yes" : "never";
+}
 
 const describeRow = (row: ScoreRow): string => `| ${row.id} | ${row.outcome} | ${codeRan(row.ran)} | ${row.seed ?? ""} | ${row.step ?? ""} | ${row.seconds} | ${(row.detail ?? "").replace(/[\n|]+/g, " ").slice(0, 160)} |`;
 
@@ -158,7 +165,8 @@ async function main(): Promise<void> {
   await inParallel(picked, async (copy, plant) => {
     const row = await score(copy, plant, known);
     rows.push(row);
-    process.stdout.write(`[score] ${rows.length}/${picked.length} ${row.id}: ${row.outcome}${row.step ? ` at ${row.step} (seed ${row.seed})` : ""} in ${row.seconds}s\n`);
+    const where = row.step ? ` at ${row.step} (seed ${row.seed})` : "";
+    process.stdout.write(`[score] ${rows.length}/${picked.length} ${row.id}: ${row.outcome}${where} in ${row.seconds}s\n`);
   });
 
   rows.sort((a, b) => picked.findIndex((plant) => plant.id === a.id) - picked.findIndex((plant) => plant.id === b.id));
