@@ -4582,6 +4582,7 @@
   },
   {
     "id": "CHAT-ask-again-drops-label",
+    "claim": "NONE",
     "fix": "chaos fuzz 2026-12-27",
     "bug": "the message Ask again re-sent was drawn without its attached notes until the chat was redrawn.",
     "path": "src/ui/retry-turn.ts",
