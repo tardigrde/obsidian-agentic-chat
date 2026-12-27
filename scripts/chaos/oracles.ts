@@ -170,7 +170,7 @@ export function unaskedToolWrites(sessions: string[], safeSince: number, allowed
   return sessions
     .flatMap((session) => session.split("\n"))
     .flatMap((line) => auditedDecision(line) ?? [])
-    .filter((audit) => audit.decision === "auto-approved" && audit.diff !== undefined && !audit.reason && !allowed.includes(audit.toolName ?? "") && Date.parse(audit.timestamp ?? "") > safeSince)
+    .filter((audit) => audit.decision === "auto-approved" && MUTATING_TOOLS.has(audit.toolName ?? "") && !audit.reason && !allowed.includes(audit.toolName ?? "") && Date.parse(audit.timestamp ?? "") > safeSince)
     .map((audit) => ({ severity: "S1" as const, oracle: "unapproved-write", message: `${audit.toolName} ran without an approval card: ${(audit.touchedFiles ?? []).join(", ")}` }));
 }
 

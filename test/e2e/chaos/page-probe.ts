@@ -448,7 +448,9 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
   return {
     user: texts('[data-ac="user-message"]'),
     assistant: texts('[data-ac="assistant-text"]'),
-    running: view?.classList.contains("is-turn-running") === true,
+    // The same test as the step checks and the driver: a turn with a queued message still runs.
+    running:
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
   };
 }
 
