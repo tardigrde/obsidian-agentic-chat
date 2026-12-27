@@ -62,8 +62,11 @@ function createElIn<K extends keyof HTMLElementTagNameMap>(
   const el = document.createElement(tag);
   applyInfo(el, info);
   const options = typeof info === "object" ? info : undefined;
-  // `document.createDiv()` makes a detached element; a document has one root.
-  const target = options?.parent ?? (parent?.nodeType === 9 ? null : parent);
+  // Real Obsidian appends to whatever it is called on, and a document takes one root only.
+  const target = options?.parent ?? parent;
+  if (target?.nodeType === 9) {
+    throw new DOMException("Failed to execute 'appendChild' on 'Node': Only one element on document allowed.", "HierarchyRequestError");
+  }
   if (target) {
     if (options?.prepend) target.insertBefore(el, target.firstChild);
     else target.appendChild(el);
@@ -114,7 +117,8 @@ export function installObsidianDom(): void {
   define(nodeProto, "instanceOf", function (this: Node, type: new (...args: never[]) => unknown) {
     return this instanceof type;
   });
-  define(Event.prototype as unknown as Record<string, unknown>, "instanceOf", function (this: Event, type: new (...args: never[]) => unknown) {
+  // Obsidian adds this to UI events and nodes only: a plain `new Event()` has none.
+  define(UIEvent.prototype as unknown as Record<string, unknown>, "instanceOf", function (this: Event, type: new (...args: never[]) => unknown) {
     return this instanceof type;
   });
 
@@ -192,6 +196,8 @@ export function installObsidianDom(): void {
     return fragment;
   };
   globals.activeDocument = document;
+  // Obsidian's way from a document to its window, which has the global helpers.
+  Object.defineProperty(document, "win", { configurable: true, value: window });
   globals.activeWindow = window;
 }
 

@@ -109,6 +109,18 @@ describe("composer queue", () => {
     expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
   });
 
+  it("the attach button opens the note list while a draft is queued", async () => {
+    gateway = await useGateway([held(text("Held for attach.")), text("Attach answer.")], { newConversation: false });
+    await submitComposer("attach queue prompt");
+    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
+    await queue("see this");
+    await $('button[aria-label="Attach a note (@)"]').click();
+    await expectUserSees(".agentic-chat-autocomplete-item");
+    await browser.keys("Escape");
+    gateway.release();
+    await waitForIdle(10_000);
+  });
+
   it("A01-M27: ArrowUp recall updates the queued chip preview to the recalled text", async () => {
     gateway = await useGateway([held(text("Held for recall."))], { newConversation: false });
     await submitComposer("history recall prompt");
