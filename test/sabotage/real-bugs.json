@@ -4570,5 +4570,14 @@
     "path": "src/ui/chat-view.ts",
     "old": "(\"isComposing\" in inputEvent && inputEvent.isComposing)) return;",
     "new": "((inputEvent as UIEvent).instanceOf(InputEvent) && (inputEvent as InputEvent).isComposing)) return;"
+  },
+  {
+    "id": "SESS-first-turn-tab-lost",
+    "claim": "SESS-12",
+    "fix": "chaos fuzz 2026-12-27",
+    "bug": "a new tab vanished when the plugin reloaded during its first turn: its message count still read 0.",
+    "path": "src/agent/agent-event-handler.ts",
+    "old": "  if (userSaid || event.type === \"agent_end\"",
+    "new": "  if (event.type === \"agent_end\""
   }
 ]
