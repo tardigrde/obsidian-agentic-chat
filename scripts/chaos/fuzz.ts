@@ -110,9 +110,15 @@ export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
   let answer = 0;
   let calls = 0;
   // Real providers give every call its own id, and the step rows are keyed by it.
-  const id = (): { id: string } => ({ id: `call_${(calls += 1)}_fuzz` });
+  const id = (): { id: string } => {
+    calls += 1;
+    return { id: `call_${calls}_fuzz` };
+  };
   // The mark tells one answer from the next, so a check can count it in a request.
-  const marked = (body: string): string => `${body} ans-${(answer += 1)}-mark`;
+  const marked = (body: string): string => {
+    answer += 1;
+    return `${body} ans-${answer}-mark`;
+  };
   const makers: Array<() => GatewayTurn> = [
     () => text(marked("Done. Here is a short answer.")),
     () => text(marked("# Plan\n\n| Note | Words |\n|---|---|\n| [[Welcome]] | 12 |\n\n```ts\nconst value = 'a very long line of code '.repeat(20);\n```\n\n- one\n- two")),
