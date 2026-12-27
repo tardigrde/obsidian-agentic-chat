@@ -233,6 +233,13 @@ describe("explorer view and prompt", () => {
     expect(matchSelectOption(options, "Nope")).toBe(-1);
   });
 
+  it("picks a long option by its shown start only when one option has it", () => {
+    const shared = "Anthropic Claude with a very long name, ";
+    const options = [{ text: `${shared}first`, value: "a" }, { text: `${shared}second`, value: "b" }, { text: "A different option whose name is also long enough", value: "c" }];
+    expect(matchSelectOption(options, shared.slice(0, 40))).toBe(-1);
+    expect(matchSelectOption(options, "A different option whose name is also long enough".slice(0, 40))).toBe(2);
+  });
+
   it("never matches a disabled option", () => {
     // Witness: the driver used to set node.value to a disabled option, which a
     // real user cannot pick.

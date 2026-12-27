@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { chatSnapshot } from "../e2e/chaos/page-probe";
 import type { ExplorerAction } from "../../scripts/chaos/explorer-core";
 import {
   lostMessage,
@@ -12,6 +13,14 @@ import {
   type ChatSnapshot,
   type VaultState,
 } from "../../scripts/chaos/oracles";
+
+it("reads a turn with a queued message as still running, as the step checks do", () => {
+  const send = { getAttribute: () => "queue" };
+  const view = { classList: { contains: () => false }, querySelector: () => send, querySelectorAll: () => [] };
+  vi.stubGlobal("document", { querySelector: () => view });
+  expect(chatSnapshot().running).toBe(true);
+  vi.unstubAllGlobals();
+});
 
 const oracles = (log: OracleLog, ...views: Array<Partial<typeof NO_FACTS>>): string[][] =>
   views.map((view) => log.check([{ ...NO_FACTS, ...view }]).map((finding) => finding.oracle));
@@ -110,6 +119,8 @@ describe("chaos approval check", () => {
       JSON.stringify({ type: "message" }),
     ];
     expect(unaskedToolWrites([fine.join("\n")], since, [])).toEqual([]);
+    // A download records no diff.
+    expect(unaskedToolWrites([line({ toolName: "download_file", diff: undefined })], since, [])).toMatchObject([{ oracle: "unapproved-write" }]);
   });
 
   const vault = (patch: Partial<VaultState> = {}): VaultState => ({ files: { "a.md": "1:5" }, asks: true, allowedCards: 0, ...patch });

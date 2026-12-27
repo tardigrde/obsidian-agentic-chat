@@ -354,8 +354,11 @@ export function matchSelectOption(
   if (byText >= 0) return byText;
   const byValue = options.findIndex((option) => !option.disabled && option.value === wanted);
   if (byValue >= 0 || wanted.length < SHOWN_OPTION_CHARS) return byValue;
-  // The probe shows the first characters of a long option, with its spaces collapsed.
-  return options.findIndex((option) => !option.disabled && option.text.replace(/\s+/g, " ").trim().toLowerCase().startsWith(target));
+  // The probe shows the first characters of a long option, with its spaces collapsed. Two that
+  // start the same cannot be told apart, so neither is picked.
+  const starts = (text: string): boolean => text.replace(/\s+/g, " ").trim().toLowerCase().startsWith(target);
+  const matches = options.flatMap((option, index) => (!option.disabled && starts(option.text) ? [index] : []));
+  return matches.length === 1 ? matches[0] : -1;
 }
 
 const SHOWN_OPTION_CHARS = 40;

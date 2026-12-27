@@ -373,7 +373,8 @@ export function collectFacts(): PageFacts {
   const covered: string[] = [];
   for (const element of Array.from(document.querySelectorAll<HTMLElement>("[data-chaos-ref]"))) {
     if (!ours(element)) continue;
-    if (element.matches("button, [role=button], .clickable-icon") && !name(element) && !element.getAttribute("aria-labelledby")) unlabeled.push(where(element));
+    // Obsidian adds its own copy button, without a name, to every code block it renders.
+    if (element.matches("button:not(.copy-code-button), [role=button], .clickable-icon") && !name(element) && !element.getAttribute("aria-labelledby")) unlabeled.push(where(element));
     const rect = element.getBoundingClientRect();
     const byWindow = paneFits || !view?.contains(element);
     let left = byWindow ? Math.max(rect.left, 0) : rect.left;
@@ -448,7 +449,9 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
   return {
     user: texts('[data-ac="user-message"]'),
     assistant: texts('[data-ac="assistant-text"]'),
-    running: view?.classList.contains("is-turn-running") === true,
+    // The same test as the step checks and the driver: a turn with a queued message still runs.
+    running:
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
   };
 }
 
