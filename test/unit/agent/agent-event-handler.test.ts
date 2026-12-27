@@ -62,12 +62,13 @@ describe("handleAgentRuntimeEvent", () => {
     expect(events).toEqual(["record-message:toolResult", "enforce-cap", "emit:message_end"]);
   });
 
-  it("does not enforce the spend cap for user message_end events", async () => {
+  it("saves a user message, then reads the conversation's info again, and enforces no spend cap", async () => {
     const events: string[] = [];
 
     await handleAgentRuntimeEvent({ type: "message_end", message: userMessage() }, options(events));
 
-    expect(events).toEqual(["record-message:user", "emit:message_end"]);
+    // Without the new info a new chat still counts as empty, and a reload would drop its tab.
+    expect(events).toEqual(["record-message:user", "emit:message_end", "refresh-session", "notify"]);
   });
 
   it("enforces the spend cap after tool execution end events", async () => {
