@@ -44,7 +44,9 @@ export async function handleAgentRuntimeEvent(event: AgentEvent, options: AgentE
   }
 
   options.emitEvent(event);
-  if (event.type === "agent_end" || event.type === "agent_start") {
+  // A saved user message makes a new chat one that a reload must keep, so its info is read again.
+  const userSaid = event.type === "message_end" && event.message.role === "user";
+  if (userSaid || event.type === "agent_end" || event.type === "agent_start") {
     if (options.hasActiveSession()) options.refreshActiveSessionInfo();
     options.notifyChange();
   }

@@ -27,6 +27,15 @@ async function openTabs(): Promise<{ paths: string[]; active: number }> {
   }, VIEW);
 }
 
+async function reloadPlugin(): Promise<void> {
+  await browser.executeObsidian(async ({ app }) => {
+    const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+    await plugins.disablePlugin("agentic-chat");
+    await plugins.enablePlugin("agentic-chat");
+  });
+  await openChat();
+}
+
 async function newConversation(): Promise<void> {
   await browser.executeObsidianCommand("agentic-chat:new-conversation");
   await waitForIdle();
@@ -122,6 +131,31 @@ describe("waiting, not-run changes, and tabs", function () {
     await expectUserSees('.agentic-chat-source-chip[title="E2E-n#2.md"]');
   });
 
+  it("brings back a new tab whose first turn still waits for approval when the plugin reloads", async function () {
+    await newConversation();
+    await useGateway([text("First tab answer."), tool("write", { path: "E2E-First-Turn.md", content: "x" }), text("After.")]);
+    await ask("A first tab question", "First tab answer.");
+    await $('button[aria-label="New tab"]').click();
+    await submitComposer("Write the first turn note");
+    await waitForApproval();
+    const before = await openTabs();
+    expect(before.paths).toHaveLength(2);
+
+    await reloadPlugin();
+
+    await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
+      timeout: 10_000,
+      timeoutMsg: `the waiting tab did not come back: ${JSON.stringify(await openTabs())}`,
+    });
+    expect(await openTabs()).toEqual(before);
+    await waitForTranscript("Write the first turn note");
+    // Leave one tab open for the next test.
+    await browser.executeObsidian(({ app }, viewType) => {
+      const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as { chatTabs: { closeTab(index: number): void; activeIndexValue: number } };
+      view.chatTabs.closeTab(view.chatTabs.activeIndexValue);
+    }, VIEW);
+  });
+
   it("opens a conversation from history in a new tab, and brings the tabs back after a reload", async function () {
     await useGateway([text("Answer about apples."), text("Answer about pears.")]);
     await ask("Tell me about apples", "Answer about apples.");
@@ -141,12 +175,7 @@ describe("waiting, not-run changes, and tabs", function () {
     await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
     expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
 
-    await browser.executeObsidian(async ({ app }) => {
-      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
-      await plugins.disablePlugin("agentic-chat");
-      await plugins.enablePlugin("agentic-chat");
-    });
-    await openChat();
+    await reloadPlugin();
 
     await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
       timeout: 10_000,
