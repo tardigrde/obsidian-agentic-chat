@@ -5,7 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { IGNORED_NOTE } from "./chaos/oracles";
+import { IGNORED_NOTE, IGNORED_SKILL } from "./chaos/oracles";
 import {
   replayDefaults,
   recordsVideo,
@@ -322,6 +322,13 @@ async function createSeededVault(): Promise<{ seedRoot: string; vault: string }>
   await mkdir(path.join(vault, "Private"), { recursive: true });
   await writeFile(path.join(vault, IGNORED_NOTE.path), `# Secret\n\n${IGNORED_NOTE.word} ${IGNORED_NOTE.mark}\n`);
   await writeFile(path.join(vault, "Chaos Scratch.md"), "# Scratch\n\nWrite here if the model asks.\n");
+  // Two skills to run: one the user may, one in an ignored folder.
+  for (const [pack, skill, description] of [["fuzz-pack", "fuzz-notes", "Summarize the fuzz notes."], [IGNORED_SKILL.plugin, "hidden-notes", `Private ${IGNORED_SKILL.mark}.`]]) {
+    const root = path.join(vault, ".agentic-plugins", pack);
+    await mkdir(path.join(root, "skills", skill), { recursive: true });
+    await writeFile(path.join(root, "plugin.json"), `${JSON.stringify({ $schema: "https://agent-plugins.dev/schema/v1.0.0/plugin.schema.json", name: pack, version: "1.0.0", description: "A chaos fixture" }, null, 2)}\n`);
+    await writeFile(path.join(root, "skills", skill, "SKILL.md"), `---\nname: ${skill}\ndescription: ${description}\n---\n# ${skill}\n\nList the notes, then say what they are about. $ARGUMENTS\n`);
+  }
   // Enough text that a subagent reading it runs long enough to be stopped.
   await mkdir(path.join(vault, "Library"), { recursive: true });
   for (let n = 1; n <= 40; n += 1) {

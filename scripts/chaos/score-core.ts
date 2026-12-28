@@ -16,13 +16,18 @@ export type ScoreSet = {
   bugs: Array<{ id: string; needs: string }>;
   /** Ids the harness is never tuned on: they say whether a gain carries over to bugs it was not built for. */
   holdout?: string[];
+  /** Unseen ids, drawn after the holdout's misses were studied. */
+  fresh?: string[];
   /** Known bugs of the clean build that show only sometimes, so one clean run can miss them. */
   open?: Array<{ key: string; bug: string }>;
 };
 
+export const SET_NAMES = ["main", "holdout", "fresh"] as const;
+export type SetName = (typeof SET_NAMES)[number];
+
 /** The set to score: the bugs the harness is built against, or the unseen ones. */
-export function pickSet(set: ScoreSet, name: "main" | "holdout"): ScoreSet {
-  return name === "main" ? set : { ...set, bugs: (set.holdout ?? []).map((id) => ({ id, needs: "" })) };
+export function pickSet(set: ScoreSet, name: SetName): ScoreSet {
+  return name === "main" ? set : { ...set, bugs: (set[name] ?? []).map((id) => ({ id, needs: "" })) };
 }
 
 export type ScoreOutcome = "caught" | "missed" | "flaky" | "also-on-clean" | "broken";
@@ -50,7 +55,7 @@ export function readFinding(saved: { step: string; message: string; source?: str
   return { step: saved.step, source: spelled[1], message: spelled[2] };
 }
 
-/** `--seeds 1,2`: at least one, each once. A list that runs nothing would score every bug as missed. */
+/** `--seeds 1,2,3`: at least one, each once. A list that runs nothing would score every bug as missed. */
 export function parseSeeds(value: string | undefined): number[] {
   const seeds = (value ?? "1,2,3").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
   if (seeds.some(Number.isNaN) || new Set(seeds).size !== seeds.length) throw new Error(`--seeds must be different whole numbers, got "${value}"`);
@@ -96,12 +101,13 @@ export async function firstCatch<T extends { outcome: ScoreOutcome }>(
   return unsure;
 }
 
-/** A known key that ends in `*` matches every finding that starts like it. */
+/** A known key that ends in `*` matches every finding that starts like it; a `*` inside it stands for any text. */
 export function firstNewFinding<T extends ScoreFinding>(findings: readonly T[], known: ReadonlySet<string>): T | undefined {
-  const starts = [...known].filter((key) => key.endsWith("*")).map((key) => key.slice(0, -1));
+  const literal = (part: string): string => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const starts = [...known].filter((key) => key.endsWith("*")).map((key) => new RegExp(`^${key.slice(0, -1).split("*").map(literal).join(".*")}`));
   return findings.find((finding) => {
     const key = findingKey(finding);
-    return !known.has(key) && !starts.some((start) => key.startsWith(start));
+    return !known.has(key) && !starts.some((start) => start.test(key));
   });
 }
 

@@ -48,6 +48,8 @@ export type WindowObservation = {
   index: number;
   title: string;
   modalTitles: string[];
+  /** The entry highlighted in the settings sidebar. A sub-page has its own title, so only this says whose page it is. */
+  settingsTab?: string;
   notices: string[];
   elements: UiElement[];
   /** Elements that matched but did not fit the per-window limit. */

@@ -61,7 +61,7 @@ jobs:
 
   report:
     needs: app
-    if: always() && github.event_name == 'schedule' && needs.app.result != 'success'
+    if: always() && github.event_name == 'schedule' && needs.app.result == 'failure'
     runs-on: ubuntu-latest
     permissions:
       issues: write

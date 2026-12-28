@@ -22,6 +22,7 @@ export type ProbeSettings = {
   approval?: { perTool?: Record<string, string> };
   web?: { enabled?: boolean };
   ignoredGlobs?: string;
+  plugins?: { folder: string; enabled: Record<string, boolean> };
 };
 
 export async function configurePlugin(patch: ProbeSettings): Promise<void> {
@@ -41,7 +42,7 @@ export async function configurePlugin(patch: ProbeSettings): Promise<void> {
     };
 
     for (const [key, value] of Object.entries(next)) {
-      if ((key === "approval" || key === "web") && value && typeof value === "object") {
+      if ((key === "approval" || key === "web" || key === "plugins") && value && typeof value === "object") {
         settings[key] = { ...(settings[key] ?? {}), ...(value as Record<string, unknown>) };
       } else {
         settings[key] = value;

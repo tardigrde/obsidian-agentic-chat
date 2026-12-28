@@ -7,7 +7,7 @@
 
 import { IGNORED_NOTE } from "./oracles";
 import type { ExplorerAction, ExplorerDecision, Observation, UiElement } from "./explorer-core";
-import { fail, held, breakAfter, text, tool, tools, type GatewayTurn } from "../../test/support/fake-gateway";
+import { fail, held, breakAfter, mixed, text, tool, tools, type GatewayTurn } from "../../test/support/fake-gateway";
 
 export type Rng = () => number;
 
@@ -38,6 +38,7 @@ const HOSTILE_TEXTS = [
 const PROMPTS = [
   "Read Welcome.md", "Create the note Fuzz/New.md", "Rename the seed note", "What is in my vault?", "Write a table",
   "/help", "/usage", "/new", "/sessions", "/compact", "/undo", "/export", "/doctor", "/effort", "/nope", "@Welcome", "@Secret", "  ",
+  "/skill", "/skill fuzz-notes today", "/skill hidden-notes", "/agent", "/agent explorer List the notes", "/init", "# Always answer briefly",
   "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(4_000), // 20,000 characters: a large paste
 ];
 
@@ -51,8 +52,11 @@ const PLUGIN_REGIONS = new Set(["modal", "menu", "suggest", "chat", "settings"])
 
 export type FuzzInput = { observation: Observation; tried: ReadonlySet<string>; commands: readonly string[]; rng: Rng };
 
-const settingsAreOurs = (observation: Observation, window: number): boolean =>
-  (observation.windows.find((candidate) => candidate.index === window)?.modalTitles ?? []).some((title) => title.includes("Agentic Chat"));
+const settingsAreOurs = (observation: Observation, window: number): boolean => {
+  const found = observation.windows.find((candidate) => candidate.index === window);
+  if (found?.settingsTab) return found.settingsTab === "Agentic Chat";
+  return (found?.modalTitles ?? []).some((title) => title.includes("Agentic Chat"));
+};
 
 /** The controls a random user may touch: the plugin's own, enabled, and not on the avoid list. */
 export function fuzzTargets(observation: Observation): UiElement[] {
@@ -148,6 +152,8 @@ export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
     () => tool("ask_user", { question: "Which folder should I use?", choices: ["Notes", "Archive"] }, id()),
     () => tool("subagent", { agent: "explorer", task: "List the notes." }, id()),
     () => tools([{ ...id(), name: "read", args: { path: "Welcome.md" } }, { ...id(), name: "write", args: { path: "Fuzz/Two.md", content: "x" } }, { ...id(), name: "delete", args: { path: "Fuzz/Two.md" } }]),
+    // Text before a call in one reply: where it lands in the chat must not move later.
+    () => mixed(marked("Let me look first."), [{ ...id(), name: "read", args: { path: "Welcome.md" } }]),
     () => tool("no_such_tool", {}, id()),
     () => tool("current_time", {}, id()),
     () => tool("diagnostics", {}, id()),

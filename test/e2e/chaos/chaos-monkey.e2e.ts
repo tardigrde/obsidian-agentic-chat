@@ -9,7 +9,7 @@ import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
 import { fuzzTurns, MCP_STUB_SERVER, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
 import { lostKept, startSessions, startState, type StartSession } from "../../../scripts/chaos/start-state";
-import { IGNORED_NOTE } from "../../../scripts/chaos/oracles";
+import { IGNORED_NOTE, IGNORED_SKILL } from "../../../scripts/chaos/oracles";
 import { FakeGateway, listenGateway } from "../../support/fake-gateway";
 import { EXPERIMENTS } from "../../../src/experiments";
 import { startMcpStub } from "../support/mcp-stub";
@@ -236,7 +236,8 @@ describe("chaos monkey live driver", function () {
         openaiCompatibleApiFormat: "chat-completions",
         approval: { perTool: {} },
         web: { enabled: false },
-        ignoredGlobs: IGNORED_NOTE.rule,
+        ignoredGlobs: `${IGNORED_NOTE.rule}\n${IGNORED_SKILL.rule}`,
+        plugins: { folder: ".agentic-plugins", enabled: { "fuzz-pack": true, [IGNORED_SKILL.plugin]: true } },
       });
       await turnOnExperiments();
       const stub = await startMcpStub();

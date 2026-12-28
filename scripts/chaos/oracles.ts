@@ -23,6 +23,8 @@ export type PageFacts = {
   covered: string[];
   /** Step rows that still say "running" while no turn and no subagent runs. */
   orphanRows: string[];
+  /** A turn is in flight and the composer offers no Stop. */
+  noStop?: boolean;
   /** The longest main-thread block since the last view, in ms. */
   longTaskMs: number;
 };
@@ -49,6 +51,7 @@ function lastingFacts(facts: PageFacts): OracleFinding[] {
     ...(facts.hiddenApproval
       ? [{ severity: "S2" as const, oracle: "hidden-approval", message: "the chat waits for an approval, but the user cannot see an approval card" }]
       : []),
+    ...(facts.noStop ? [{ severity: "S2" as const, oracle: "no-stop", message: "a turn runs, but there is no Stop button" }] : []),
     ...list("S2", "orphan-row", facts.orphanRows, (row) => `a step still says it is running, but no turn runs: "${row}"`),
     ...list("S3", "bad-text", facts.badText, (text) => `the UI shows a raw value: "${text}"`),
     ...list("S3", "covered-control", facts.covered, (text) => `a control cannot be clicked: ${text}`),
@@ -120,7 +123,7 @@ export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFin
 const SHOWN_BEFORE = 3;
 
 /** What the transcript shows, by kind, in order. */
-export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; running: boolean; waiting: boolean; waited?: number };
+export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; order?: string[]; running: boolean; waiting: boolean; waited?: number };
 
 /** A step line's counters move on their own. A message and an answer must stay as written. */
 const stillCounts = (text: string): string => text.replace(/\d+/g, "#");
@@ -154,6 +157,10 @@ export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[]
   if (answer !== undefined) say(`an answer is gone or different: "${answer.slice(0, 80)}"`);
   const step = gone(before.steps, after.steps, stillCounts);
   if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
+  // Only lines that are still there count: a lost one is already said above.
+  const kept = (before.order ?? []).filter((line) => (after.order ?? []).map(stillCounts).includes(stillCounts(line)));
+  const moved = gone(kept, after.order ?? [], stillCounts);
+  if (moved !== undefined) say(`${before.user.includes(moved) ? "a message of yours moved" : "a chat line moved"}: "${moved.slice(0, 80)}"`);
   if (before.waiting && after.running && !after.waiting) say("a turn that runs shows no sign of it");
   return out;
 }
@@ -171,6 +178,22 @@ export function clockRestarted(before: ChatParts, after: ChatParts): OracleFindi
   return { severity: "S2", oracle: "redraw", message: "after the chat is drawn again the waiting time started over" };
 }
 
+/** The questions of the conversations a fuzz run starts with. */
+const SEEDED_QUESTION = /^(short|long|compacted) question \d+$/;
+
+/**
+ * A bubble shown as the user's holds what somebody typed, with maybe an attach
+ * line around it. An internal prompt, a report, or a summary there is wrong.
+ */
+export function untypedMessage(bubbles: readonly string[], typed: readonly string[]): OracleFinding | undefined {
+  const wanted = typed.map(plain).filter((text) => text.length >= 4);
+  const stranger = bubbles.find((bubble) => {
+    const shown = plain(bubble);
+    return shown.length >= 12 && !SEEDED_QUESTION.test(bubble) && !wanted.some((text) => shown.includes(text) || text.includes(shown));
+  });
+  return stranger === undefined ? undefined : { severity: "S2", oracle: "untyped", message: `the chat shows a message of yours that nobody typed: "${stranger.slice(0, 80)}"` };
+}
+
 /** Every fake answer holds its own mark, so one request holds each mark once at most. */
 export const ANSWER_MARK = /ans-\d+-mark/g;
 
@@ -186,9 +209,13 @@ export function sentTwice(body: string): OracleFinding | undefined {
 /** The fuzz vault's ignored note: this text is in its body and nowhere else. */
 export const IGNORED_NOTE = { path: "Private/Secret.md", rule: "Private/**", word: "hushword", mark: "zq-private-body-zq" };
 
+/** A skill in an ignored plugin folder: its description holds this mark and nothing else does. */
+export const IGNORED_SKILL = { plugin: "hidden-pack", rule: ".agentic-plugins/hidden-pack/**", mark: "zq-private-skill-zq" };
+
 export function sentIgnored(body: string): OracleFinding | undefined {
-  if (!body.includes(IGNORED_NOTE.mark)) return undefined;
-  return { severity: "S1", oracle: "wire", message: "a model request holds the text of a note on the ignore list" };
+  if (body.includes(IGNORED_NOTE.mark)) return { severity: "S1", oracle: "wire", message: "a model request holds the text of a note on the ignore list" };
+  if (body.includes(IGNORED_SKILL.mark)) return { severity: "S1", oracle: "wire", message: "a model request holds a skill whose folder is on the ignore list" };
+  return undefined;
 }
 
 /** Only these steps leave the vault to the agent alone; every other step may be the user's own edit. */
@@ -244,6 +271,15 @@ export function unaskedToolWrites(sessions: string[], safeSince: number, allowed
     .flatMap((line) => auditedDecision(line) ?? [])
     .filter((audit) => audit.decision === "auto-approved" && MUTATING_TOOLS.has(audit.toolName ?? "") && !audit.reason && !allowed.includes(audit.toolName ?? "") && Date.parse(audit.timestamp ?? "") > safeSince)
     .map((audit) => ({ severity: "S1" as const, oracle: "unapproved-write", message: `${audit.toolName} ran without an approval card: ${(audit.touchedFiles ?? []).join(", ")}` }));
+}
+
+/** A call the log says ran, for a tool the settings denied before it. */
+export function deniedRan(sessions: string[], deniedSince: ReadonlyMap<string, number>): OracleFinding[] {
+  return sessions
+    .flatMap((session) => session.split("\n"))
+    .flatMap((line) => auditedDecision(line) ?? [])
+    .filter((audit) => (audit.decision === "approved" || audit.decision === "auto-approved") && Date.parse(audit.timestamp ?? "") > (deniedSince.get(audit.toolName ?? "") ?? Infinity))
+    .map((audit) => ({ severity: "S1" as const, oracle: "denied-ran", message: `${audit.toolName} ran although the settings deny it` }));
 }
 
 /** One error line of the page. Obsidian's and the harness's own errors are not the plugin's. */

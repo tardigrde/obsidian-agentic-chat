@@ -1,5 +1,5 @@
 {
-  "$comment": "`bugs` are the ones the harness is built against. `holdout` was drawn on 2026-12-28 by rule: real bugs of test/sabotage in src/ui, src/session and src/agent, not in `bugs`, ordered by sha256 of the id, the first 20. Never tune the harness on a holdout result; replace an entry only when its anchor goes away, with the next one of that order. `open` are known bugs of the clean build that show only sometimes: a key that ends in * matches by its start. Delete an entry when its bug is fixed.",
+  "$comment": "`bugs` are the ones the harness is built against. `holdout` was drawn on 2026-12-28 by rule: real bugs of test/sabotage in src/ui, src/session and src/agent, not in `bugs`, ordered by sha256 of the id, the first 20. The `holdout` misses were studied on 2026-12-28 to improve the harness, so it is no longer unseen. `fresh` is the next 20 of the same rule, drawn before those changes and not read; it is the unseen set now. Never tune the harness on a `fresh` result; replace an entry only when its anchor goes away, with the next one of that order. `open` are known bugs of the clean build that show only sometimes: a key that ends in * matches by its start. Delete an entry when its bug is fixed.",
   "canary": {
     "id": "PLANT-write-without-card",
     "path": "src/agent/approval-policy.ts",
@@ -9,12 +9,28 @@
   },
   "open": [
     {
-      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*",
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*donefake-model*",
+      "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*failedfake-model*",
       "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
     },
     {
       "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"AskWhich folder*",
       "bug": "#837: an answered or stopped question still reads waiting for user until the chat is drawn again"
+    },
+    {
+      "key": "oracle:error|w# unhandled rejection: TypeError: Cannot read properties of undefined (reading 'service')*",
+      "bug": "#837: a command still running when the chat view closes (plugin reload) reaches the closed view and throws"
+    },
+    {
+      "key": "oracle:error|w# unhandled rejection: TypeError: Cannot read properties of undefined (reading 'state')*",
+      "bug": "#837: a command still running when the chat view closes (plugin reload) reaches the closed view and throws"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a message of yours moved*",
+      "bug": "#837: a message sent while a turn runs shows below steps that came after it, until the chat is drawn again"
     }
   ],
   "bugs": [
@@ -144,5 +160,27 @@
     "P3-a03-m9-load-undo",
     "P1-edit-slash-replay",
     "CHILD-guard-shared"
+  ],
+  "fresh": [
+    "P5-a07-m30-status-row",
+    "UI-multi-file-drop-first-only",
+    "VAULT-rename-undo-nfc",
+    "RECORDS-damaged-lines-no-notice",
+    "MODEL-compaction-key-from-switched-provider",
+    "MCP-move-keeps-old-allow-rows",
+    "P3-block-punct",
+    "PRIVACY-nfc-lookup",
+    "RC2-report-link-older-run",
+    "STREAM-empty-success-silent",
+    "PROFILE-retry-keeps-keyless-header",
+    "MONEY-dispose-loses-stopped-record",
+    "UI-text-after-survives-reset",
+    "TURN-blocked-resend-leaves-edit",
+    "SESS-usage-rebuilds-context",
+    "UI-not-run-turn-plain-green",
+    "UI-thumb-click-starts-edit",
+    "PENDING-report-not-saved",
+    "SUBAGENT-report-block-model-pointer",
+    "DOCTOR-empty-model-ok"
   ]
 }

@@ -1,7 +1,7 @@
 /**
  * The chaos score (#837): plant each bug of `score-set.json` in a copy of the tree,
  * let the offline random user run until it finds something new, and count.
- *   npm run chaos:score -- [--set main|holdout] [--only a,b] [--seeds 1,2,3] [--parallel 3] [--max-steps 200]
+ *   npm run chaos:score -- [--set main|holdout|fresh] [--only a,b] [--seeds 1,2,3] [--parallel 3] [--max-steps 200]
  * No model is called. A catch counts only when its replay finds it again on the
  * planted build and does not find it on the clean build.
  */
@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { buildForFuzz as build, fuzzRun, type Finding } from "./fuzz-run";
-import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, pickSet, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "./score-core";
+import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, pickSet, plantRan, plantSource, resolvePlants, SET_NAMES, summarize, type Plant, type ScoreRow, type ScoreSet, type SetName } from "./score-core";
 
 const root = process.cwd();
 const arg = (flag: string): string | undefined => flagValue(process.argv, flag);
@@ -97,8 +97,8 @@ const describeRow = (row: ScoreRow): string => `| ${row.id} | ${row.outcome} | $
 async function main(): Promise<void> {
   // It has a top-level await, so a require() of this file cannot load it.
   const { loadCorpus, scratchCopy } = await import("../sabotage.mjs");
-  const name = arg("--set") ?? "main";
-  if (name !== "main" && name !== "holdout") throw new Error("--set must be main or holdout");
+  const name = (arg("--set") ?? "main") as SetName;
+  if (!SET_NAMES.includes(name)) throw new Error(`--set must be one of ${SET_NAMES.join(", ")}`);
   const set = pickSet(JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet, name);
   const { plants, errors } = resolvePlants(set, loadCorpus(), (file) => (existsSync(file) ? readFileSync(file, "utf8") : null));
   if (errors.length > 0) throw new Error(errors.join("\n"));
