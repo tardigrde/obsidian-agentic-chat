@@ -118,7 +118,7 @@ describe("chaos score", () => {
 
 describe("the score set", () => {
   const set = JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet;
-  const subagentRow = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "Subagentexplorer: List the notes.done"' };
+  const subagentRow = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "Subagentexplorer: List the notes.donefake-model · default"' };
 
   it("never counts a known open bug that shows only sometimes, and still counts the others of its check", () => {
     const known = new Set((set.open ?? []).map((entry) => entry.key));
