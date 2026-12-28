@@ -301,7 +301,9 @@ export class ChatView extends ItemView {
     return this.composer.pushAttachment(entry);
   }
 
+  // A send or command can finish after the view closed (plugin reload): no tab is left to draw.
   private renderChips(): void {
+    if (this.closed) return;
     this.composer.renderChips();
   }
 
@@ -663,6 +665,7 @@ export class ChatView extends ItemView {
         // The artifact store owns the path and the file the button reads (#783).
         artifactPath: (artifactId) => this.service.artifactPath(artifactId),
         isSubagentRunning: (childId) => this.service.isSubagentRunning(childId),
+        subagentReports: () => this.service.subagentReports(),
         loadSubagentTimeline: async (artifactId) => {
           const parsed: unknown = JSON.parse(await this.service.readArtifactText(artifactId));
           return Array.isArray(parsed) ? (parsed as SubagentTranscriptEntry[]) : [];
@@ -802,6 +805,7 @@ export class ChatView extends ItemView {
   }
 
   private syncChrome(): void {
+    if (this.closed) return;
     this.chrome.syncChrome();
     this.transcript.setRetryNotice(this.service.getRetryNotice());
     refreshTranscriptOnCompactionRecord(this);
@@ -948,6 +952,7 @@ export class ChatView extends ItemView {
   }
 
   private showServiceError(): void {
+    if (this.closed) return;
     // A failed model call shows in its assistant bubble; the panel is only for
     // errors that belong to no message (#426 item 8).
     const error = this.service.getError({ turns: false });

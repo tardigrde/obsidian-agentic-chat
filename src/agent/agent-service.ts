@@ -1074,6 +1074,10 @@ export class AgentService {
     return this.subagents.registry.isRunning(childId);
   }
 
+  subagentReports(): AgentMessage[] {
+    return this.reports.knownReports();
+  }
+
   /** Live status of background children, for their rows (U5 #1). */
   onSubagentUpdate(listener: (toolCallId: string, details: SubagentDetails) => void): () => void {
     return this.listeners.onSubagentUpdate(listener);

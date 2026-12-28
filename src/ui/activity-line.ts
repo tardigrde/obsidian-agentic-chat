@@ -252,6 +252,8 @@ export class ActivityLine {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);
       if (children.length > 0) this.childView(step).update(children[0]);
     }
+    // The waiting block ends with the call: a chat drawn from its history has none.
+    step.detail.querySelector(".agentic-chat-step-ask-user")?.remove();
     if (step.name === "run_script") renderScriptRunStep(step.detail, (resultObject as { details?: unknown } | undefined)?.details);
     step.status = failed ? "error" : "done";
     step.row.removeClass("is-running");

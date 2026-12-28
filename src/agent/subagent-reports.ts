@@ -256,6 +256,8 @@ export class SubagentReportDelivery {
   private pending: PendingReport[] = [];
   /** The session file each report run belongs to, captured before any swap. */
   private readonly reportSessions = new Map<string, string | null>();
+  /** Every report of this conversation, delivered or not: a redraw reads a child's final state here. */
+  private readonly known = new Map<string, AgentMessage>();
   /** Set by a user Stop until the user sends again. */
   private paused = false;
 
@@ -267,7 +269,13 @@ export class SubagentReportDelivery {
 
   private bindReportSession(message: AgentMessage, sessionPath: string | null): void {
     const key = pendingReportKey(message);
-    if (key) this.reportSessions.set(key, sessionPath);
+    if (!key) return;
+    this.reportSessions.set(key, sessionPath);
+    if (sessionPath === this.activePath()) this.known.set(key, message);
+  }
+
+  knownReports(): AgentMessage[] {
+    return [...this.known.values()];
   }
 
   deliver(report: SubagentReport): void {
@@ -365,6 +373,7 @@ export class SubagentReportDelivery {
 
   /** The session was cleared or replaced: its waiting reports go with it (their files keep them). */
   reset(): void {
+    this.known.clear();
     this.pending = [];
     this.paused = false;
   }

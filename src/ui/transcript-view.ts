@@ -48,6 +48,7 @@ export interface TranscriptViewHost {
   loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   /** Whether a background child of this chat still runs; a replayed row without one is interrupted. */
   isSubagentRunning?(childId: string): boolean;
+  subagentReports?(): AgentMessage[];
   /** Whether the tab that owns this transcript has a turn in flight. */
   isStreaming?(): boolean;
   isWebEnabled?(): boolean;

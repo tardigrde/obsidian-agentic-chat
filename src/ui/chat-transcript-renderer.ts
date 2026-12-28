@@ -14,7 +14,7 @@ import {
   type ToolResultLite,
 } from "../agent/message-content";
 import { stripContextPreamble } from "../agent/prompt-context";
-import { isSubagentReportMessage } from "../agent/subagent-reports";
+import { isSubagentReportMessage, parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
 import { isSummaryMessage } from "../agent/compaction";
 import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
 import { promptDisplayText } from "./prompt-display";
@@ -30,6 +30,7 @@ interface TranscriptHistoryHost {
   isStreaming?(): boolean;
   isWebEnabled?(): boolean;
   isSubagentRunning?(childId: string): boolean;
+  subagentReports?(): AgentMessage[];
 }
 
 export interface TranscriptHistoryView {
@@ -171,6 +172,11 @@ function finishHistoryRender(
   liveSnapshot: { text: string; reasoning: string } | undefined,
 ): void {
   for (const stopped of unreportedStoppedChildren(problems, messages)) view.updateSubagent(stopped.toolCallId, stoppedChildDetails(stopped));
+  // A report still on its way to the transcript already says how its child ended.
+  for (const message of view.host.subagentReports?.() ?? []) {
+    const report = parseSubagentReport(messageText(message));
+    if (report) view.updateSubagent(report.toolCallId, reportChildDetails(report, reportText(report)));
+  }
   const isRunning = (childId: string) => view.host.isSubagentRunning?.(childId) ?? false;
   for (const segment of view.allSegments) segment.settleOrphanedChildren(isRunning);
   if (!streaming) view.finishTurn();
