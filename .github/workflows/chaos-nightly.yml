@@ -102,10 +102,13 @@ jobs:
           fi
           if [ -f "$added" ]; then
             # Added to the body as it is now, so an edit made during the run stays.
-            gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json body --jq .body > new.md
-            { echo; cat "$added"; } >> new.md
-            gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body-file new.md
-            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "New entries were added above by $RUN_URL"
+            gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' > new.md
+            # A job that is run again must not add its entries twice.
+            if ! grep -qxF "$(grep -m1 '^<!-- chaos:' "$added")" new.md; then
+              { echo; cat "$added"; } >> new.md
+              gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body-file new.md
+              gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "New entries were added above by $RUN_URL"
+            fi
           fi
           if [ "$RESULT" != success ]; then
             gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "The nightly fuzz did not finish: $RUN_URL"

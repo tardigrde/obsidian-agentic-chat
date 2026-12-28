@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildForFuzz, fuzzRun, type Finding, type Run } from "./fuzz-run";
-import { issueKey, issueWith, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "./nightly-core";
+import { confirm, issueKey, issueWith, knownKeys, nightSeeds, sameFinding, upToStep, type Confirmed } from "./nightly-core";
 import { flagValue, parseSeeds } from "./score-core";
 
 /** The most findings one night confirms: each costs several runs. */
@@ -48,32 +48,28 @@ async function inParallel<T>(items: readonly T[], work: (item: T) => Promise<voi
 }
 
 type Lead = { key: string; seed: number; run: Run; finding: Finding };
-type Outcome = { confirmed?: Confirmed; flaky?: string };
+type Outcome = { confirmed?: Confirmed; flaky?: string; notRun?: string };
 
-/** The finding on a replay of these decisions, or false when the replay does not run. */
+/** The finding on a replay of these decisions. Throws when there was no replay. */
 async function showsAgain(dir: string, lead: Lead, lines: readonly string[]): Promise<boolean> {
-  if (Date.now() >= deadline) return false;
+  if (Date.now() >= deadline) throw new Error("no time left");
   const source = path.join(dir, "decisions");
   mkdirSync(source, { recursive: true });
   writeFileSync(path.join(source, "explorer-decisions.jsonl"), `${lines.join("\n")}\n`);
   writeFileSync(path.join(source, "plan.json"), readFileSync(path.join(lead.run.dir, "plan.json"), "utf8"));
-  try {
-    const replay = await fuzzRun({ cwd: root, dir: path.join(dir, "replay"), maxSteps, source: { replay: source } });
-    return replay.findings.some((finding) => issueKey(finding) === lead.key);
-  } catch (error) {
-    say(`a replay did not run: ${error instanceof Error ? error.message : String(error)}`);
-    return false;
-  }
+  const replay = await fuzzRun({ cwd: root, dir: path.join(dir, "replay"), maxSteps, source: { replay: source } });
+  return sameFinding(replay.findings, lead.finding);
 }
 
-async function confirm(lead: Lead, index: number, commit: string): Promise<Outcome> {
+async function check(lead: Lead, index: number, commit: string): Promise<Outcome> {
   const dir = path.join(out, `finding-${index + 1}`);
-  const recorded = readFileSync(path.join(lead.run.dir, "explorer-decisions.jsonl"), "utf8").split("\n").filter(Boolean);
-  const all = upToStep(recorded, lead.finding.step);
-  if (!(await showsAgain(dir, lead, all))) return { flaky: `seed ${lead.seed} ${lead.finding.step}: ${lead.finding.message}` };
-  const decisions = await shrink(all, (kept) => showsAgain(dir, lead, kept), ATTEMPTS);
-  say(`finding ${index + 1}: ${all.length} steps shrunk to ${decisions.length}`);
-  return { confirmed: { key: lead.key, message: `[${lead.finding.source}] ${lead.finding.message}`, seed: lead.seed, step: lead.finding.step, commit, decisions } };
+  const recorded = (): string[] => upToStep(readFileSync(path.join(lead.run.dir, "explorer-decisions.jsonl"), "utf8").split("\n").filter(Boolean), lead.finding.step);
+  const verdict = await confirm(recorded, (lines) => showsAgain(dir, lead, lines), ATTEMPTS);
+  const name = `seed ${lead.seed} ${lead.finding.step}: ${lead.finding.message}`;
+  if ("notSeen" in verdict) return { flaky: name };
+  if ("notRun" in verdict) return { notRun: `${name} (${verdict.notRun})` };
+  say(`finding ${index + 1}: shrunk to ${verdict.steps.length} step(s)`);
+  return { confirmed: { key: lead.key, message: `[${lead.finding.source}] ${lead.finding.message}`, seed: lead.seed, step: lead.finding.step, commit, decisions: verdict.steps } };
 }
 
 async function main(): Promise<void> {
@@ -110,11 +106,12 @@ async function main(): Promise<void> {
   const outcomes: Outcome[] = [];
   const taken = [...leads.values()].slice(0, MAX_FINDINGS);
   await inParallel(taken.map((lead, index) => ({ lead, index })), async ({ lead, index }) => {
-    outcomes[index] = await confirm(lead, index, commit);
+    outcomes[index] = await check(lead, index, commit);
   });
 
   const confirmed = outcomes.flatMap((outcome) => outcome?.confirmed ?? []);
   const flaky = outcomes.flatMap((outcome) => outcome?.flaky ?? []);
+  const notRun = outcomes.flatMap((outcome) => outcome?.notRun ?? []);
   const next = issueWith(issue, confirmed);
   if (next.added > 0) {
     // The whole issue for a new one; only the new entries to add to the one that exists.
@@ -128,6 +125,7 @@ async function main(): Promise<void> {
     `${line}; ${Math.round((Date.now() - started) / 60_000)} min at ${commit}; seeds ${seeds.join(",")}; ${maxSteps} steps a run`,
     ...(confirmed.length > 0 ? ["", "## Confirmed", "", ...confirmed.map((entry) => `- seed ${entry.seed} ${entry.step}, ${entry.decisions.length} step(s): ${entry.message.replace(/\s+/g, " ").slice(0, 200)}`)] : []),
     ...(flaky.length > 0 ? ["", "## Not seen again on replay", "", ...flaky.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 200)}`)] : []),
+    ...(notRun.length > 0 ? ["", "## Not replayed", "", ...notRun.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 400)}`)] : []),
     ...(broken.length > 0 ? ["", "## Runs that did not finish", "", ...broken.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 300)}`)] : []),
   ].join("\n");
   writeFileSync(path.join(out, "report.md"), `${report}\n`);

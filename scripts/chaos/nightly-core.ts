@@ -79,8 +79,12 @@ function entry(finding: Confirmed): string {
   ].join("\n");
 }
 
-/** Only the marker and the message: what is left when the issue is full. */
-const shortEntry = (finding: Confirmed): string => [marker(finding.key), `- seed ${finding.seed}, step ${finding.step}: the issue is full, see the run's artifacts.`].join("\n");
+/** What is left when the issue is full: the steps stay in the run's artifacts, which expire. */
+const shortEntry = (finding: Confirmed): string =>
+  [marker(finding.key), `- seed ${finding.seed}, step ${finding.step}, at ${finding.commit}. The issue is full, so the steps are only in the run's artifacts.`, fenced(finding.message.slice(0, 200))].join("\n");
+
+/** The last size a body may have: GitHub takes 65,536 characters. */
+const HARD_LIMIT = 65_000;
 
 export function issueWith(body: string, found: readonly Confirmed[]): { body: string; added: number } {
   const known = knownKeys(body);
@@ -89,10 +93,12 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
   for (const finding of found) {
     if (known.has(finding.key)) continue;
     known.add(finding.key);
-    added += 1;
     const start = next || INTRO;
     const full = `${start}\n\n${entry(finding)}`;
-    next = full.length <= BODY_LIMIT ? full : `${start}\n\n${shortEntry(finding)}`;
+    const fits = full.length <= BODY_LIMIT ? full : `${start}\n\n${shortEntry(finding)}`;
+    if (fits.length > HARD_LIMIT) continue;
+    next = fits;
+    added += 1;
   }
   return { body: next, added };
 }
@@ -132,6 +138,28 @@ export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => 
     size = Math.min(removed ? size : Math.ceil(size / 2), Math.ceil(kept.length / 2));
   }
   return kept;
+}
+
+/** Whether a run shows this very finding: the whole message, not only what two rows share. */
+export function sameFinding(findings: readonly ScoreFinding[], wanted: ScoreFinding): boolean {
+  const key = findingKey(wanted);
+  return findings.some((finding) => findingKey(finding) === key);
+}
+
+export type Verdict = { steps: string[] } | { notSeen: true } | { notRun: string };
+
+/**
+ * Whether the recorded run shows its finding again, and the fewest steps that do.
+ * `replay` throws when it could not run, which says nothing about the finding.
+ */
+export async function confirm(recorded: () => readonly string[], replay: (kept: readonly string[]) => Promise<boolean>, attempts: number): Promise<Verdict> {
+  try {
+    const all = recorded();
+    if (!(await replay(all))) return { notSeen: true };
+    return { steps: await shrink(all, (kept) => replay(kept).catch(() => false), attempts) };
+  } catch (error) {
+    return { notRun: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** New seeds every day, so a night does not repeat the one before. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issueKey, issueWith, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
+import { confirm, issueKey, issueWith, sameFinding, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
 
 /** A finding that needs these steps, in any run that still has them. */
 const needs = (...wanted: number[]) => {
@@ -73,6 +73,45 @@ describe("one problem, one key", () => {
   });
 });
 
+describe("confirming a finding", () => {
+  const lines = () => ["a", "b", "c"];
+
+  it("keeps the shortest run that still shows it", async () => {
+    expect(await confirm(lines, async (kept) => kept.includes("b"), 20)).toEqual({ steps: ["b"] });
+  });
+
+  it("says a replay that did not run is not run, not \"not seen\"", async () => {
+    const dead = async (): Promise<boolean> => {
+      throw new Error("no time left");
+    };
+    expect(await confirm(lines, dead, 20)).toEqual({ notRun: "no time left" });
+    expect(await confirm(lines, async () => false, 20)).toEqual({ notSeen: true });
+  });
+
+  it("keeps what it proved when a later replay does not run", async () => {
+    let calls = 0;
+    const once = async (): Promise<boolean> => {
+      calls += 1;
+      if (calls > 1) throw new Error("crashed");
+      return true;
+    };
+    expect(await confirm(lines, once, 20)).toEqual({ steps: ["a", "b", "c"] });
+  });
+
+  it("does not throw when the recorded run cannot be read", async () => {
+    const unreadable = (): string[] => {
+      throw new Error("ENOENT");
+    };
+    expect(await confirm(unreadable, async () => true, 20)).toEqual({ notRun: "ENOENT" });
+  });
+
+  it("is not shown by a row that only starts the same way", () => {
+    const wanted = { source: "oracle:redraw", message: 'a step line is gone: "DeleteFuzz/One 3ms"' };
+    expect(sameFinding([{ ...wanted, message: 'a step line is gone: "DeleteFuzz/One 9ms"' }], wanted)).toBe(true);
+    expect(sameFinding([{ ...wanted, message: 'a step line is gone: "DeleteFuzz/Two 3ms"' }], wanted)).toBe(false);
+  });
+});
+
 describe("the rolling issue", () => {
   it("adds a finding once, and reads its key back", () => {
     const first = issueWith("", [found()]);
@@ -97,6 +136,22 @@ describe("the rolling issue", () => {
     }
     expect(body.length).toBeLessThanOrEqual(65_000);
     expect(knownKeys(body).size).toBe(60);
+    // A short entry still says what was found: the artifacts of the run expire.
+    expect(body.slice(body.lastIndexOf("<!-- chaos:"))).toContain("a step line is gone");
+    expect(body.slice(body.lastIndexOf("<!-- chaos:"))).toContain("abc1234");
+  });
+
+  it("stops adding when even a short entry would not fit", () => {
+    let body = "";
+    let added = 0;
+    for (let index = 0; index < 250; index += 1) {
+      const next = issueWith(body, [found({ key: `redraw|bug ${index}`, message: "long ".repeat(200) })]);
+      body = next.body;
+      added += next.added;
+    }
+    expect(body.length).toBeLessThanOrEqual(65_000);
+    expect(knownKeys(body).size).toBe(added);
+    expect(added).toBeLessThan(250);
   });
 
   it("ignores a key spelled inside a finding's own text", () => {
