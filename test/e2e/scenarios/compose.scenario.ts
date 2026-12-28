@@ -149,7 +149,9 @@ export const deleteWord: Scenario = {
   act: async () => {
     await type("hello brave world");
     await browser.keys(["Control", "w"]);
-    await browser.waitUntil(async () => (await composerValue()) === "hello brave ", { timeout: 5_000, timeoutMsg: "Ctrl+W did not delete the previous word" });
+    // The plugin leaves Ctrl+W alone on macOS, where Cmd+W closes a tab: nothing may change there.
+    const left = process.platform === "darwin" ? "hello brave world" : "hello brave ";
+    await browser.waitUntil(async () => (await composerValue()) === left, { timeout: 5_000, timeoutMsg: `the composer does not read ${JSON.stringify(left)} after Ctrl+W` });
     must((await chatLeafCount()) === 1, "Ctrl+W closed the chat pane");
     await expectUserSees(INPUT);
   },

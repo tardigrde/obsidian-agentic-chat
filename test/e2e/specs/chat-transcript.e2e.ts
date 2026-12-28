@@ -208,9 +208,11 @@ describe("chat view U3-B", function () {
     await input.click();
     await input.setValue("hello brave world");
     await browser.keys(["Control", "w"]);
+    // The plugin leaves Ctrl+W alone on macOS, where Cmd+W closes a tab: nothing may change there.
+    const left = process.platform === "darwin" ? "hello brave world" : "hello brave ";
     await browser.waitUntil(
-      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null)) === "hello brave ",
-      { timeout: 5_000, timeoutMsg: "Ctrl+W did not delete the previous word" },
+      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null)) === left,
+      { timeout: 5_000, timeoutMsg: `the composer does not read ${JSON.stringify(left)} after Ctrl+W` },
     );
     const state = await browser.execute(() => ({
       views: document.querySelectorAll('[data-ac="view"]').length,

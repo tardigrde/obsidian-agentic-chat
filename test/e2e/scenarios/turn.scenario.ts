@@ -119,7 +119,8 @@ export const clearingQueuedDraftCancels: Scenario = {
     await (await browser.$(".agentic-chat-chip.is-pending")).waitForDisplayed({ timeout: 5_000, timeoutMsg: "the queued draft never showed as a chip" });
     // The user clears the text with the keyboard: the queued draft is cancelled, not sent at turn end.
     await input.click();
-    await browser.keys(["Control", "a"]);
+    // Select all without a shortcut: Ctrl+A only moves to the line start on macOS.
+    await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.select());
     await browser.keys("Backspace");
     await (await browser.$(".agentic-chat-chip.is-pending")).waitForExist({ reverse: true, timeout: 5_000, timeoutMsg: "the queue chip stayed after the draft was cleared" });
     gateway.release();
