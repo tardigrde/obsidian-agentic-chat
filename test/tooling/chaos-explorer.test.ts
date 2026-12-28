@@ -28,14 +28,12 @@ import { minerSystemPrompt } from "../../scripts/chaos/miner-core";
 import {
   CHAOS_MODEL,
   ChaosGuardError,
-  DEFAULT_DRY_RUN_CAPS,
   DEFAULT_EXPLORE_CAPS,
   DEFAULT_FUZZ_CAPS,
   assertChaosModel,
   replayDefaults,
   selectMode,
 } from "../../scripts/chaos/monkey-core";
-import { planChaosBudget, genericSequence } from "../../scripts/chaos/monkey-actions";
 
 const elements: UiElement[] = [
   { ref: "w0e1", window: 0, region: "chat", role: "button", label: "Send" },
@@ -97,16 +95,6 @@ describe("chaos explore mode and caps", () => {
     expect(DEFAULT_EXPLORE_CAPS).toEqual({ maxSteps: 600, maxSeconds: 3600, maxCalls: 1200, maxTokens: 12_000_000 });
   });
 
-  it("does not let the dry-run call cap starve a generic run", () => {
-    // Witness for the 2026-11-11 dry run that ran 3 of 10 steps: free scripted
-    // calls must not skip planned steps.
-    const caps = { ...DEFAULT_DRY_RUN_CAPS, maxSteps: 10 };
-    for (const seed of [1, 7, 42, 1234]) {
-      const sequence = genericSequence(caps, seed);
-      const plan = planChaosBudget(sequence, caps.maxCalls);
-      expect(plan.steps.filter((step) => step.status === "skipped")).toEqual([]);
-    }
-  });
 });
 
 describe("explorer decision parsing", () => {
@@ -187,7 +175,7 @@ describe("explorer view and prompt", () => {
   });
 
   it("tells the explorer to lead with the visible symptom and rank by user impact", () => {
-    const system = explorerSystemPrompt([], []);
+    const system = explorerSystemPrompt([]);
     expect(system).toMatch(/what the user sees/i);
     expect(system).toMatch(/data loss/i);
     expect(system).toMatch(/surface/i);
@@ -195,15 +183,16 @@ describe("explorer view and prompt", () => {
 
   it("gives the explorer and the miner one severity scale", () => {
     expect(SEVERITY_SCALE).toMatch(/S1 .*data loss/);
-    expect(explorerSystemPrompt([], [])).toContain(SEVERITY_SCALE);
+    expect(explorerSystemPrompt([])).toContain(SEVERITY_SCALE);
     expect(minerSystemPrompt()).toContain(SEVERITY_SCALE);
     // One definition only: the old inline scale on the report action is gone.
-    expect(explorerSystemPrompt([], []).split("S4 cosmetic").length).toBe(2);
+    expect(explorerSystemPrompt([]).split("S4 cosmetic").length).toBe(2);
   });
 
-  it("lists scenarios and forbids protected settings in the system prompt", () => {
-    const system = explorerSystemPrompt(["queue", "steer"], ["agentic-chat:open-chat"]);
-    expect(system).toContain("Names: queue, steer");
+  it("offers no scripted scenario, and forbids protected settings in the system prompt", () => {
+    const system = explorerSystemPrompt(["agentic-chat:open-chat"]);
+    expect(system).not.toContain('"action":"scenario"');
+    expect(parseExplorerDecision('{"action":"scenario","name":"queue"}').ok).toBe(false);
     expect(system).toContain("agentic-chat:open-chat");
     expect(system).toContain('"action":"select"');
     expect(system).toMatch(/Do not change the provider, model, base URL, or API key/);

@@ -107,9 +107,6 @@ export type ExplorerContext = {
   apiKey?: string;
   outDir?: string;
   startedAt: number;
-  scenarioNames: string[];
-  /** Runs one scripted scenario; returns the failure message, or undefined on pass. */
-  runScenario: (name: string) => Promise<string | undefined>;
   sessionDir: () => Promise<string>;
   assertSessionsValid: () => Promise<{ files: number; lines: number }>;
   /** `--mode fuzz`: runs before every step, for the offline provider. */
@@ -602,16 +599,6 @@ async function perform(
       }, PLUGIN_ID);
       await browser.waitUntil(async () => await browser.execute(chatIsBack), { timeout: 10_000 }).catch(() => undefined);
       return "plugin reloaded";
-    case "scenario": {
-      if (!context.scenarioNames.includes(decision.name)) {
-        throw new Error(`unknown scenario ${decision.name}; use one of ${context.scenarioNames.join(", ")}`);
-      }
-      await focusMain();
-      const failure = await context.runScenario(decision.name);
-      await focusMain();
-      if (failure) throw new Error(`scenario ${decision.name} failed its checks: ${failure}`);
-      return `scenario ${decision.name} passed its checks`;
-    }
     case "fuzz":
       return `a random user takes over for ${decision.steps} steps`;
     case "report":
@@ -781,7 +768,7 @@ class ExplorerRun {
 
   async run(): Promise<ExplorerOutcome> {
     this.commands = await pluginCommands().catch(() => []);
-    this.system = explorerSystemPrompt(this.context.scenarioNames, this.commands);
+    this.system = explorerSystemPrompt(this.commands);
     this.expected = (await readApp()).guarded;
     await this.coverage.start();
     for (let step = 1; !this.shouldStop(); step += 1) if (!(await this.step(step))) break;
@@ -1077,11 +1064,9 @@ class ExplorerRun {
       if (name && SLASH_COMMANDS.some((command) => command.name === name)) this.slashUsed.add(name);
     }
     const byUser =
-      ["key", "command", "scenario", "reload_plugin"].includes(decision.action) ||
+      ["key", "command", "reload_plugin"].includes(decision.action) ||
       (element !== undefined && (!OUR_REGIONS.has(element.region) || /allow|undo|restore|rewind|delete|export|save|keep/i.test(element.label)));
     if (byUser) this.lastUserEdit = Date.now();
-    // A scenario runs several things and may change the mode and back.
-    if (decision.action === "scenario") this.safe = undefined;
   }
 
   /** Do the action and the checks that belong to it. */

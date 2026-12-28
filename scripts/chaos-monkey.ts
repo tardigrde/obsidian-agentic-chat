@@ -11,8 +11,6 @@ import {
   recordsVideo,
   CHAOS_MODEL,
   ChaosGuardError,
-  DEFAULT_CAPS,
-  DEFAULT_DRY_RUN_CAPS,
   DEFAULT_EXPLORE_CAPS,
   DEFAULT_FUZZ_CAPS,
   assertChaosModel,
@@ -65,12 +63,11 @@ import { writeRunReport } from "./lib/run-result.mjs";
  *
  * Safety: never accepts a vault path. The vault is always a fresh
  * `<temp>/chaos-monkey-*` directory with a seed marker. Without
- * `--live` and an API key it runs a capped dry run that cannot spend tokens.
+ * `--live` no model is called, so no tokens are spent.
  */
 
 type Options = {
   mode: ChaosMode;
-  target?: string;
   caps: ReturnType<typeof parseCaps>;
   live: boolean;
   noBuild: boolean;
@@ -86,7 +83,6 @@ type Options = {
   recordDisplay: boolean;
   model: string;
   baseUrl: string;
-  mcpUrl?: string;
   apiKey?: string;
   /** The plugin under test cannot use the CLI; it always gets an HTTP endpoint. */
   pluginBaseUrl: string;
@@ -124,11 +120,8 @@ type ReportDriver = {
   stopReason?: string;
   steps?: Array<{ id: string; surface: string; status: string; detail?: string }>;
   findings?: Array<{ severity: string; step: string; message: string }>;
-  runnerNotes?: string[];
   calls?: number;
   tokens?: number;
-  skippedSteps?: number;
-  assistantChars?: number;
   mcp?: { rendered: boolean; added: boolean };
   notes?: Array<{ path: string; exists: boolean }>;
   clock?: { startedAt: number; finishedAt: number };
@@ -201,8 +194,7 @@ function readKeyFile(): string | undefined {
 
 function baseCaps(mode: ChaosMode, live: boolean): ReturnType<typeof parseCaps> {
   if (mode === "fuzz") return DEFAULT_FUZZ_CAPS;
-  if (mode === "explore") return live ? DEFAULT_EXPLORE_CAPS : { ...DEFAULT_EXPLORE_CAPS, maxTokens: 0 };
-  return live ? DEFAULT_CAPS : DEFAULT_DRY_RUN_CAPS;
+  return live ? DEFAULT_EXPLORE_CAPS : { ...DEFAULT_EXPLORE_CAPS, maxTokens: 0 };
 }
 
 function parseOptions(): Options {
@@ -222,7 +214,7 @@ function parseOptions(): Options {
   if (live && llm.backend === "http" && !apiKey) {
     fail(
       llm.name === "openrouter"
-        ? "--live needs AGENTIC_CHAT_API_KEY or AGENTIC_CHAT_API_KEY_FILE. Without it the runner only does a capped dry run."
+        ? "--live needs AGENTIC_CHAT_API_KEY or AGENTIC_CHAT_API_KEY_FILE."
         : "--live --llm opencode-go needs OPENCODE_GO_API_KEY (or an opencode-go key in opencode's auth.json).",
     );
   }
@@ -239,7 +231,7 @@ function parseOptions(): Options {
     fail("--mode explore needs --live (a real explorer model) or --replay <run> (recorded decisions).");
   }
 
-  if (selection.mode === "fuzz" && live) fail("--mode fuzz runs offline; drop --live");
+  if (selection.mode === "fuzz" && live) fail("--mode fuzz runs offline; use --mode explore --live for a model");
   const seed = Number(readArg("--seed") ?? recorded.seed ?? Math.floor(Date.now() % 2_147_483_647));
   if (!Number.isInteger(seed) || seed < 0) fail(`--seed must be a whole number, got ${readArg("--seed")}`);
 
@@ -281,7 +273,6 @@ function parseOptions(): Options {
     recordDisplay: hasFlag("--record-display"),
     model,
     baseUrl: llm.baseUrl,
-    mcpUrl: process.env.AGENTIC_CHAT_CHAOS_MCP_URL?.trim() || process.env.AGENTIC_CHAT_E2E_MCP_URL?.trim(),
     apiKey,
     pluginBaseUrl: plugin.baseUrl,
     pluginModel,
@@ -367,7 +358,6 @@ async function writePlan(
   const plan: ChaosPlan = {
     version: PLAN_VERSION,
     mode: options.mode,
-    target: options.target as ChaosPlan["target"],
     caps: options.caps,
     live: options.live,
     startedAt: Date.now(),
@@ -380,7 +370,6 @@ async function writePlan(
     pluginBaseUrl: options.pluginBaseUrl,
     pluginModel: options.pluginModel,
     seededNotes: ["Welcome.md", "Notes/Seed.md", "Chaos Scratch.md"],
-    mcpUrl: options.mcpUrl,
     charter: options.charter,
     replayFile: options.replayFile,
     untilFinding: options.untilFinding,
@@ -399,7 +388,6 @@ async function writePlan(
         guard: "temp-only, marker-checked, never a user vault",
         seededNotes: plan.seededNotes,
         mode: plan.mode,
-        target: plan.target,
         live: plan.live,
       },
       null,
@@ -448,7 +436,6 @@ async function writeReport(input: {
   const verdict = runVerdict(result, driver?.verdict, input.minedCount);
   const steps = driver?.steps ?? [];
   const findings = driver?.findings ?? [];
-  const notes = driver?.runnerNotes ?? [];
   const stepRows =
     steps.length > 0
       ? steps
@@ -479,14 +466,13 @@ async function writeReport(input: {
           .join("\n")
       : "| - | - | - | no actions |";
 
-  const text = `# Chaos monkey: ${options.mode}${options.target ? ` / ${options.target}` : ""}
+  const text = `# Chaos monkey: ${options.mode}
 
 - verdict: **${verdict}**
 - miner findings: ${input.minedCount ?? "not mined"} (unchecked leads; check them with \`npm run chaos:check -- <run folder>\`)
-- mode: \`${options.mode}\`${options.target ? `, target \`${options.target}\`` : ""}
+- mode: \`${options.mode}\`
 - model calls: ${driver?.calls ?? 0}
 - ${options.mode === "explore" ? "tokens (real usage)" : "estimated tokens"}: ${driver?.tokens ?? 0}
-- skipped steps: ${driver?.skippedSteps ?? steps.filter((step) => step.status === "skipped").length}
 - stop reason: \`${driver?.stopReason ?? (result.timedOut ? "max-wall-time" : result.canceled ? "canceled" : "unknown")}\`
 - live: \`${options.live}\`
 - seed: ${options.seed}
@@ -505,14 +491,14 @@ ${driver?.metrics ? scoreboard(driver.metrics) : "No step loop ran."}
 | steps | ${options.caps.maxSteps} |
 | wall time | ${options.caps.maxSeconds}s |
 | model calls | ${options.caps.maxCalls} |
-| ${options.mode === "explore" ? "tokens (real usage)" : "estimated tokens"} | ${options.caps.maxTokens > 0 ? options.caps.maxTokens : "none (dry run)"} |
+| ${options.mode === "explore" ? "tokens (real usage)" : "estimated tokens"} | ${options.caps.maxTokens > 0 ? options.caps.maxTokens : "none (no model)"} |
 ${explorerSection(options, driver)}
 
 ## Safety
 
 - Vault is a fresh temp directory with the \`${TEMP_PREFIX}\` prefix and a \`${SEED_MARKER}\` marker.
 - No user vault path is accepted; \`assertSafeVaultPath\` runs before launch.
-- Live mode requires an API key environment variable. Without it the run is a capped dry run.
+- Live mode requires an API key environment variable.
 - Key material is redacted from the report and action log.
 - Cleanup removes the seed root unless \`--keep\` is passed.
 
@@ -530,10 +516,7 @@ ${findingRows}
 
 ## Notes and limitations
 
-${[
-  ...notes.map((note) => `- ${note}`),
-  ...(options.live ? [] : ["- Dry run: scripted turns, not a real model. Never read this as a live model result."]),
-].join("\n") || "- none"}
+${options.live ? "- none" : "- No real model: scripted answers. Never read this as a live model result."}
 
 ## Action log (tail)
 
@@ -586,7 +569,7 @@ Charter:
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
-    process.stdout.write("Usage: npm run verify -- explore [--mode explore|fuzz|smoke] [--live] [--charter c] [--seed n] [--max-steps n] [--max-seconds n] [--max-calls n] [--max-tokens n]\n");
+    process.stdout.write("Usage: npm run verify -- explore [--mode fuzz|explore] [--live] [--charter c] [--seed n] [--max-steps n] [--max-seconds n] [--max-calls n] [--max-tokens n]\n");
     return;
   }
   const envFile = path.resolve(".env");
@@ -632,9 +615,8 @@ async function main(): Promise<void> {
   try {
     process.stdout.write("[chaos] mode: ");
     process.stdout.write(options.mode);
-    if (options.target) process.stdout.write(` / ${options.target}`);
     process.stdout.write("\n");
-    process.stdout.write(`[chaos] live: ${options.live}${options.live ? "" : " (capped dry run)"}\n`);
+    process.stdout.write(`[chaos] live: ${options.live}${options.live ? "" : " (no model)"}\n`);
     process.stdout.write(`[chaos] caps: ${JSON.stringify(options.caps)}\n`);
     process.stdout.write(`[chaos] plugin: ${options.pluginModel} at ${new URL(options.pluginBaseUrl).host}\n`);
     process.stdout.write(`[chaos] vault: ${vault}\n`);

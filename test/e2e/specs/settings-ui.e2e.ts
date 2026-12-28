@@ -596,6 +596,11 @@ describe("agentic-chat settings UI", function () {
     await setSettingToggle("Enable web search & fetch", false);
     await waitForAgenticChatSetting((settings) => !(settings as unknown as SettingsSnapshot).web.enabled, "web access was not turned off");
     await expectUserSees('[data-ac-plugin="builtins"]');
+    // The tab redraws after the save, so the row still shows the old count for a moment.
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLElement>('[data-ac-plugin="builtins"]')?.innerText ?? "")).includes("2 skills"),
+      { timeout: 5_000, timeoutMsg: "with web access off the builtins row does not say 2 skills" },
+    );
     const row = await browser.execute(() => {
       const el = document.querySelector<HTMLElement>('[data-ac-plugin="builtins"]');
       return { text: el?.innerText ?? "", buttons: Array.from(el?.querySelectorAll("button") ?? []).map((b) => b.innerText.trim()) };
