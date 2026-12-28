@@ -11,6 +11,9 @@ on:
   schedule:
     - cron: "43 1 * * *"
   workflow_dispatch:
+  # TEMPORARY: one trial run on this PR, removed before the merge.
+  pull_request:
+    paths: [.github/workflows/chaos-nightly.yml]
 
 concurrency:
   group: chaos-nightly
@@ -72,7 +75,7 @@ jobs:
 
   report:
     needs: fuzz
-    if: always() && needs.fuzz.result != 'skipped'
+    if: always() && needs.fuzz.result != 'skipped' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       issues: write
