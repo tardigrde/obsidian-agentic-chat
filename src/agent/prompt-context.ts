@@ -40,18 +40,18 @@ const FAKE_SECTION_BREAK = new RegExp(String.raw`${SECTION_SEPARATOR}(?=${SECTIO
 
 // A section head, or the one-line stub of a note the model already holds.
 const ATTACHED_HEAD = /^(Contents of note|Selected text from|Folder listing for|Note) "([^"\n]+)"/;
-const SECTION_HEAD = /^(Contents of note|Selected text from|Folder listing for) "([^"\n]+)"/;
+const SECTION_HEAD = /^(Contents of note|Selected text from|Folder listing for) "([^"\n]+)"( \(lines [\d-]+\))?/;
 
 /** The one-line stand-in for a section the model already holds verbatim, or null to keep it. */
 function unchangedStub(section: string): string | null {
   const head = SECTION_HEAD.exec(section);
   if (!head) return null;
-  const [, kind, path] = head;
+  const [, kind, path, lines = ""] = head;
   const stub =
     kind === "Contents of note"
       ? `Note "${path}" is unchanged since it was already attached earlier in this session. Use the read tool to open it if you need the full content.`
       : kind === "Selected text from"
-        ? `Selected text from "${path}" is the same as attached earlier in this session.`
+        ? `Selected text from "${path}"${lines} is the same as attached earlier in this session.`
         : `Folder listing for "${path}" is unchanged since it was already attached earlier in this session.`;
   return stub.length < section.length ? stub : null;
 }
@@ -122,16 +122,18 @@ export function composeContext(sections: readonly string[], pointer: string | nu
 
 /** What the user attached to a sent message, read back from its context block (the pointer to the active note is not one). */
 export function attachedPaths(text: string): { path: string; folder: boolean }[] {
+  return contextSections(text).flatMap((section) => {
+    const head = ATTACHED_HEAD.exec(section);
+    return head ? [{ path: head[2], folder: head[1] === "Folder listing for" }] : [];
+  });
+}
+
+/** The sections of a stored prompt's context block; none when it has no block. */
+export function contextSections(text: string): string[] {
   const start = text.indexOf(CONTEXT_OPENING);
   const end = text.indexOf(`\n${CONTEXT_CLOSING}`, start);
   if (start !== 0 || end < 0) return [];
-  return text
-    .slice(CONTEXT_OPENING.length + 2, end)
-    .split(SECTION_SEPARATOR)
-    .flatMap((section) => {
-      const head = ATTACHED_HEAD.exec(section);
-      return head ? [{ path: head[2], folder: head[1] === "Folder listing for" }] : [];
-    });
+  return text.slice(CONTEXT_OPENING.length + 2, end).split(SECTION_SEPARATOR);
 }
 
 export const FOCUS_HINT =
