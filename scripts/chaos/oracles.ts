@@ -122,15 +122,17 @@ const SHOWN_BEFORE = 3;
 /** What the transcript shows, by kind, in order. */
 export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; running: boolean; waiting: boolean };
 
-/** Counters and clocks move on their own. */
-const still = (text: string): string => text.replace(/\d+/g, "#");
+/** A step line's counters move on their own. A message and an answer must stay as written. */
+const stillCounts = (text: string): string => text.replace(/\d+/g, "#");
 
-function gone(before: readonly string[], after: readonly string[]): string | undefined {
-  const left = after.map(still);
+/** The first line of `before` that `after` does not hold in the same order. More lines between are fine. */
+function gone(before: readonly string[], after: readonly string[], key = (text: string): string => text): string | undefined {
+  const left = after.map(key);
+  let from = 0;
   for (const text of before) {
-    const at = left.indexOf(still(text));
+    const at = left.indexOf(key(text), from);
     if (at < 0) return text;
-    left.splice(at, 1);
+    from = at + 1;
   }
   return undefined;
 }
@@ -150,7 +152,7 @@ export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[]
   if (!before.running) {
     const answer = gone(before.assistant, after.assistant);
     if (answer !== undefined) say(`an answer is gone or different: "${answer.slice(0, 80)}"`);
-    const step = gone(before.steps, after.steps);
+    const step = gone(before.steps, after.steps, stillCounts);
     if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
   }
   if (before.waiting && after.running && !after.waiting) say("a turn that runs shows no sign of it");

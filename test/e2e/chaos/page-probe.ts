@@ -472,7 +472,7 @@ export function chatParts(): ChatParts {
       const copy = row.cloneNode(true) as Element;
       copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
       return flat(copy.textContent);
-    }),
+    }).filter(Boolean),
     running:
       view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
     // A running or waiting line, a card that asks: something that says the turn is alive.

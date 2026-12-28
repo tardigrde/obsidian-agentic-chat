@@ -28,14 +28,23 @@ it("reads a turn with a queued message as still running, as the step checks do",
 });
 
 it("leaves out the step of a child that still runs: its row grows between two looks", () => {
-  const row = (text: string, running: boolean) => ({
+  // `time` is the step's clock: a chat drawn from its history has none.
+  const row = (text: string, running: boolean, time = "") => ({
     classList: { contains: (name: string) => running && name === "is-child-running" },
-    cloneNode: () => ({ textContent: text, querySelectorAll: () => [] }),
+    cloneNode: () => {
+      let clock = time;
+      return {
+        get textContent() {
+          return `${text}${clock}`;
+        },
+        querySelectorAll: () => [{ remove: () => (clock = "") }],
+      };
+    },
   });
   const view = {
     classList: { contains: () => false },
     querySelector: () => null,
-    querySelectorAll: (selector: string) => (selector === '[data-ac="step"]' ? [row("Read a.md", false), row("Subagent reading", true)] : []),
+    querySelectorAll: (selector: string) => (selector === '[data-ac="step"]' ? [row("Read a.md", false, "7ms"), row("Subagent reading", true), row("", false, "1s")] : []),
   };
   vi.stubGlobal("document", { querySelector: () => view });
   expect(chatParts().steps).toEqual(["Read a.md"]);
@@ -180,6 +189,13 @@ describe("chaos redraw and request checks", () => {
     expect(redrawLoss(parts(), parts({ assistant: [] }))).toMatchObject([{ message: expect.stringContaining("answer") }]);
     expect(redrawLoss(parts(), parts({ steps: ["WriteWelcome"] }))).toMatchObject([{ message: expect.stringContaining("step line") }]);
     expect(redrawLoss(parts({ running: true, waiting: true }), parts({ running: true }))).toMatchObject([{ message: expect.stringContaining("no sign") }]);
+  });
+
+  it("reports a changed number in a message or an answer, and lines that swapped places", () => {
+    expect(redrawLoss(parts({ user: ["pay 100"] }), parts({ user: ["pay 999"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ assistant: ["1 note"] }), parts({ assistant: ["2 note"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ user: ["a", "b"] }), parts({ user: ["b", "a"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ user: ["a", "b"] }), parts({ user: ["a", "new", "b"] }))).toEqual([]);
   });
 
   it("stays silent on counters, command bubbles, and a turn that goes on", () => {
