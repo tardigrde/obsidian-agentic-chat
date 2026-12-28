@@ -441,7 +441,7 @@
     "fix": "#837",
     "bug": "The status line keeps another tab's approval wait.",
     "path": "src/ui/chat-view.ts",
-    "old": "    } else if (this.statusEl.textContent === APPROVAL_STATUS) {\n      this.statusEl.setText(\"\");\n    }\n",
+    "old": "    } else if (this.statusEl.textContent === APPROVAL_STATUS) this.statusEl.setText(\"\");\n",
     "new": "    }\n"
   },
   {

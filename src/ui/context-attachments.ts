@@ -95,7 +95,7 @@ export function attachmentsNamedIn(prompt: string): string[] {
     const head = ATTACHED.exec(section);
     if (!head) return [];
     const [, kind, path, lines] = head;
-    if (kind === undefined) return ["Selection"];
+    if (!kind) return ["Selection"];
     if (kind === "Folder listing for") return [`${FOLDER_PREFIX}${path}`];
     if (kind !== "Selected text from") return [path];
     return [lines ? `${path}:${lines}` : `${path} selection`];

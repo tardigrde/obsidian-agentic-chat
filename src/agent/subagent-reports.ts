@@ -3,6 +3,7 @@ import type { UserMessage } from "@earendil-works/pi-ai";
 import type { ChildUsage } from "./usage";
 import type { SubagentChildStatus, SubagentReport } from "../tools/subagent-tool";
 import { unwrapToolOutput, wrapToolOutput } from "../tools/tool-output-wrapper";
+import { persistWithRetry } from "./report-persist";
 
 /**
  * A background child's report reaches the parent as a user-role message (U5
@@ -467,18 +468,6 @@ export class SubagentReportDelivery {
       console.warn("Agentic Chat: could not start a turn for a subagent report.", error);
     });
   }
-}
-
-/** Save a waiting report once, retrying a failed append once before giving up. */
-function persistWithRetry(
-  persist: (message: AgentMessage, sessionPath: string) => Promise<void>,
-  message: AgentMessage,
-  sessionPath: string,
-): Promise<void> {
-  const attempt = async (): Promise<void> => {
-    await persist(message, sessionPath);
-  };
-  return attempt().catch(attempt);
 }
 
 /** The row status a report settles (live or replayed): what `SubagentChildView` draws. */

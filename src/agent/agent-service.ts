@@ -112,7 +112,7 @@ export class AgentService {
   private readonly conversationCompaction: AgentConversationCompaction;
   private readonly steering = new AgentSteeringQueue();
   private readonly capStop = new CapStopGate();
-  private readonly reports: SubagentReportDelivery;
+  readonly reports: SubagentReportDelivery;
   private readonly artifactStore?: ToolArtifactStoreLike;
   private readonly turns: AgentTurnConfiguration;
   private readonly chatModel: AgentChatModel;
@@ -1072,10 +1072,6 @@ export class AgentService {
   /** Whether a background child of this chat still runs (a replayed row without one is interrupted). */
   isSubagentRunning(childId: string): boolean {
     return this.subagents.registry.isRunning(childId);
-  }
-
-  subagentReports(): AgentMessage[] {
-    return this.reports.knownReports();
   }
 
   /** Live status of background children, for their rows (U5 #1). */

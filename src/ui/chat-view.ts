@@ -1,5 +1,5 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
-import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
+import { parseSubagentTimeline } from "./subagent-tree";
 import { ItemView, Platform, Scope, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
 import { trackKeyboardOverlap } from "./keyboard-overlap";
@@ -301,10 +301,8 @@ export class ChatView extends ItemView {
     return this.composer.pushAttachment(entry);
   }
 
-  // A send or command can finish after the view closed (plugin reload): no tab is left to draw.
   private renderChips(): void {
-    if (this.closed) return;
-    this.composer.renderChips();
+    if (!this.closed) this.composer.renderChips(); // a send can finish after a plugin reload
   }
 
   private syncActiveNote(): void {
@@ -555,9 +553,7 @@ export class ChatView extends ItemView {
     if (pending.length > 0) {
       this.statusEl.setText(APPROVAL_STATUS);
       pending[0].focus(this.inputEl.value.trim().length > 0);
-    } else if (this.statusEl.textContent === APPROVAL_STATUS) {
-      this.statusEl.setText("");
-    }
+    } else if (this.statusEl.textContent === APPROVAL_STATUS) this.statusEl.setText("");
     // Chips depend on the newly active tab's state; the
     // coordinator only syncs chrome, so re-render them here or a queued-prompt
     // chip (and context chips) would stay stale/invisible after a tab switch.
@@ -667,11 +663,8 @@ export class ChatView extends ItemView {
         // The artifact store owns the path and the file the button reads (#783).
         artifactPath: (artifactId) => this.service.artifactPath(artifactId),
         isSubagentRunning: (childId) => this.service.isSubagentRunning(childId),
-        subagentReports: () => this.service.subagentReports(),
-        loadSubagentTimeline: async (artifactId) => {
-          const parsed: unknown = JSON.parse(await this.service.readArtifactText(artifactId));
-          return Array.isArray(parsed) ? (parsed as SubagentTranscriptEntry[]) : [];
-        },
+        subagentReports: () => this.service.reports.knownReports(),
+        loadSubagentTimeline: async (artifactId) => parseSubagentTimeline(await this.service.readArtifactText(artifactId)),
         chooseAutocomplete: (item, run) => this.chooseAutocomplete(item, run),
         flushAutocomplete: () => this.composer.flushAutocomplete(),
         submit: (source) => void this.submit(source),
