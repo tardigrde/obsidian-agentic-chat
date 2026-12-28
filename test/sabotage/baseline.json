@@ -611,6 +611,7 @@
     "UI-rename-commits-on-blur-to-nowhere",
     "UI-retry-is-silent",
     "UI-rewind-hint-lost",
+    "UI-rewind-keeps-dropped-report",
     "UI-sessions-clear-name",
     "UI-skill-xml-names-the-session",
     "UI-slash-during-turn-errors",

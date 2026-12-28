@@ -400,6 +400,15 @@
     "new": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n    if (Platform.isMacOS) return;\n"
   },
   {
+    "id": "UI-rewind-keeps-dropped-report",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A rewind keeps the reports it dropped for the next redraw.",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    for (const [key, message] of this.known) if (!keep(message)) this.known.delete(key);\n",
+    "new": ""
+  },
+  {
     "id": "UI-late-service-error-on-closed-view",
     "claim": "NONE",
     "fix": "#837",

@@ -469,3 +469,18 @@ describe("subagent report format", () => {
     expect(unwrapToolOutput(parsed?.body ?? "")).toBe("found");
   });
 });
+
+describe("the reports a redraw reads", () => {
+  it("remembers a report it steered into the running turn, until a rewind or a new session drops it", () => {
+    const { delivery } = harness({ streaming: true });
+    delivery.deliver(report("done"));
+    expect(delivery.knownReports()).toHaveLength(1);
+    delivery.retain(() => true);
+    expect(delivery.knownReports()).toHaveLength(1);
+    delivery.retain(() => false);
+    expect(delivery.knownReports()).toEqual([]);
+    delivery.deliver(report("done"));
+    delivery.reset();
+    expect(delivery.knownReports()).toEqual([]);
+  });
+});

@@ -329,6 +329,7 @@ export class SubagentReportDelivery {
   /** Keep only waiting reports whose message still belongs to the transcript (same-session rewind). */
   retain(keep: (message: AgentMessage) => boolean): void {
     this.pending = this.pending.filter((entry) => keep(entry.message));
+    for (const [key, message] of this.known) if (!keep(message)) this.known.delete(key);
   }
 
   /** The user pressed Stop: no report starts a turn by itself until the user sends again. */
