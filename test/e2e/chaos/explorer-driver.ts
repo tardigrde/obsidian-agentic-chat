@@ -117,6 +117,8 @@ export type ExplorerContext = {
   maxTurnWaitMs?: number;
   /** The model requests of the offline provider from number `from` on, in order. */
   requests?: (from: number) => string[];
+  /** Data of the seeded conversations that is gone although their files are there. */
+  lostKept?: () => Promise<string[]>;
 };
 
 type RecordedDecision = { step: number; decision: ExplorerDecision; target?: ElementTarget };
@@ -1092,8 +1094,10 @@ class ExplorerRun {
       if (loop.action === "skip") throw new Error(loop.message);
       const limit = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
       const before = decision.action === "reload_plugin" ? await this.snapshot() : undefined;
+      if (decision.action === "send" && decision.attach) await withHangTimeout(this.attachNote(id, decision.attach), limit, `attach ${id}`);
       const text = await withHangTimeout(perform(decision, this.context, () => this.secondsLeft()), limit, `${decision.action} ${id}`);
       if (before) for (const finding of await this.afterReload(before)) this.report(id, finding);
+      if (before) await this.checkLeftOpen(id);
       if (decision.action === "send") await this.checkSent(id, decision.text);
       this.failures = 0;
       return { status: "passed", text };
@@ -1144,6 +1148,34 @@ class ExplorerRun {
     }
   }
 
+  /** Pick a note from the `@` list, as a user does. A note that is there must be offered, and picking it attaches it. */
+  private async attachNote(id: string, note: string): Promise<void> {
+    await focusMain();
+    const path = `${note}.md`;
+    const input = $('[data-ac="composer-input"]');
+    if (!(await input.isExisting()) || (await browser.execute(coveredByDialog, await input))) return;
+    if (!(await browser.executeObsidian(({ app }, file) => app.vault.getAbstractFileByPath(file) !== null, path))) return;
+    await input.click();
+    await input.setValue(`@${note}`);
+    const chosen = await browser.execute((name) => {
+      const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item"));
+      const row = rows.find((candidate) => candidate.textContent?.includes(name));
+      row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+      return row !== undefined;
+    }, note.slice(note.lastIndexOf("/") + 1));
+    const attached = chosen && (await browser.execute((file) => Array.from(document.querySelectorAll('[data-ac="chips"] .agentic-chat-chip-label')).some((chip) => chip.textContent === file), path));
+    if (!attached) this.report(id, { severity: "S2", oracle: "attach", message: `the @ list ${chosen ? "did not attach" : "does not offer"} the note "${path}"` });
+    // A list that stayed open would take the next Enter.
+    if (!chosen) await browser.keys("Escape");
+  }
+
+  /** A reload ends the old plugin, so none of its dialogs may stay. */
+  private async checkLeftOpen(id: string): Promise<void> {
+    if (await browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') !== null)) {
+      this.report(id, { severity: "S2", oracle: "reload", message: "after a plugin reload a dialog of the old plugin is still open" });
+    }
+  }
+
   private async checkSent(id: string, text: string): Promise<void> {
     await focusMain();
     if (!lostMessage(text, await browser.execute(chatText))) return;
@@ -1181,12 +1213,21 @@ class ExplorerRun {
     // A dialog can hold the keyboard, and a redraw would end an open edit's look.
     if (await browser.execute(() => document.querySelector(".modal-container, .agentic-chat-user.is-editing") !== null)) return;
     const before = await browser.execute(chatParts);
-    const drawn = await browser.executeObsidian(({ app }) => {
+    const failure = await browser.executeObsidian(({ app }) => {
       const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { renderActiveTab?: () => void } | undefined;
-      view?.renderActiveTab?.();
-      return typeof view?.renderActiveTab === "function";
+      if (typeof view?.renderActiveTab !== "function") return "no view";
+      try {
+        view.renderActiveTab();
+        return "";
+      } catch (error) {
+        return String(error);
+      }
     });
-    if (!drawn) return;
+    if (failure === "no view") return;
+    if (failure) {
+      this.report(id, { severity: "S2", oracle: "redraw", message: `drawing the chat again throws: ${failure.slice(0, 120)}` });
+      return;
+    }
     await browser.execute(untilQuiet, 250);
     let after = await browser.execute(chatParts);
     if (redrawLoss(before, after).length > 0) {
@@ -1222,6 +1263,7 @@ class ExplorerRun {
     } catch (error) {
       this.find(id, { severity: "S1", oracle: "jsonl", message: message(error) });
     }
+    for (const lost of (await this.context.lostKept?.()) ?? []) this.report(id, { severity: "S1", oracle: "session-data", message: lost });
   }
 
   /** Sample the coverage, and point the explorer at code that has not run. */

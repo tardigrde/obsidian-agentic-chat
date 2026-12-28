@@ -45,6 +45,7 @@ import { lastApprovalOutcome, waitForApprovalSettled } from "../support/chat";
 import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
 import { fuzzTurns, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
+import { lostKept, startSessions, startState, type StartSession } from "../../../scripts/chaos/start-state";
 import { IGNORED_NOTE } from "../../../scripts/chaos/oracles";
 import { FakeGateway, listenGateway } from "../../support/fake-gateway";
 import { EXPERIMENTS } from "../../../src/experiments";
@@ -143,6 +144,48 @@ async function turnOnExperiments(): Promise<void> {
 
 /** `--mode fuzz`: the offline provider, and how many of its answers still wait. */
 let fuzzGateway: { gateway: FakeGateway; close: () => Promise<void> } | undefined;
+
+/** The saved conversations a fuzz run starts with. */
+let seeded: StartSession[] = [];
+
+/** Write them before the chat opens, so the newest one is the one that opens. */
+async function seedStartSessions(seed: number): Promise<void> {
+  const vault = await browser.executeObsidian(({ app }) => app.vault.getName());
+  seeded = startSessions(`obsidian-vault:${vault}`, startState(seed).open);
+  for (const session of seeded) {
+    await browser.executeObsidian(
+      async ({ app }, file, text) => {
+        const dir = `${app.vault.configDir}/plugins/agentic-chat/sessions`;
+        if (!(await app.vault.adapter.exists(dir))) await app.vault.adapter.mkdir(dir);
+        await app.vault.adapter.write(`${dir}/${file}`, text);
+      },
+      session.file,
+      session.text,
+    );
+    // Conversations list by the time they changed.
+    await browser.pause(30);
+  }
+}
+
+/** The kept data of those conversations that is gone, read from disk. */
+async function lostStartData(): Promise<string[]> {
+  const dir = await sessionDirPath();
+  const files = await Promise.all(
+    seeded.map(async ({ file }) => {
+      const full = path.join(dir, file);
+      return existsSync(full) ? { file, text: await readFile(full, "utf8") } : undefined;
+    }),
+  );
+  return lostKept(files.flatMap((entry) => entry ?? []), seeded);
+}
+
+/** Every tab the strip allows, so what happens at the limit is reached. */
+async function fillTabs(): Promise<void> {
+  for (let tab = 0; tab < 4; tab += 1) {
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="tab-add"]')?.click());
+    await browser.pause(150);
+  }
+}
 
 /** Let a slow answer go on now and then, so turns overlap with other steps. */
 function releaseAnswer(rng: Rng): void {
@@ -1157,7 +1200,9 @@ describe("chaos monkey live driver", function () {
       await installStubPackage(stub.url);
       await setMcpEnabled(true);
       await addProfiles(["work"]);
+      await seedStartSessions(plan.seed);
       await openChat();
+      if (startState(plan.seed).fullTabs) await fillTabs();
       await mark("chat open");
       return;
     }
@@ -1254,7 +1299,7 @@ describe("chaos monkey live driver", function () {
         runScenario: runScenarioForExplorer,
         sessionDir: sessionDirPath,
         assertSessionsValid,
-        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500, requests: (from: number) => fuzzGateway?.gateway.chatRequests.slice(from).map((request) => JSON.stringify(request.body)) ?? [] } : {}),
+        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500, lostKept: lostStartData, requests: (from: number) => fuzzGateway?.gateway.chatRequests.slice(from).map((request) => JSON.stringify(request.body)) ?? [] } : {}),
       });
       result.steps = outcome.steps;
       result.findings.push(...outcome.findings.map(({ severity, step, message, source }) => ({ severity, step, message: `[${source}] ${message}` })));

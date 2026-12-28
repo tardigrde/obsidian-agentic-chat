@@ -32,6 +32,25 @@ describe("chaos random user", () => {
     expect(fuzzTurns(seededRng(7), 20).map((turn) => turn.kind)).toEqual(fuzzTurns(seededRng(7), 20).map((turn) => turn.kind));
   });
 
+  it("sometimes attaches a note to a message, and leaves a draft unsent", () => {
+    const composer = control("w0e1", "Message", { role: "textarea" });
+    const actions = plan(5, [composer], 600);
+    const attached = actions.flatMap((action) => (action.action === "send" && action.attach ? [action.attach] : []));
+    expect(attached.length).toBeGreaterThan(5);
+    expect(attached).toContain("Notes/Plan #2");
+    expect(actions.some((action) => action.action === "type" && action.ref === "w0e1" && action.submit === false)).toBe(true);
+  });
+
+  it("gives every fake answer its own mark and every tool call its own id", () => {
+    const turns = fuzzTurns(seededRng(11), 400);
+    const marks = JSON.stringify(turns).match(/ans-\d+-mark/g) ?? [];
+    const ids = [...JSON.stringify(turns).matchAll(/"id":"(call_[^"]+)"/g)].map((match) => match[1]);
+    expect(marks.length).toBeGreaterThan(50);
+    expect(new Set(marks).size).toBe(marks.length);
+    expect(ids.length).toBeGreaterThan(50);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("prefers controls nobody has used", () => {
     const old = control("w0e1", "Send");
     const actions = plan(3, [old, control("w0e2", "New tab")], 400, new Set([controlKey(old)]));

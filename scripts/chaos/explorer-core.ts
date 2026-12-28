@@ -128,7 +128,8 @@ export type ExplorerAction =
   | { action: "key"; keys: string; window?: number }
   | { action: "scroll"; ref: string; dy: number }
   | { action: "command"; id: string }
-  | { action: "send"; text: string; wait?: boolean; stopAfter?: number }
+  /** `attach` (fuzz only): a note picked from the `@` list before the text is typed. */
+  | { action: "send"; text: string; wait?: boolean; stopAfter?: number; attach?: string }
   | { action: "wait"; seconds: number }
   | { action: "resize"; width: number; height: number }
   | { action: "open_settings" }
@@ -696,7 +697,7 @@ export function summarizeDecision(decision: ExplorerAction, elements: UiElement[
     case "command":
       return `command ${decision.id}`;
     case "send":
-      return `send "${clip(decision.text, 120)}"${decision.wait === false ? " (no wait)" : ""}`;
+      return `send "${clip(decision.text, 120)}"${decision.attach ? ` with @${decision.attach}` : ""}${decision.wait === false ? " (no wait)" : ""}`;
     case "wait":
       return `wait ${decision.seconds}s`;
     case "resize":

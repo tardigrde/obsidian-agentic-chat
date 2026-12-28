@@ -51,6 +51,26 @@ it("leaves out the step of a child that still runs: its row grows between two lo
   vi.unstubAllGlobals();
 });
 
+it("leaves out what still streams or runs, and reads how long the turn has waited", () => {
+  const text = (body: string, streaming: boolean) => ({ textContent: body, classList: { contains: (name: string) => streaming && name === "is-streaming" } });
+  const step = (body: string, state: string) => ({
+    classList: { contains: () => false },
+    getAttribute: () => state,
+    cloneNode: () => ({ textContent: body, querySelectorAll: () => [] }),
+  });
+  const view = {
+    classList: { contains: () => true },
+    querySelector: (selector: string) => (selector.includes("activity-time") ? { textContent: "1m 5s" } : null),
+    querySelectorAll: (selector: string) => {
+      if (selector.includes("assistant-text")) return [text("Done.", false), text("Do", true)];
+      return selector.includes("step") ? [step("Read a.md", "done"), step("Write b.md", "running")] : [];
+    },
+  };
+  vi.stubGlobal("document", { querySelector: () => view });
+  expect(chatParts()).toMatchObject({ assistant: ["Done."], steps: ["Read a.md"], waited: 65 });
+  vi.unstubAllGlobals();
+});
+
 it("sees no sign of a turn where there is no chat view", () => {
   vi.stubGlobal("document", { querySelector: () => null });
   expect(chatParts()).toMatchObject({ running: false, waiting: false });
@@ -207,8 +227,23 @@ describe("chaos redraw and request checks", () => {
   it("stays silent on counters, command bubbles, and a turn that goes on", () => {
     expect(redrawLoss(parts({ steps: ["Searchseed 2 results"] }), parts({ steps: ["Searchseed 3 results"] }))).toEqual([]);
     expect(redrawLoss(parts({ user: ["/export"] }), parts({ user: [] }))).toEqual([]);
-    expect(redrawLoss(parts({ running: true, assistant: ["Do"] }), parts({ running: true, assistant: [] }))).toEqual([]);
     expect(redrawLoss(parts({ waiting: true }), parts())).toEqual([]);
+  });
+
+  // The probe leaves out what still streams or runs, so the rest must stay during a turn too.
+  it("reports a finished answer or step that a redraw drops while a turn runs", () => {
+    const live = (patch: Partial<ChatParts>): ChatParts => parts({ running: true, waiting: true, ...patch });
+    expect(redrawLoss(live({}), live({ assistant: [] }))).toMatchObject([{ message: expect.stringContaining("answer") }]);
+    expect(redrawLoss(live({}), live({ steps: [] }))).toMatchObject([{ message: expect.stringContaining("step line") }]);
+  });
+
+  it("reports a waiting time that started over", () => {
+    const waiting = (waited: number, patch: Partial<ChatParts> = {}): ChatParts => parts({ running: true, waiting: true, waited, ...patch });
+    expect(redrawLoss(waiting(12), waiting(0))).toMatchObject([{ message: expect.stringContaining("waiting time started over") }]);
+    expect(redrawLoss(waiting(12), waiting(13))).toEqual([]);
+    // Too short to tell, and a later turn starts its own time.
+    expect(redrawLoss(waiting(2), waiting(0))).toEqual([]);
+    expect(redrawLoss(waiting(12), waiting(0, { user: ["a note", "next"] }))).toEqual([]);
   });
 
   it("finds the ignored note's text, not its path or the searched word", () => {

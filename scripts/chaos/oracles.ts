@@ -120,7 +120,7 @@ export function reloadLoss(before: ChatSnapshot, after: ChatSnapshot): OracleFin
 const SHOWN_BEFORE = 3;
 
 /** What the transcript shows, by kind, in order. */
-export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; running: boolean; waiting: boolean };
+export type ChatParts = { user: string[]; assistant: string[]; steps: string[]; running: boolean; waiting: boolean; waited?: number };
 
 /** A step line's counters move on their own. A message and an answer must stay as written. */
 const stillCounts = (text: string): string => text.replace(/\d+/g, "#");
@@ -140,7 +140,8 @@ function gone(before: readonly string[], after: readonly string[], key = (text: 
 /**
  * Drawing the same chat again must show what was there. A command's bubble and its
  * panels are drawn on the screen only, so a redraw drops them by design. A turn
- * that runs can add or finish steps between the two looks.
+ * that runs can add to the chat between the two looks, so the probe leaves out
+ * what still streams or runs.
  */
 export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[] {
   const out: OracleFinding[] = [];
@@ -149,14 +150,22 @@ export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[]
   };
   const bubble = gone(before.user.filter((text) => !text.startsWith("/")), after.user);
   if (bubble !== undefined) say(`a user message is gone or different: "${bubble.slice(0, 80)}"`);
-  if (!before.running) {
-    const answer = gone(before.assistant, after.assistant);
-    if (answer !== undefined) say(`an answer is gone or different: "${answer.slice(0, 80)}"`);
-    const step = gone(before.steps, after.steps, stillCounts);
-    if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
-  }
+  const answer = gone(before.assistant, after.assistant);
+  if (answer !== undefined) say(`an answer is gone or different: "${answer.slice(0, 80)}"`);
+  const step = gone(before.steps, after.steps, stillCounts);
+  if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
   if (before.waiting && after.running && !after.waiting) say("a turn that runs shows no sign of it");
+  if (startedOver(before, after)) say("the waiting time started over");
   return out;
+}
+
+/** A shorter wait than this says nothing: the two looks are about a second apart. */
+const TELLING_WAIT_SECONDS = 3;
+
+/** The same turn goes on (no new message), yet it says it has waited less than before. */
+function startedOver(before: ChatParts, after: ChatParts): boolean {
+  if (before.waited === undefined || after.waited === undefined || before.waited < TELLING_WAIT_SECONDS) return false;
+  return before.user.length === after.user.length && after.waited < before.waited - 1;
 }
 
 /** Every fake answer holds its own mark, so one request holds each mark once at most. */
