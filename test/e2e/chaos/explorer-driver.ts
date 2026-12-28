@@ -180,6 +180,16 @@ async function focusMain(): Promise<void> {
   await switchTo(mainHandle);
 }
 
+/** Open a chat that Obsidian has not loaded because it is hidden, as a phone's closed drawer leaves it. */
+async function openHiddenChat(): Promise<void> {
+  await focusMain();
+  await browser.executeObsidian(async ({ app }) => {
+    for (const leaf of app.workspace.getLeavesOfType("agentic-chat-chat-view")) {
+      if ((leaf as unknown as { isDeferred?: boolean }).isDeferred) await app.workspace.revealLeaf(leaf);
+    }
+  });
+}
+
 // Observation
 
 async function observe(
@@ -1133,6 +1143,7 @@ class ExplorerRun {
     // A long conversation on a busy machine takes its time; only a real loss waits this long.
     const deadline = Date.now() + 15_000;
     for (;;) {
+      await openHiddenChat();
       const lost = reloadLoss(before, await this.snapshot());
       if (lost.length === 0) return lost;
       if (Date.now() > deadline) {
@@ -1170,7 +1181,9 @@ class ExplorerRun {
 
   /** A reload ends the old plugin, so none of its dialogs may stay. */
   private async checkLeftOpen(id: string): Promise<void> {
-    if (await browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') !== null)) {
+    // A phone's dialogs slide out, so one that is closing is still there for a moment.
+    const gone = (): Promise<boolean> => browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') === null);
+    if (!(await browser.waitUntil(gone, { timeout: 5_000, interval: 200 }).then(Boolean, () => false))) {
       this.report(id, { severity: "S2", oracle: "reload", message: "after a plugin reload a dialog of the old plugin is still open" });
     }
   }

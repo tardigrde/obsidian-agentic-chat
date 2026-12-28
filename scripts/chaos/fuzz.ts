@@ -111,6 +111,12 @@ export function fuzzDecision(input: FuzzInput): ExplorerDecision {
   return { ...fuzzAction(input), thought: "fuzz", expect: "", previous: "n/a" };
 }
 
+/** The name the fuzz run adds the stub MCP server under, as its "Add MCP server" row would. */
+export const MCP_STUB_SERVER = "stub";
+
+/** That server's one tool, as the plugin names it. A test pins it. */
+export const MCP_ECHO_TOOL = "mcp__plugin_stub_stub_1ef18a97a6b7__echo";
+
 /** Seeded answers of the offline provider: text, tools that ask, errors, cut streams, and slow answers. */
 export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
   let answer = 0;
@@ -153,5 +159,11 @@ export function fuzzTurns(rng: Rng, count: number): GatewayTurn[] {
     () => held(text(marked("A slow answer."))),
     () => held(tool("read", { path: "Welcome.md" }, id())),
   ];
-  return Array.from({ length: count }, () => pick(rng, makers)());
+  // An MCP tool can be called only once loaded, so its call is the answer after the load.
+  let next: GatewayTurn | undefined;
+  return Array.from({ length: count }, () => {
+    const turn = next ?? pick(rng, makers)();
+    next = !next && turn.kind === "tool" && turn.name === "search_tools" ? tool(MCP_ECHO_TOOL, { text: "hello" }, id()) : undefined;
+    return turn;
+  });
 }
