@@ -1254,7 +1254,7 @@ describe("chaos monkey live driver", function () {
         runScenario: runScenarioForExplorer,
         sessionDir: sessionDirPath,
         assertSessionsValid,
-        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500, requests: () => fuzzGateway?.gateway.chatRequests.map((request) => JSON.stringify(request.body)) ?? [] } : {}),
+        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500, requests: (from: number) => fuzzGateway?.gateway.chatRequests.slice(from).map((request) => JSON.stringify(request.body)) ?? [] } : {}),
       });
       result.steps = outcome.steps;
       result.findings.push(...outcome.findings.map(({ severity, step, message, source }) => ({ severity, step, message: `[${source}] ${message}` })));

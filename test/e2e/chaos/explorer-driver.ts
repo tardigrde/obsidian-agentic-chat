@@ -115,8 +115,8 @@ export type ExplorerContext = {
   tick?: (rng: Rng) => void;
   /** Longest wait for a turn. The offline provider holds some answers back until later steps. */
   maxTurnWaitMs?: number;
-  /** The model requests of the offline provider, in order. */
-  requests?: () => string[];
+  /** The model requests of the offline provider from number `from` on, in order. */
+  requests?: (from: number) => string[];
 };
 
 type RecordedDecision = { step: number; decision: ExplorerDecision; target?: ElementTarget };
@@ -1209,11 +1209,11 @@ class ExplorerRun {
       const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings: { ignoredGlobs: string } } | undefined> } }).plugins.plugins["agentic-chat"];
       return plugin?.settings.ignoredGlobs.includes(rule) ?? true;
     }, IGNORED_NOTE.rule));
-    const all = this.context.requests();
-    for (const body of all.slice(this.requestsSeen)) {
+    const fresh = this.context.requests(this.requestsSeen);
+    this.requestsSeen += fresh.length;
+    for (const body of fresh) {
       for (const finding of [sentTwice(body), this.ignoreLifted ? undefined : sentIgnored(body)]) if (finding) this.report(id, finding);
     }
-    this.requestsSeen = all.length;
   }
 
   private async checkSessions(id: string): Promise<void> {
