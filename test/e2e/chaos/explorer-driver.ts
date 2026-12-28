@@ -17,6 +17,8 @@ import {
   parseKeyChord,
   refWindow,
   resolveReplayRef,
+  drawAt,
+  scheduledStep,
   shouldBlockFallbackClick,
   summarizeDecision,
   sumSessionUsage,
@@ -713,7 +715,7 @@ class ExplorerRun {
   private readonly oracles = new OracleLog();
   private readonly coverage = new CoverageProbe();
   private readonly rng: Rng;
-  private readonly tickRng: Rng;
+  private readonly tickDraw: (at: number) => number;
   private readonly history: StepRecord[] = [];
   private readonly allSteps: StepRecord[] = [];
   private readonly tried = new Set<string>();
@@ -753,7 +755,7 @@ class ExplorerRun {
   ) {
     const { plan } = context;
     this.rng = seededRng(plan.seed);
-    this.tickRng = seededRng(plan.seed ^ 0x5eed);
+    this.tickDraw = drawAt(seededRng(plan.seed ^ 0x5eed));
     this.outcome = {
       stopReason: "completed",
       steps: [],
@@ -799,7 +801,9 @@ class ExplorerRun {
   private async step(step: number): Promise<boolean> {
     const { context } = this;
     const id = `x${String(step).padStart(3, "0")}`;
-    context.tick?.(this.tickRng);
+    const at = scheduledStep(this.replay, step);
+    const draw = this.tickDraw(at);
+    context.tick?.(() => draw);
     const seen = await this.look(step, id);
     if (!seen) return false;
     const { observation, errors, stats, app } = seen;
@@ -816,7 +820,7 @@ class ExplorerRun {
     await append(context.outDir, "observations.jsonl", { step, id, stats, text: this.redact(formatObservation(observation)) });
     // One line per step that ran, so a replay needs no model and no plan.
     const single = { ...decision, followUps: undefined };
-    await append(context.outDir, "explorer-decisions.jsonl", { step, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
+    await append(context.outDir, "explorer-decisions.jsonl", { step: at, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
 
     this.noteUse(decision, element);
     const done = await this.act(id, decision, summary, by);
@@ -830,10 +834,10 @@ class ExplorerRun {
     if (decision.action === "report") {
       this.find(id, { severity: decision.severity, oracle: "explorer", message: `${decision.title}: ${decision.detail}` }, "explorer");
     }
-    if (step % 10 === 0) await this.checkSessions(id);
-    if (step % REDRAW_EVERY === 0) await this.checkRedraw(id);
+    if (at % 10 === 0) await this.checkSessions(id);
+    if (at % REDRAW_EVERY === 0) await this.checkRedraw(id);
     await this.checkRequests(id);
-    if (step % COVERAGE_EVERY === 0) await this.steer(step);
+    if (at % COVERAGE_EVERY === 0) await this.steer(step);
     if (readsUsage({ live: context.plan.live, byModel: by === "model", step })) await this.refreshUsage();
     await append(context.outDir, "action-log.jsonl", {
       t: elapsed(context),

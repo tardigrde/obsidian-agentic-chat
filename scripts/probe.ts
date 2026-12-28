@@ -12,7 +12,6 @@ import {
   formatDuration,
   hasFlag,
   parseSize,
-  pickDisplay,
   readArg,
   readTimeline,
   requireBinary,
@@ -258,7 +257,8 @@ function resolveBinaries(options: Options): { ffmpeg: string; xvfb?: string } {
 
 async function runProbe(options: Options, ffmpegPath: string, xvfbPath: string | undefined): Promise<ProbeRun> {
   const mp4 = path.join(options.outDir, "session.mp4");
-  const display = options.displayOverride || `:${pickDisplay(fail)}`;
+  // Xvfb names its own display when it starts.
+  let display = options.displayOverride ?? "";
   const startedAt = Date.now();
   let xvfb: ChildProcess | undefined;
   let ffmpeg: ChildProcess | undefined;
@@ -276,7 +276,7 @@ async function runProbe(options: Options, ffmpegPath: string, xvfbPath: string |
     if (options.displayOverride) {
       process.stderr.write("[probe] recording an existing display; every window on it will be in frame.\n");
     } else {
-      xvfb = await startXvfb(xvfbPath as string, display, options.size.width, options.size.height);
+      ({ child: xvfb, display } = await startXvfb(xvfbPath as string, options.size.width, options.size.height));
     }
 
     recordingStartedAt = Date.now();

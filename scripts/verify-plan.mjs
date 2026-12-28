@@ -189,6 +189,11 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
       `This is a big change (${srcCount} src/ files). Propose a chaos explore run to the owner: npm run verify -- explore --mode explore --live`,
     );
   }
+  if (files.some((file) => matchesAny(file, ["src/ui/**", "src/session/**"]))) {
+    proposals.push(
+      "The UI or saved sessions change. A short random run (no model) can find what the suites miss: npm run verify -- explore --max-steps 200 --no-record",
+    );
+  }
   const lenses = LENSES.filter((lens) => files.some((file) => matchesAny(file, lens.globs)));
   return { files, steps: ordered, proposals, explain, lenses };
 }

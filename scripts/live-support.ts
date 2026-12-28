@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { startXServer } from "./lib/x-server.mjs";
 
 /**
  * Shared plumbing for the probe and chaos-monkey runners: CLI parsing, Xvfb,
@@ -213,28 +214,13 @@ export function pickDisplay(fail: (message: string) => never): number {
   fail("no free X display between :99 and :120");
 }
 
-export async function startXvfb(
-  binary: string,
-  display: string,
-  width: number,
-  height: number,
-): Promise<ChildProcess> {
-  const child = spawn(binary, [display, "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", "-ac"], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-
-  let stderr = "";
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-
-  const displayNumber = display.replace(":", "");
-  await waitFor(
-    () => existsSync(`/tmp/.X11-unix/X${displayNumber}`),
-    8_000,
-    `Xvfb did not start on ${display}. ${stderr.trim()}`,
-  );
-  return child;
+/**
+ * Xvfb chooses its own display number. A number picked beforehand can be taken
+ * by a run started at the same time, and both apps then share one screen.
+ */
+export async function startXvfb(binary: string, width: number, height: number): Promise<{ child: ChildProcess; display: string }> {
+  const server = await startXServer(binary, ["-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", "-ac"]);
+  return { child: server.child, display: `:${server.display}` };
 }
 
 /**

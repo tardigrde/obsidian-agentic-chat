@@ -1,0 +1,115 @@
+name: Chaos nightly
+
+# The offline random user on new seeds (#837). No model is called and nothing
+# requires this job: it is a report. A new problem that a replay shows again is
+# shrunk to the fewest steps and added to one issue labeled `chaos-nightly`.
+# The job that runs the app can only read issues; a second job writes.
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "43 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: chaos-nightly
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/tardigrde/ci-image:26.15.1@sha256:55531817fb387a0508b96f20fb99528f56fcb8f9dfb7e919e53a83c2be7ff422
+    permissions:
+      contents: read
+      issues: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache npm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Cache Obsidian runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .obsidian-cache
+          key: e2e-obsidian-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/lib/obsidian-version.mjs') }}
+          restore-keys: |
+            e2e-obsidian-${{ runner.os }}-
+
+      # An entry already listed is not run again.
+      - name: Read what is already listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues?labels=chaos-nightly&state=open&per_page=1" \
+            | jq -r '.[0].body // ""' > listed.md
+
+      - name: Fuzz, replay and shrink
+        run: npm run chaos:nightly -- --parallel 2 --minutes 75 --issue listed.md --out logs/chaos/nightly # NOSONAR:S6505 -- runs the project script, not a package install.
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-nightly
+          path: |
+            logs/chaos/nightly/*.md
+            logs/chaos/nightly/finding-*/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  report:
+    needs: fuzz
+    if: always() && needs.fuzz.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Download the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: chaos-nightly
+          path: nightly
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.fuzz.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          added=nightly/added.md
+          if [ "$RESULT" = success ] && [ ! -f "$added" ]; then exit 0; fi
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label chaos-nightly --state open --json number --jq '.[0].number // empty')
+          if [ -z "$open" ]; then
+            gh label create chaos-nightly --color 5319E7 --description "found by the nightly fuzz" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+            body=nightly/issue.md
+            if [ ! -f "$body" ]; then echo "The nightly fuzz did not run: $RUN_URL" > failed.md; body=failed.md; fi
+            gh issue create --repo "$GITHUB_REPOSITORY" --label chaos-nightly --title "Nightly fuzz findings" --body-file "$body"
+            exit 0
+          fi
+          if [ -f "$added" ]; then
+            # Added to the body as it is now, so an edit made during the run stays.
+            gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' > new.md
+            # A job that is run again must not add its entries twice.
+            if ! grep -qxF "$(grep -m1 '^<!-- chaos:' "$added")" new.md; then
+              { echo; cat "$added"; } >> new.md
+              gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body-file new.md
+              gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "New entries were added above by $RUN_URL"
+            fi
+          fi
+          if [ "$RESULT" != success ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "The nightly fuzz did not finish: $RUN_URL"
+          fi
