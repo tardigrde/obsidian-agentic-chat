@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { controlKey, fuzzAction, fuzzTargets, fuzzTurns, seededRng } from "../../scripts/chaos/fuzz";
+import { controlKey, fuzzAction, fuzzTargets, fuzzTurns, MCP_ECHO_TOOL, MCP_STUB_SERVER, seededRng } from "../../scripts/chaos/fuzz";
+import { mcpToolPrefix } from "../../src/mcp/tool-names";
+import { pluginMcpServerId } from "../../src/plugins/loader";
 import { matchSelectOption, type ExplorerAction, type Observation, type UiElement } from "../../scripts/chaos/explorer-core";
 
 const control = (ref: string, label: string, patch: Partial<UiElement> = {}): UiElement => ({ ref, window: 0, region: "chat", role: "button", label, ...patch });
@@ -39,6 +41,17 @@ describe("chaos random user", () => {
     expect(attached.length).toBeGreaterThan(5);
     expect(attached).toContain("Notes/Plan #2");
     expect(actions.some((action) => action.action === "type" && action.ref === "w0e1" && action.submit === false)).toBe(true);
+  });
+
+  it("loads the MCP tool and then calls it", () => {
+    const calls = fuzzTurns(seededRng(11), 400).map((turn) => (turn.kind === "tool" ? turn.name : turn.kind));
+    const called = calls.flatMap((name, at) => (name === MCP_ECHO_TOOL ? [calls[at - 1]] : []));
+    expect(called.length).toBeGreaterThan(3);
+    expect(new Set(called)).toEqual(new Set(["search_tools"]));
+  });
+
+  it("names the stub's MCP tool as the plugin does", () => {
+    expect(MCP_ECHO_TOOL).toBe(`${mcpToolPrefix(pluginMcpServerId(MCP_STUB_SERVER, MCP_STUB_SERVER))}echo`);
   });
 
   it("gives every fake answer its own mark and every tool call its own id", () => {

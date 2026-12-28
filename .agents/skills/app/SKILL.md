@@ -95,7 +95,9 @@ showed) and reads each model request: no answer twice, and nothing of the note
 it keeps on the ignore list (`Private/`).
 It starts with saved conversations (long, compacted, short; the seed picks the
 one that opens, one seed in three with full tabs), and attaches notes from the
-`@` list. Data the plugin does not know must stay in them.
+`@` list. Data the plugin does not know must stay in them. A stub MCP server is
+on, so its tool gets loaded, approved, and called. One seed in four runs in the
+phone layout (Obsidian's emulation, not a phone).
 
 - Charters: `charters/` next to this file, a path, or plain text. One per
   journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,

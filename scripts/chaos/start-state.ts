@@ -1,7 +1,8 @@
 /**
  * What a fuzz run starts with: states a short random walk rarely builds up by
  * itself. Every run has a long, a compacted, and a short saved conversation;
- * the seed picks the one that opens, and whether the tab strip is full.
+ * the seed picks the one that opens, whether the tab strip is full, and whether
+ * the window is a phone's.
  */
 
 /** An entry of a type the plugin does not know. It must stay while its file does. */
@@ -13,8 +14,12 @@ export type StartSession = { file: string; name: StartName; text: string };
 const NAMES: readonly StartName[] = ["short", "long", "compacted"];
 const EXCHANGES: Record<StartName, number> = { long: 24, compacted: 6, short: 1 };
 
-export function startState(seed: number): { open: StartName; fullTabs: boolean } {
-  return { open: NAMES[Math.abs(Math.trunc(seed)) % NAMES.length], fullTabs: Math.abs(Math.trunc(seed)) % 3 === 2 };
+/** The window of a phone run: Obsidian's own emulation of its phone layout, not a real phone. */
+export const PHONE = { width: 390, height: 844 };
+
+export function startState(seed: number): { open: StartName; fullTabs: boolean; phone: boolean } {
+  const n = Math.abs(Math.trunc(seed));
+  return { open: NAMES[n % NAMES.length], fullTabs: n % 3 === 2, phone: n % 4 === 3 };
 }
 
 const ANSWERS = [

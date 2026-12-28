@@ -34,6 +34,7 @@ import { scoreboard, type RunMetrics } from "./chaos/metrics";
 import { FAULT_WORDS, startFaultProxy } from "./chaos/fault-proxy";
 import { preflightProvider } from "./chaos/preflight";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
+import { PHONE, startState } from "./chaos/start-state";
 import {
   applyEnvFile,
   extractFrames,
@@ -73,6 +74,8 @@ type Options = {
   noBuild: boolean;
   keep: boolean;
   keepDisplay: boolean;
+  /** Obsidian starts in its phone layout. */
+  phone: boolean;
   size: { width: number; height: number };
   fps: number;
   outDir: string;
@@ -235,6 +238,8 @@ function parseOptions(): Options {
   const seed = Number(readArg("--seed") ?? recorded.seed ?? Math.floor(Date.now() % 2_147_483_647));
   if (!Number.isInteger(seed) || seed < 0) fail(`--seed must be a whole number, got ${readArg("--seed")}`);
 
+  const phone = selection.mode === "fuzz" && startState(seed).phone;
+
   const caps = parseCaps(
     {
       maxSteps: readArg("--max-steps"),
@@ -265,7 +270,8 @@ function parseOptions(): Options {
     noBuild: hasFlag("--no-build"),
     keep: hasFlag("--keep"),
     keepDisplay: hasFlag("--keep-display"),
-    size: parseSize(readArg("--size") ?? "1440x1000", fail),
+    phone,
+    size: parseSize(readArg("--size") ?? (phone ? `${PHONE.width}x${PHONE.height}` : "1440x1000"), fail),
     fps: parseFps(readArg("--fps")),
     outDir: path.resolve(readArg("--out") ?? path.join(SESSION_DIR, stamp())),
     displayOverride: readArg("--display"),
@@ -697,7 +703,9 @@ async function main(): Promise<void> {
             AGENTIC_CHAT_PROBE_STARTED_AT: String(recordingStartedAt),
             AGENTIC_CHAT_E2E_WINDOW_SIZE: `${options.size.width}x${options.size.height}`,
             AGENTIC_CHAT_E2E_HEADLESS: "0",
-            AGENTIC_CHAT_E2E_MOBILE_VIEWPORT: "0",
+            AGENTIC_CHAT_E2E_MOBILE_VIEWPORT: options.phone ? "1" : "0",
+            AGENTIC_CHAT_E2E_VIEWPORT_WIDTH: String(options.size.width),
+            AGENTIC_CHAT_E2E_VIEWPORT_HEIGHT: String(options.size.height),
             WDIO_MAX_INSTANCES: "1",
             AGENTIC_CHAT_API_KEY: options.pluginApiKey ?? "",
             AGENTIC_CHAT_BASE_URL: options.pluginBaseUrl,
