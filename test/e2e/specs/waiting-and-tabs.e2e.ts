@@ -1,7 +1,7 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, describe, it } from "mocha";
 import { fail, held, text, tool } from "../../support/fake-gateway";
-import { openChat, stopFromComposer, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { openChat, stopFromComposer, submitComposer, waitForApproval, waitForIdle, waitForRestoredTabs, waitForTranscript } from "../support/chat";
 import { expectUserSees } from "../support/visible";
 import { closeGateway, useGateway } from "../support/wire";
 
@@ -195,12 +195,8 @@ describe("waiting, not-run changes, and tabs", function () {
 
     await reloadPlugin();
 
-    // A tab is there before its conversation loads: wait until both have their file.
-    await browser.waitUntil(async () => (await openTabs()).paths.filter(Boolean).length === 2, {
-      timeout: 10_000,
-      timeoutMsg: "the tabs did not come back with their conversations",
-    });
-    // The active tab is chosen last.
+    // A tab is there before its conversation loads, so wait for the restore to end.
+    await waitForRestoredTabs();
     await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
     expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
     await waitForTranscript("Answer about apples.");
