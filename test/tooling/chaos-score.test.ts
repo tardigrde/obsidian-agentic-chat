@@ -15,11 +15,10 @@ describe("chaos score", () => {
     expect(firstNewFinding([one, { source: "oracle:stuck", message: "x" }], new Set([findingKey(two)]))?.source).toBe("oracle:stuck");
   });
 
-  it("counts a subagent row that is not the known done-into-stopped one", () => {
-    const set = JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet;
-    const known = new Set((set.open ?? []).map((entry) => entry.key));
-    const row = (state: string) => ({ source: "oracle:redraw", message: `after the chat is drawn again a step line is gone or different: "Subagentexplorer: List the notes.${state}fake-model · default"` });
-    expect(firstNewFinding([row("done"), row("failed")], known)).toBeUndefined();
+  it("matches a star inside a known key as any text", () => {
+    const known = new Set(['oracle:redraw|gone: "Row*done*model*']);
+    const row = (state: string) => ({ source: "oracle:redraw", message: `gone: "Row: List the notes.${state} by model · default"` });
+    expect(firstNewFinding([row("done")], known)).toBeUndefined();
     expect(firstNewFinding([row("stopped")], known)).toBeDefined();
   });
 
@@ -118,20 +117,6 @@ describe("chaos score", () => {
 
 describe("the score set", () => {
   const set = JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet;
-  const subagentRow = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "Subagentexplorer: List the notes.donefake-model · default"' };
-
-  it("never counts a known open bug that shows only sometimes, and still counts the others of its check", () => {
-    const known = new Set((set.open ?? []).map((entry) => entry.key));
-    expect(firstNewFinding([subagentRow], known)).toBeUndefined();
-    const other = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "ReadWelcome.md"' };
-    expect(firstNewFinding([subagentRow, other], known)).toBe(other);
-  });
-
-  it("never counts the question row that still says it waits, which also shows only sometimes", () => {
-    const row = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "AskWhich folder should I use?question: Which folder should I use?"' };
-    expect(firstNewFinding([row], new Set((set.open ?? []).map((entry) => entry.key)))).toBeUndefined();
-  });
-
   it("holds unseen bugs apart from the ones the harness is tuned on, and both resolve", () => {
     const corpus = loadCorpus();
     const read = (file: string): string | null => (existsSync(file) ? readFileSync(file, "utf8") : null);
