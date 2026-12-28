@@ -555,6 +555,8 @@ export class ChatView extends ItemView {
     if (pending.length > 0) {
       this.statusEl.setText(APPROVAL_STATUS);
       pending[0].focus(this.inputEl.value.trim().length > 0);
+    } else if (this.statusEl.textContent === APPROVAL_STATUS) {
+      this.statusEl.setText("");
     }
     // Chips depend on the newly active tab's state; the
     // coordinator only syncs chrome, so re-render them here or a queued-prompt
