@@ -195,12 +195,14 @@ describe("waiting, not-run changes, and tabs", function () {
 
     await reloadPlugin();
 
-    await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
+    // A tab is there before its conversation loads: wait until both have their file.
+    await browser.waitUntil(async () => (await openTabs()).paths.filter(Boolean).length === 2, {
       timeout: 10_000,
-      timeoutMsg: `the tabs did not come back: ${JSON.stringify(await openTabs())}`,
+      timeoutMsg: "the tabs did not come back with their conversations",
     });
+    // The active tab is chosen last.
+    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
     expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
     await waitForTranscript("Answer about apples.");
-    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
   });
 });
