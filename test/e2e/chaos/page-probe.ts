@@ -418,7 +418,9 @@ export function collectFacts(): PageFacts {
   type Service = { isTurnInFlight?: () => boolean };
   const open = (target as unknown as { app?: { workspace: { getLeavesOfType: (type: string) => Array<{ view: { service?: Service } }> } } }).app?.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view;
   const stop = view?.querySelector('[data-ac="stop"]');
-  const noStop = Boolean(view && shown(view) && open?.service?.isTurnInFlight?.()) && !(stop && shown(stop)) && view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") !== "stop";
+  // With text in the box, Queue or Update takes Stop's place by design (Escape still stops).
+  const queueing = ["queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
+  const noStop = Boolean(view && shown(view) && open?.service?.isTurnInFlight?.()) && !(stop && shown(stop)) && !queueing;
   const orphanRows = busy
     ? []
     : Array.from(view?.querySelectorAll<HTMLElement>('[data-ac="step"][data-ac-state="running"]') ?? [])
