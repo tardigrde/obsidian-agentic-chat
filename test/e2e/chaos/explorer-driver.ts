@@ -53,8 +53,6 @@ import {
   type PageFacts,
   type VaultState,
   IGNORED_NOTE,
-  redrawLoss,
-  clockRestarted,
   sentIgnored,
   sentTwice,
 } from "../../../scripts/chaos/oracles";
@@ -68,7 +66,8 @@ import { mark } from "../support/record";
 import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
 import { VIEW_TYPE_AGENT_CHAT } from "../support/chat";
-import { chatParts, chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
+import { chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
+import { redrawFindings } from "./redraw-check";
 
 /**
  * The step loop of `verify -- explore`, for `--mode explore`, `--mode fuzz`, and
@@ -1222,36 +1221,7 @@ class ExplorerRun {
   /** Draw the open chat again, as a tab switch does. It must show what it showed. */
   private async checkRedraw(id: string): Promise<void> {
     await focusMain().catch(() => undefined);
-    // A dialog can hold the keyboard, and a redraw would end an open edit's look.
-    if (await browser.execute(() => document.querySelector(".modal-container, .agentic-chat-user.is-editing") !== null)) return;
-    const before = await browser.execute(chatParts);
-    const failure = await browser.executeObsidian(({ app }) => {
-      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { renderActiveTab?: () => void } | undefined;
-      if (typeof view?.renderActiveTab !== "function") return "no view";
-      try {
-        view.renderActiveTab();
-        return "";
-      } catch (error) {
-        return String(error);
-      }
-    });
-    if (failure === "no view") return;
-    if (failure) {
-      this.report(id, { severity: "S2", oracle: "redraw", message: `drawing the chat again throws: ${failure.slice(0, 120)}` });
-      return;
-    }
-    await browser.execute(untilQuiet, 250);
-    // A turn that starts, ends or was just stopped moves for a moment: only what stays lost counts.
-    const deadline = Date.now() + 3_000;
-    const first = await browser.execute(chatParts);
-    const restarted = clockRestarted(before, first);
-    if (restarted) this.report(id, restarted);
-    let lost = redrawLoss(before, first);
-    while (lost.length > 0 && Date.now() < deadline) {
-      await browser.pause(300);
-      lost = redrawLoss(before, await browser.execute(chatParts));
-    }
-    for (const finding of lost) this.report(id, finding);
+    for (const finding of await redrawFindings()) this.report(id, finding);
   }
 
   private requestsSeen = 0;

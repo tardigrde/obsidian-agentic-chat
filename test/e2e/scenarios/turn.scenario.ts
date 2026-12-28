@@ -65,33 +65,32 @@ export const imagesInlineAndAttached: Scenario = {
       const binary = Uint8Array.from(atob(args.base64), (char) => char.charCodeAt(0));
       await app.vault.createBinary(args.path, binary.buffer);
     }, { path: IMAGE_PATH, base64: PNG_BASE64 });
-    try {
-      await attachNote(IMAGE_PATH);
-      await sendPrompt("what is in this picture?");
-      await waitForTranscript("Here is the image", 30_000);
-      await browser.waitUntil(
-        async () =>
-          (await browser.execute(() =>
-            Array.from(document.querySelectorAll<HTMLImageElement>(".agentic-chat-assistant img.agentic-chat-image")).filter((img) => img.complete && img.naturalWidth > 0).length,
-          )) >= 2,
-        { timeout: 15_000, timeoutMsg: "the reply did not show both vault images inline" },
-      );
-      const attached = await browser.execute(() => {
-        const img = document.querySelector<HTMLElement>(".agentic-chat-user img.agentic-chat-user-image.is-openable");
-        img?.click();
-        return img !== null;
-      });
-      if (!attached) throw new Error("the attached image has no openable thumbnail");
-      await browser.waitUntil(
-        async () => await browser.executeObsidian(({ app }, path) => (app.workspace.getMostRecentLeaf()?.view as { file?: { path: string } } | undefined)?.file?.path === path, IMAGE_PATH),
-        { timeout: 10_000, timeoutMsg: "clicking the thumbnail did not open the image" },
-      );
-    } finally {
-      await browser.executeObsidian(async ({ app }, path) => {
-        const file = app.vault.getAbstractFileByPath(path);
-        if (file) await app.vault.delete(file, true);
-      }, IMAGE_PATH);
-    }
+    await attachNote(IMAGE_PATH);
+    await sendPrompt("what is in this picture?");
+    await waitForTranscript("Here is the image", 30_000);
+    await browser.waitUntil(
+      async () =>
+        (await browser.execute(() =>
+          Array.from(document.querySelectorAll<HTMLImageElement>(".agentic-chat-assistant img.agentic-chat-image")).filter((img) => img.complete && img.naturalWidth > 0).length,
+        )) >= 2,
+      { timeout: 15_000, timeoutMsg: "the reply did not show both vault images inline" },
+    );
+    const attached = await browser.execute(() => {
+      const img = document.querySelector<HTMLElement>(".agentic-chat-user img.agentic-chat-user-image.is-openable");
+      img?.click();
+      return img !== null;
+    });
+    if (!attached) throw new Error("the attached image has no openable thumbnail");
+    await browser.waitUntil(
+      async () => await browser.executeObsidian(({ app }, path) => (app.workspace.getMostRecentLeaf()?.view as { file?: { path: string } } | undefined)?.file?.path === path, IMAGE_PATH),
+      { timeout: 10_000, timeoutMsg: "clicking the thumbnail did not open the image" },
+    );
+  },
+  cleanup: async () => {
+    await browser.executeObsidian(async ({ app }, path) => {
+      const file = app.vault.getAbstractFileByPath(path);
+      if (file) await app.vault.delete(file, true);
+    }, IMAGE_PATH);
   },
   expect: {
     sees: ["Here is the image"],

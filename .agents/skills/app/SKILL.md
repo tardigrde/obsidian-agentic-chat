@@ -34,6 +34,11 @@ executes no test, or skips one, fails. `--live` works only for a scenario that
 drives a real model (`live-chat`); its cost is not measured (the report says 0).
 A used `--out` is refused.
 
+After each acceptance scenario the chat is drawn again and compared with itself,
+as a fuzz run does. A difference prints `[screen-check] <scenario>: …` and fails
+nothing; the last such line counts the scenarios checked. Read them after a
+change to how the chat is drawn.
+
 ## Doctor
 
 Before you trust a run:
