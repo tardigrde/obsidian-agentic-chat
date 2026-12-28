@@ -44,7 +44,7 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
 
 /** Where an address starts in a name. A web address connects without `//` and with `\\` too. */
-const ADDRESS = /(?:http|ws)s?:(?=\S)|(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i;
+const ADDRESS = /(?:http|ws)s?:(?=\S)|(?:http|ws)s?\s*:\s*(?=[^\s\\/(])|(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i;
 /** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
 const KEY_RUN_CHARS = 8;
 
@@ -55,7 +55,7 @@ const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
 export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
   // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (name.split(": ").some((part) => options.isIgnored(plain(part))) ? PRIVATE_PATH : addressToHost(name));
+  const visible = (name: string): string => (plain(name).split(/:\s+/).concat(plain(name)).some((part) => options.isIgnored(part)) ? PRIVATE_PATH : addressToHost(name));
   // What is in an ignored folder is counted, not listed.
   const plugins = input.plugins
     .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
@@ -190,13 +190,17 @@ function addressToHost(name: string): string {
 }
 
 /** What a server's settings hold beside its host: a package file and an address can both have a key in them. */
-function serverTexts(server: { url: string; headers?: Readonly<Record<string, string>> }): string[] {
-  const headers = Object.values(server.headers ?? {});
+function serverTexts(server: { url: string; headers?: Readonly<Record<string, string>>; oauth?: { authorizationServer?: string } }): string[] {
+  const addresses = [server.url, server.oauth?.authorizationServer].flatMap((address) => (address ? addressTexts(address) : []));
+  return [...Object.values(server.headers ?? {}), ...addresses];
+}
+
+function addressTexts(address: string): string[] {
   try {
-    const { username, password, pathname, search, hash } = new URL(server.url);
-    return [...headers, username, password, pathname + search + hash];
+    const { username, password, pathname, search, hash } = new URL(address);
+    return [username, password, pathname + search + hash];
   } catch {
-    return [...headers, server.url];
+    return [address];
   }
 }
 

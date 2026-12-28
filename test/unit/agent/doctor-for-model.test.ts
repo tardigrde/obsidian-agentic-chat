@@ -63,6 +63,28 @@ const report = (value: DoctorInput, options: Partial<DoctorForModelOptions> = {}
   doctorReportForModel(value, { secrets: [], isIgnored: () => false, loadedAt: "2026-12-24T11:00:00Z", ...options });
 
 describe("doctorReportForModel", () => {
+  it.each([
+    ["a space after the colon", "https: mcp.example/name-key-1"],
+    ["a space on both sides", "https : mcp.example/name-key-1"],
+  ])("cuts the path of an address in a name with %s", (_case, serverName) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, serverName } as never];
+    expect(report(value)).not.toContain("name-key-1");
+  });
+
+  it.each(["pkg%3A%20Diary/Secret", "pkg:\tDiary/Secret"])("hides an ignored path after an encoded or tabbed separator: %s", (serverName) => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, serverName } as never];
+    expect(report(value, { isIgnored: (path) => path.startsWith("Diary") })).not.toContain("Secret");
+  });
+
+  it("cuts what a name shares with the sign-in server's address", () => {
+    const value = input();
+    const oauth = { hasAccessToken: true, hasRefreshToken: false, expiresAt: null, scope: "", authorizationServer: "https://login.example/issuer-key-77" };
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, serverName: "t-issuer-key-77", oauth } as never];
+    expect(report(value)).not.toContain("issuer-key-77");
+  });
+
   it("holds every problem and every fix that /doctor shows the user", () => {
     const value = input();
     const text = report(value);
