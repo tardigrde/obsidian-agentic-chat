@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { renderChatTranscriptHistory, type TranscriptHistoryView } from "../../../src/ui/chat-transcript-renderer";
 
-const user = (text: string, timestamp = 1) => ({ role: "user", content: [{ type: "text", text }], timestamp });
+const user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
+/** As the service marks a message sent while the turn runs. */
+const steer = (text: string) => ({ ...user(text), midTurn: true });
 const call = { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }], stopReason: "toolUse" };
-const result = { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 5 };
+const result = { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "ok" }], isError: false };
 
 /** The message a redraw during a turn takes the turn's clock from. */
 function clockPrompt(messages: object[]): string | undefined {
@@ -32,13 +34,14 @@ function clockPrompt(messages: object[]): string | undefined {
 
 describe("the waiting time of a turn drawn again", () => {
   it("counts from the prompt that started the turn, not from a message it took on the way", () => {
-    expect(clockPrompt([user("start"), call, result, user("also this")])).toBe("start");
-    expect(clockPrompt([user("start"), call, result, user("also this"), call, result])).toBe("start");
+    expect(clockPrompt([user("start"), call, result, steer("also this")])).toBe("start");
+    expect(clockPrompt([user("start"), call, result, steer("also this"), call, result])).toBe("start");
+    // Sent while the reply streamed: no tool ran before it.
+    expect(clockPrompt([user("start"), { role: "assistant", content: [], stopReason: "stop" }, steer("also this")])).toBe("start");
     expect(clockPrompt([user("old"), { role: "assistant", content: [], stopReason: "stop" }, user("next")])).toBe("next");
   });
 
   it("counts from a prompt sent after a turn that ended on its tool call", () => {
-    // Sent once the tool had finished, so it steered nothing.
-    expect(clockPrompt([user("start"), call, result, user("next", 9)])).toBe("next");
+    expect(clockPrompt([user("start"), call, result, user("next")])).toBe("next");
   });
 });

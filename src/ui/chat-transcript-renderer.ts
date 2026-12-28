@@ -184,19 +184,11 @@ function finishHistoryRender(
   view.turnClock = undefined;
 }
 
-/**
- * The prompt that started the newest turn, or -1. A message the turn took on the
- * way follows a tool result and was sent before it: it started none. One sent
- * later follows a turn that ended on its tool call.
- */
+/** The prompt that started the newest turn, or -1: a message marked as sent mid-turn started none. */
 function turnPromptIndex(messages: readonly AgentMessage[]): number {
-  const sentAt = (message: AgentMessage): number => (message as { timestamp?: number }).timestamp ?? 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].role !== "user" || isSubagentReportMessage(messages[index])) continue;
-    let before = index - 1;
-    while (messages[before]?.role === "user") before -= 1;
-    const result = messages[before];
-    if (result?.role !== "toolResult" || sentAt(messages[index]) > sentAt(result)) return index;
+    const message = messages[index];
+    if (message.role === "user" && !("midTurn" in message) && !isSubagentReportMessage(message)) return index;
   }
   return -1;
 }
