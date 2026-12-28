@@ -1233,13 +1233,14 @@ class ExplorerRun {
       return;
     }
     await browser.execute(untilQuiet, 250);
-    let after = await browser.execute(chatParts);
-    if (redrawLoss(before, after).length > 0) {
-      // Between two turns nothing streams for a moment: only what stays lost counts.
-      await browser.pause(500);
-      after = await browser.execute(chatParts);
+    // A turn that starts, ends or was just stopped moves for a moment: only what stays lost counts.
+    const deadline = Date.now() + 3_000;
+    let lost = redrawLoss(before, await browser.execute(chatParts));
+    while (lost.length > 0 && Date.now() < deadline) {
+      await browser.pause(300);
+      lost = redrawLoss(before, await browser.execute(chatParts));
     }
-    for (const finding of redrawLoss(before, after)) this.report(id, finding);
+    for (const finding of lost) this.report(id, finding);
   }
 
   private requestsSeen = 0;
