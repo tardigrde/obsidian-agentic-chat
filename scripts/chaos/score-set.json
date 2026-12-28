@@ -9,7 +9,11 @@
   },
   "open": [
     {
-      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*",
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*donefake-model*",
+      "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*failedfake-model*",
       "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
     },
     {
