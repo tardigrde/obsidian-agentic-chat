@@ -394,6 +394,25 @@ export function targetOf(element: UiElement): ElementTarget {
 }
 
 /**
+ * The step number that the checks and the fake answers go by. A replay keeps the
+ * numbers of the run it repeats: by position, a shortened replay would check
+ * after other actions than the run that found something.
+ */
+export function scheduledStep(recorded: ReadonlyArray<{ step: number }> | undefined, step: number): number {
+  return recorded?.[step - 1]?.step ?? step;
+}
+
+/** The draw of step `at`, asked in rising order. A skipped step uses up its draw. */
+export function drawAt(rng: () => number): (at: number) => number {
+  let taken = 0;
+  let value = 0;
+  return (at) => {
+    for (; taken < at; taken += 1) value = rng();
+    return value;
+  };
+}
+
+/**
  * Find the element a recorded decision targeted in a fresh observation. Refs
  * change between runs; window, role, and label usually do not. Prefer an exact
  * match, then the same label in the same window, then the one control that
