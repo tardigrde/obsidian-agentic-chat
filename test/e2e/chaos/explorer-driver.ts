@@ -223,6 +223,7 @@ async function observe(
         index,
         title: raw.title,
         modalTitles: raw.modalTitles,
+        settingsTab: raw.settingsTab ?? undefined,
         notices: raw.notices,
         // WebDriver turns undefined into null; normalize so a button is not read as "off".
         elements: raw.elements.map((element) => ({

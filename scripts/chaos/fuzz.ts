@@ -51,8 +51,11 @@ const PLUGIN_REGIONS = new Set(["modal", "menu", "suggest", "chat", "settings"])
 
 export type FuzzInput = { observation: Observation; tried: ReadonlySet<string>; commands: readonly string[]; rng: Rng };
 
-const settingsAreOurs = (observation: Observation, window: number): boolean =>
-  (observation.windows.find((candidate) => candidate.index === window)?.modalTitles ?? []).some((title) => title.includes("Agentic Chat"));
+const settingsAreOurs = (observation: Observation, window: number): boolean => {
+  const found = observation.windows.find((candidate) => candidate.index === window);
+  if (found?.settingsTab) return found.settingsTab === "Agentic Chat";
+  return (found?.modalTitles ?? []).some((title) => title.includes("Agentic Chat"));
+};
 
 /** The controls a random user may touch: the plugin's own, enabled, and not on the avoid list. */
 export function fuzzTargets(observation: Observation): UiElement[] {

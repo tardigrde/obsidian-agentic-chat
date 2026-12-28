@@ -96,6 +96,14 @@ describe("chaos random user", () => {
     expect(fuzzTargets(page)).toHaveLength(0);
   });
 
+  it("uses the controls of the plugin's sub-pages, whose window title is the sub-page's", () => {
+    const page = view([control("row", "Read file", { region: "settings", role: "dropdown", options: ["Ask", "Deny"] })]);
+    page.windows[0] = { ...page.windows[0]!, modalTitles: ["Agent"], settingsTab: "Agentic Chat" };
+    expect(fuzzTargets(page)).toHaveLength(1);
+    page.windows[0] = { ...page.windows[0]!, modalTitles: ["General"], settingsTab: "Editor" };
+    expect(fuzzTargets(page)).toHaveLength(0);
+  });
+
   it("opens the chat first, and types only into fields", () => {
     const closed = view([], { chat: { ...view([]).chat, open: false } });
     expect(fuzzAction({ observation: closed, tried: new Set(), commands: [], rng: seededRng(1) })).toEqual({ action: "command", id: "agentic-chat:open-chat" });

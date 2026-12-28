@@ -10,6 +10,7 @@ import type { ChatParts, ChatSnapshot, PageFacts } from "../../../scripts/chaos/
 export type RawWindow = {
   title: string;
   modalTitles: string[];
+  settingsTab?: string;
   notices: string[];
   elements: Array<Omit<UiElement, "window">>;
   hidden: number;
@@ -318,6 +319,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
       ? `${focused.getAttribute("data-chaos-ref") ?? focused.tagName.toLowerCase()} "${(flat(focused.getAttribute("aria-label")) || flat((focused as HTMLInputElement).placeholder) || flat(focused.textContent)).slice(0, 60)}"`
       : undefined,
     modalTitles: Array.from(document.querySelectorAll<HTMLElement>(".modal-title")).map((el) => flat(el.innerText)).filter(Boolean),
+    settingsTab: flat(document.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active")?.innerText) || undefined,
     notices: Array.from(document.querySelectorAll<HTMLElement>(".notice")).map((el) => flat(el.innerText)).filter(Boolean),
     elements,
     hidden: Math.max(0, items.length - kept.length),
