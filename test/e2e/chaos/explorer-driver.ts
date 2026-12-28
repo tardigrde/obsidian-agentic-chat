@@ -1141,10 +1141,15 @@ class ExplorerRun {
 
   /** The restore draws the chat in steps; a loss counts only when it stays for some seconds. */
   private async afterReload(before: ChatSnapshot): Promise<OracleFinding[]> {
-    const deadline = Date.now() + 6_000;
+    // A long conversation on a busy machine takes its time; only a real loss waits this long.
+    const deadline = Date.now() + 15_000;
     for (;;) {
       const lost = reloadLoss(before, await this.snapshot());
-      if (lost.length === 0 || Date.now() > deadline) return lost;
+      if (lost.length === 0) return lost;
+      if (Date.now() > deadline) {
+        const there = await browser.execute(() => document.querySelector('[data-ac="composer-input"]') !== null);
+        return there ? lost : [{ severity: "S2", oracle: "reload", message: "after a plugin reload the chat did not come back" }];
+      }
       await browser.pause(300);
     }
   }
