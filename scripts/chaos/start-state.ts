@@ -8,7 +8,7 @@
 export const KEPT_TYPE = "x_fuzz_keep";
 
 export type StartName = "long" | "compacted" | "short";
-export type StartSession = { file: string; name: StartName; keptId: string; text: string };
+export type StartSession = { file: string; name: StartName; text: string };
 
 const NAMES: readonly StartName[] = ["short", "long", "compacted"];
 const EXCHANGES: Record<StartName, number> = { long: 24, compacted: 6, short: 1 };
@@ -66,7 +66,6 @@ function session(name: StartName, cwd: string, minute: number): StartSession {
   return {
     file: `${at.replaceAll(":", "-")}-000Z_start-${name}.jsonl`,
     name,
-    keptId: `${name}-kept`,
     text: `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
   };
 }
@@ -81,7 +80,8 @@ export function startSessions(cwd: string, open: StartName): StartSession[] {
 export function lostKept(files: ReadonlyArray<{ file: string; text: string }>, seeded: readonly StartSession[]): string[] {
   return seeded.flatMap((session) => {
     const now = files.find((candidate) => candidate.file === session.file);
-    if (!now || now.text.includes(`"id":"${session.keptId}"`)) return [];
+    // By its type: a rewind gives a carried entry a new id and keeps the rest.
+    if (!now || now.text.includes(`"type":"${KEPT_TYPE}"`)) return [];
     return [`data from a newer version is gone from the saved conversation "${session.name}"`];
   });
 }

@@ -1157,12 +1157,16 @@ class ExplorerRun {
     if (!(await browser.executeObsidian(({ app }, file) => app.vault.getAbstractFileByPath(file) !== null, path))) return;
     await input.click();
     await input.setValue(`@${note}`);
-    const chosen = await browser.execute((name) => {
-      const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item"));
-      const row = rows.find((candidate) => candidate.textContent?.includes(name));
-      row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
-      return row !== undefined;
-    }, note.slice(note.lastIndexOf("/") + 1));
+    const name = note.slice(note.lastIndexOf("/") + 1);
+    const pick = (): Promise<boolean> =>
+      browser.execute((wanted) => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item"));
+        const row = rows.find((candidate) => candidate.textContent?.includes(wanted));
+        row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        return row !== undefined;
+      }, name);
+    // The list opens a moment after the last key.
+    const chosen = await browser.waitUntil(pick, { timeout: 2_000, interval: 100 }).then(Boolean, () => false);
     const attached = chosen && (await browser.execute((file) => Array.from(document.querySelectorAll('[data-ac="chips"] .agentic-chat-chip-label')).some((chip) => chip.textContent === file), path));
     if (!attached) this.report(id, { severity: "S2", oracle: "attach", message: `the @ list ${chosen ? "did not attach" : "does not offer"} the note "${path}"` });
     // A list that stayed open would take the next Enter.
