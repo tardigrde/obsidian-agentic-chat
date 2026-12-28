@@ -398,5 +398,68 @@
     "path": "src/ui/chat-view.ts",
     "old": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n",
     "new": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n    if (Platform.isMacOS) return;\n"
+  },
+  {
+    "id": "UI-late-service-error-on-closed-view",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A command that finishes after the view closed throws.",
+    "path": "src/ui/chat-view.ts",
+    "old": "  private showServiceError(): void {\n    if (this.closed) return;\n",
+    "new": "  private showServiceError(): void {\n"
+  },
+  {
+    "id": "UI-redraw-stops-child-with-waiting-report",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redraw calls a finished child stopped while its report still waits.",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "    if (report) view.updateSubagent(report.toolCallId, reportChildDetails(report, reportText(report)));\n",
+    "new": "    void report;\n"
+  },
+  {
+    "id": "UI-question-row-keeps-waiting",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A question row still says \"waiting for user\" after the answer.",
+    "path": "src/ui/activity-line.ts",
+    "old": "    step.detail.querySelector(\".agentic-chat-step-ask-user\")?.remove();\n",
+    "new": ""
+  },
+  {
+    "id": "UI-redraw-selection-loses-lines",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redrawn message names a selection by the note alone.",
+    "path": "src/ui/context-attachments.ts",
+    "old": "return [lines ? `${path}:${lines}` : `${path} selection`];",
+    "new": "return [path];"
+  },
+  {
+    "id": "UI-approval-status-follows-tab-switch",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "The status line keeps another tab's approval wait.",
+    "path": "src/ui/chat-view.ts",
+    "old": "    } else if (this.statusEl.textContent === APPROVAL_STATUS) {\n      this.statusEl.setText(\"\");\n    }\n",
+    "new": "    }\n"
+  },
+  {
+    "id": "UI-redraw-clock-from-steer",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redraw times the turn from a message it took on the way.",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "    if (messages[before]?.role !== \"toolResult\") return index;",
+    "new": "    return index;"
+  },
+  {
+    "id": "UI-steer-message-below-later-steps",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "Steps after a message the turn took show above it.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.finishTurn();\n    this.turnClock = this.runStartedAt ?? undefined;\n",
+    "new": ""
   }
 ]
