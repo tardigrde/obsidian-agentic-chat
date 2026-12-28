@@ -8,7 +8,7 @@ function view(status: string) {
     statusEl,
     chat: chatViewHarness<{ renderActiveTab(): void }>({
       statusEl,
-      sessionActivation: { renderActiveTab: () => {} },
+      activationOwner: { renderActiveTab: () => {} },
       transcript: { mountApproval: () => {} },
       renderChips: () => {},
       showServiceError: () => {},
