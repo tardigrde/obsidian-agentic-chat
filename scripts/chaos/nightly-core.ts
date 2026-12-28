@@ -121,38 +121,51 @@ export function upToStep(lines: readonly string[], step: string): string[] {
 /** The lengths of the run's end that are tried before the slower search. */
 const TAILS = [5, 20, 60];
 
+/** A run being cut down, and how many replays are left for it. */
+class Cut<T> {
+  constructor(
+    public kept: T[],
+    private readonly reproduces: (kept: T[]) => Promise<boolean>,
+    public left: number,
+  ) {}
+
+  /** Keeps `candidate` when it still shows the finding. */
+  async take(candidate: T[]): Promise<boolean> {
+    if (this.left === 0 || candidate.length === 0) return false;
+    this.left -= 1;
+    if (!(await this.reproduces(candidate))) return false;
+    this.kept = candidate;
+    return true;
+  }
+}
+
+/** Leaves out one part of `size` steps after another. True when any could go. */
+async function leaveParts<T>(cut: Cut<T>, size: number): Promise<boolean> {
+  let removed = false;
+  for (let at = 0; at < cut.kept.length && cut.left > 0; ) {
+    if (await cut.take([...cut.kept.slice(0, at), ...cut.kept.slice(at + size)])) removed = true;
+    else at += size;
+  }
+  return removed;
+}
+
 /**
  * Delta debugging: leave out large parts first, then smaller ones, and keep a
  * shorter run only when it still shows the finding. `attempts` bounds the cost.
  */
 export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => Promise<boolean>, attempts: number): Promise<T[]> {
-  let kept = [...steps];
-  let left = attempts;
-  const tryRun = async (candidate: T[]): Promise<boolean> => {
-    left -= 1;
-    if (!(await reproduces(candidate))) return false;
-    kept = candidate;
-    return true;
-  };
-  const leaveOut = async (at: number, size: number): Promise<boolean> => {
-    const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
-    return candidate.length > 0 && tryRun(candidate);
-  };
+  const cut = new Cut([...steps], reproduces, attempts);
   // The cause is usually close to the step that showed it: try the last few first.
-  for (const last of TAILS) {
-    if (left > 0 && last * 2 < kept.length && (await tryRun(kept.slice(-last)))) break;
+  for (const last of TAILS.filter((length) => length * 2 < steps.length)) {
+    if (await cut.take(steps.slice(-last))) break;
   }
-  let size = Math.ceil(kept.length / 2);
-  while (left > 0 && size > 0) {
-    let removed = false;
-    for (let at = 0; at < kept.length && left > 0; ) {
-      if (await leaveOut(at, size)) removed = true;
-      else at += size;
-    }
+  let size = Math.ceil(cut.kept.length / 2);
+  while (cut.left > 0 && size > 0) {
+    const removed = await leaveParts(cut, size);
     if (size === 1 && !removed) break;
-    size = Math.min(removed ? size : Math.ceil(size / 2), Math.ceil(kept.length / 2));
+    size = Math.min(removed ? size : Math.ceil(size / 2), Math.ceil(cut.kept.length / 2));
   }
-  return kept;
+  return cut.kept;
 }
 
 /** What a dead run says: from its first error line on, or else the end of its log. */
