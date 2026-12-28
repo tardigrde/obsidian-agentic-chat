@@ -589,6 +589,7 @@
     "UI-composer-chip-remove-inverted",
     "UI-context-pointer-first",
     "UI-copy-split-answer-last-fragment",
+    "UI-ctrl-w-not-on-mac",
     "UI-edit-hides-approval",
     "UI-edit-steers-report-turn",
     "UI-fetch-row-password-u16",
