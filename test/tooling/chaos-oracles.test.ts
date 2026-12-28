@@ -51,6 +51,12 @@ it("leaves out the step of a child that still runs: its row grows between two lo
   vi.unstubAllGlobals();
 });
 
+it("sees no sign of a turn where there is no chat view", () => {
+  vi.stubGlobal("document", { querySelector: () => null });
+  expect(chatParts()).toMatchObject({ running: false, waiting: false });
+  vi.unstubAllGlobals();
+});
+
 const oracles = (log: OracleLog, ...views: Array<Partial<typeof NO_FACTS>>): string[][] =>
   views.map((view) => log.check([{ ...NO_FACTS, ...view }]).map((finding) => finding.oracle));
 

@@ -476,7 +476,7 @@ export function chatParts(): ChatParts {
     running:
       view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
     // A running or waiting line, a card that asks: something that says the turn is alive.
-    waiting: view?.querySelector('[data-ac="activity"].is-running, [data-ac="activity"].is-needs-you, [data-ac="approval"]:not(.is-resolved), .agentic-chat-ask-user') !== null,
+    waiting: Boolean(view?.querySelector('[data-ac="activity"].is-running, [data-ac="activity"].is-needs-you, [data-ac="approval"]:not(.is-resolved), .agentic-chat-ask-user')),
   };
 }
 
