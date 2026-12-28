@@ -101,6 +101,7 @@ export class TranscriptView {
     // A re-render during this run (tab switch) left its activity open; keep it.
     if (!this.activity) {
       this.turnUsage = null;
+      this.turnClock = undefined;
       this.startTurn(true);
     }
     this.runStartedAt = performance.now();
@@ -276,10 +277,13 @@ export class TranscriptView {
   endUserMessage(message: AgentMessage): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
     const attached = this.collectAttached(message);
-    if (!this.pendingUserSlots.take())
-      this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
-        historyImages: messageImages(message),
-      });
+    if (this.pendingUserSlots.take()) return;
+    // The running turn took it: as in a redraw, the steps so far stay above it.
+    this.finishTurn();
+    this.turnClock = this.runStartedAt ?? undefined;
+    this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
+      historyImages: messageImages(message),
+    });
   }
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
