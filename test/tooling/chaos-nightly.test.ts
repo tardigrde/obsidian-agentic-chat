@@ -46,6 +46,15 @@ describe("shrinking a finding", () => {
     const lines = ['{"step":1}', '{"step":2}', '{"step":3}'];
     expect(upToStep(lines, "x002")).toEqual(lines.slice(0, 2));
   });
+
+  it("keeps the whole run for a finding the end of the run raised", () => {
+    const lines = ['{"step":1}', '{"step":2}'];
+    expect(upToStep(lines, "end")).toEqual(lines);
+  });
+
+  it("ends on a run without steps", async () => {
+    expect(await shrink([], async () => false, 5)).toEqual([]);
+  });
 });
 
 describe("one problem, one key", () => {

@@ -22,7 +22,9 @@ export type Confirmed = {
  * the text it quotes. More of that text differs from run to run.
  */
 export function issueKey(finding: ScoreFinding): string {
-  return findingKey(finding).replace(/("[^"]{0,12})[\s\S]*$/, "$1");
+  const key = findingKey(finding);
+  const at = key.indexOf('"') + 1;
+  return at === 0 ? key : key.slice(0, at) + key.slice(at).split('"')[0].slice(0, 12);
 }
 
 /** GitHub refuses a body over 65,536 characters. The rest is room for the short entries of a full issue. */
@@ -33,10 +35,23 @@ const INTRO = `The nightly fuzz of #837 lists each problem here once, with the f
 /** The key is encoded: a finding's own text cannot fake or break the marker. */
 const marker = (key: string): string => `<!-- chaos:${Buffer.from(key, "utf8").toString("base64")} -->`;
 
+/** The lines outside every `~~~~` block. */
+function unfenced(body: string): string[] {
+  let fence = "";
+  return body.split("\n").filter((line) => {
+    if (fence) {
+      if (line === fence) fence = "";
+      return false;
+    }
+    fence = /^~{4,}/.exec(line)?.[0] ?? "";
+    return fence === "";
+  });
+}
+
+/** A marker counts only on a line of its own, outside every fenced block. */
 export function knownKeys(body: string): Set<string> {
-  // A marker counts only on a line of its own, outside every fenced block.
-  const outside = body.replace(/^(~{4,}).*\n[\s\S]*?\n\1$/gm, "");
-  return new Set([...outside.matchAll(/^<!-- chaos:([A-Za-z0-9+/=]+) -->$/gm)].map((match) => Buffer.from(match[1], "base64").toString("utf8")));
+  const keys = unfenced(body).flatMap((line) => /^<!-- chaos:([A-Za-z0-9+/=]+) -->$/.exec(line)?.[1] ?? []);
+  return new Set(keys.map((key) => Buffer.from(key, "base64").toString("utf8")));
 }
 
 /** Text of a run can hold `@names` and backticks: a fence longer than any run of tildes holds it all. */
@@ -82,10 +97,13 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
   return { body: next, added };
 }
 
-/** The decisions up to the step that showed the finding: what ran later cannot matter. */
+/**
+ * The decisions up to the step that showed the finding: what ran later cannot
+ * matter. A finding of the run's end has no step number and keeps them all.
+ */
 export function upToStep(lines: readonly string[], step: string): string[] {
-  const last = Number(step.replace(/\D/g, ""));
-  return lines.filter((line) => (JSON.parse(line) as { step: number }).step <= last);
+  const last = /\d+/.exec(step);
+  return last ? lines.filter((line) => (JSON.parse(line) as { step: number }).step <= Number(last[0])) : [...lines];
 }
 
 /**
@@ -94,25 +112,24 @@ export function upToStep(lines: readonly string[], step: string): string[] {
  */
 export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => Promise<boolean>, attempts: number): Promise<T[]> {
   let kept = [...steps];
-  let used = 0;
+  let left = attempts;
+  const leaveOut = async (at: number, size: number): Promise<boolean> => {
+    const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
+    if (candidate.length === 0) return false;
+    left -= 1;
+    if (!(await reproduces(candidate))) return false;
+    kept = candidate;
+    return true;
+  };
   let size = Math.ceil(kept.length / 2);
-  while (used < attempts) {
+  while (left > 0 && size > 0) {
     let removed = false;
-    for (let at = 0; at < kept.length && used < attempts; ) {
-      const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
-      if (candidate.length === 0) {
-        at += size;
-        continue;
-      }
-      used += 1;
-      if (await reproduces(candidate)) {
-        kept = candidate;
-        removed = true;
-      } else at += size;
+    for (let at = 0; at < kept.length && left > 0; ) {
+      if (await leaveOut(at, size)) removed = true;
+      else at += size;
     }
     if (size === 1 && !removed) break;
-    if (!removed) size = Math.ceil(size / 2);
-    size = Math.min(size, Math.max(1, Math.ceil(kept.length / 2)));
+    size = Math.min(removed ? size : Math.ceil(size / 2), Math.ceil(kept.length / 2));
   }
   return kept;
 }
