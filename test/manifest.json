@@ -532,8 +532,8 @@
         "network": true
       },
       "budgetSeconds": 1800,
-      "command": "npm run verify -- explore --mode smoke",
-      "why": "Chaos explore drives the real UI with a model (--mode explore --live); fuzz is a seeded random user with an offline provider; smoke is the dry run. Leads, not proof."
+      "command": "npm run verify -- explore --mode fuzz",
+      "why": "Chaos explore drives the real UI with a model (--mode explore --live); fuzz (the default) is a seeded random user with an offline provider. Leads, not proof."
     }
   ]
 }

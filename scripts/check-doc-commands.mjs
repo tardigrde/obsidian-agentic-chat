@@ -37,8 +37,8 @@ export const RETIRED_ARGS = [
     hint: "delegate has `review`, `research`, `work` and `sandbox`; the lead commits and opens the PR",
   },
   {
-    pattern: /\bnpm run verify -- explore\b[^`\n]*--mode (focused|generic)\b/,
-    hint: "explore has `--mode explore --live` and the dry `--mode smoke`",
+    pattern: /\bnpm run verify -- explore\b[^`\n]*--mode (focused|generic|smoke)\b/,
+    hint: "explore has `--mode fuzz` (free) and `--mode explore --live`",
   },
 ];
 

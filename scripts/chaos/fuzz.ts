@@ -38,7 +38,7 @@ const HOSTILE_TEXTS = [
 const PROMPTS = [
   "Read Welcome.md", "Create the note Fuzz/New.md", "Rename the seed note", "What is in my vault?", "Write a table",
   "/help", "/usage", "/new", "/sessions", "/compact", "/undo", "/export", "/doctor", "/effort", "/nope", "@Welcome", "@Secret", "  ",
-  "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(300),
+  "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(4_000), // 20,000 characters: a large paste
 ];
 
 /** Notes of the fuzz vault a message can attach, one with a name that looks like a heading link. */

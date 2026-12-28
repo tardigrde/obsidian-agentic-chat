@@ -6,37 +6,18 @@ import path from "node:path";
  * Pure policy for the chaos-monkey driver.
  *
  * Keep every decision that a test can pin down in this module: cap parsing,
- * mode/target selection, the temp-vault guard, the stop rule, and redaction.
+ * mode selection, the temp-vault guard, the stop rule, and redaction.
  * The runner and the in-app driver call it; they do not re-implement it.
  */
 
 /**
- * `explore`: a model drives the app (live or a replay of recorded decisions).
- * `fuzz`: a seeded random user with an offline provider; no model, no cost.
- * `smoke`: a capped dry run of scripted actions; it proves the harness boots.
- * The focused (14 targets) and generic modes were deleted in #393 T23: the
- * committed e2e specs cover the same paths. The focused sequences stay as the
- * explorer's named scenarios.
+ * `fuzz` (the default): a seeded random user with an offline provider; no model,
+ * no cost. `explore`: a model drives the app (live or a replay of recorded
+ * decisions). The scripted modes (`focused`, `generic`, `smoke`) were deleted:
+ * the committed e2e specs cover the same paths.
  */
-export const CHAOS_MODES = ["explore", "fuzz", "smoke"] as const;
+export const CHAOS_MODES = ["fuzz", "explore"] as const;
 export type ChaosMode = (typeof CHAOS_MODES)[number];
-
-export const CHAOS_TARGETS = [
-  "composer",
-  "settings",
-  "notes",
-  "mcp",
-  "retired-commands",
-  "steer",
-  "queue",
-  "stop-send",
-  "settings-persistence",
-  "approval-paths",
-  "session-reload",
-  "large-input",
-  "mcp-lifecycle",
-] as const;
-export type ChaosTarget = (typeof CHAOS_TARGETS)[number];
 
 export type ChaosCaps = {
   /** Maximum driver actions. One action is one user-visible step. */
@@ -51,25 +32,6 @@ export type ChaosCaps = {
 
 export type ChaosSelection = {
   mode: ChaosMode;
-  target?: ChaosTarget;
-};
-
-export const DEFAULT_CAPS: ChaosCaps = {
-  maxSteps: 12,
-  maxSeconds: 180,
-  maxCalls: 6,
-  maxTokens: 40_000,
-};
-
-/**
- * A dry run cannot spend tokens. Scripted calls are free, so the call cap only
- * guards against a runaway loop; it must not starve the planned steps.
- */
-export const DEFAULT_DRY_RUN_CAPS: ChaosCaps = {
-  maxSteps: 8,
-  maxSeconds: 120,
-  maxCalls: 200,
-  maxTokens: 0,
 };
 
 /**
@@ -156,15 +118,8 @@ function positiveInt(name: string, value: string | number): number {
   return parsed;
 }
 
-/**
- * Parse the hard caps. `0` is allowed only for `maxTokens` in a dry run, where
- * the caller passes an explicit dry-run default. Every other zero or negative
- * value is rejected, so a typo cannot remove the cap.
- */
-export function parseCaps(
-  input: Partial<Record<keyof ChaosCaps, string | number>>,
-  base: ChaosCaps = DEFAULT_CAPS,
-): ChaosCaps {
+/** Parse the hard caps. Every zero or negative value is rejected, so a typo cannot remove a cap. */
+export function parseCaps(input: Partial<Record<keyof ChaosCaps, string | number>>, base: ChaosCaps): ChaosCaps {
   return {
     maxSteps: input.maxSteps === undefined ? base.maxSteps : positiveInt("maxSteps", input.maxSteps),
     maxSeconds: input.maxSeconds === undefined ? base.maxSeconds : positiveInt("maxSeconds", input.maxSeconds),
@@ -174,9 +129,9 @@ export function parseCaps(
 }
 
 export function selectMode(modeValue: string | undefined, targetValue: string | undefined): ChaosSelection {
-  const raw = (modeValue ?? "smoke").trim().toLowerCase();
-  if (raw === "focused" || raw === "generic") {
-    throw new ChaosGuardError(`--mode ${raw} was removed (#393 T23); use --mode explore --live, or --mode smoke for a dry run`);
+  const raw = (modeValue ?? "fuzz").trim().toLowerCase();
+  if (raw === "focused" || raw === "generic" || raw === "smoke") {
+    throw new ChaosGuardError(`--mode ${raw} was removed; use --mode fuzz (free) or --mode explore --live`);
   }
   const mode = raw as ChaosMode;
   if (!CHAOS_MODES.includes(mode)) {
@@ -236,7 +191,6 @@ export const PLAN_VERSION = 1;
 export type ChaosPlan = {
   version: typeof PLAN_VERSION;
   mode: ChaosMode;
-  target?: ChaosTarget;
   caps: ChaosCaps;
   live: boolean;
   startedAt: number;
@@ -246,7 +200,6 @@ export type ChaosPlan = {
   model: string;
   baseUrl: string;
   seededNotes: string[];
-  mcpUrl?: string;
   /** Explore mode: the goal text the explorer follows. */
   charter?: string;
   /** Explore mode: replay these recorded decisions instead of asking the explorer. */

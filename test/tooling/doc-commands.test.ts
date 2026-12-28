@@ -19,12 +19,14 @@ describe("doc commands", () => {
       "npm run delegate -- review 7 wt \"focus\"",
       "npm run verify -- explore --mode focused --target settings",
       "npm run verify -- explore --mode smoke",
+      "npm run verify -- explore --mode fuzz",
     ].join("\n");
     const errors = checkDoc(".agents/skills/fixture/SKILL.md", skill, scripts);
-    expect(errors).toHaveLength(2);
+    expect(errors).toHaveLength(3);
     expect(errors[0]).toContain(".agents/skills/fixture/SKILL.md:1 names the removed `npm run delegate -- ship`");
     expect(errors[1]).toContain(":3 names the removed");
-    expect(errors[1]).toContain("--mode smoke");
+    expect(errors[1]).toContain("--mode fuzz");
+    expect(errors[2]).toContain(":4 names the removed");
   });
 
   it("fails a missing script and an unknown lane, and accepts live ones", () => {

@@ -116,6 +116,13 @@ describe("parseSlashInput", () => {
 });
 
 describe("retiredCommandHint", () => {
+  // `/plan` has no hint of its own: it is an unknown command, which the app test covers.
+  it("answers every removed command with what to do now", () => {
+    for (const name of ["steer", "follow-up", "redirect", "todo", "todos", "mode", "config", "project"]) {
+      expect(retiredCommandHint(name), `/${name}`).toBeTruthy();
+    }
+  });
+
   it("points /mode to the composer toggle only, not to a Settings row that does not exist", () => {
     const hint = retiredCommandHint("mode");
     expect(hint).toContain("Safe/YOLO toggle in the composer");

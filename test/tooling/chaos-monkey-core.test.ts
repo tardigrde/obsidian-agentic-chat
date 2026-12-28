@@ -4,8 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   ChaosGuardError,
-  DEFAULT_CAPS,
-  DEFAULT_DRY_RUN_CAPS,
+  DEFAULT_EXPLORE_CAPS,
   SEED_MARKER,
   TEMP_PREFIX,
   assertSafeVaultPath,
@@ -20,12 +19,12 @@ import {
 } from "../../scripts/chaos/monkey-core";
 
 describe("chaos monkey caps", () => {
-  it("uses the documented defaults when no cap is given", () => {
-    expect(parseCaps({})).toEqual(DEFAULT_CAPS);
+  it("keeps the base it is given when no cap is given", () => {
+    expect(parseCaps({}, DEFAULT_EXPLORE_CAPS)).toEqual(DEFAULT_EXPLORE_CAPS);
   });
 
   it("parses explicit caps from strings", () => {
-    expect(parseCaps({ maxSteps: "3", maxSeconds: "45", maxCalls: "2", maxTokens: "1000" })).toEqual({
+    expect(parseCaps({ maxSteps: "3", maxSeconds: "45", maxCalls: "2", maxTokens: "1000" }, DEFAULT_EXPLORE_CAPS)).toEqual({
       maxSteps: 3,
       maxSeconds: 45,
       maxCalls: 2,
@@ -35,29 +34,23 @@ describe("chaos monkey caps", () => {
 
   it("rejects zero, negative, and fractional caps so a typo cannot remove them", () => {
     for (const value of ["0", "-1", "1.5", "many"]) {
-      expect(() => parseCaps({ maxSteps: value })).toThrow(ChaosGuardError);
+      expect(() => parseCaps({ maxSteps: value }, DEFAULT_EXPLORE_CAPS)).toThrow(ChaosGuardError);
     }
-  });
-
-  it("keeps the dry-run default when the caller supplies it", () => {
-    expect(parseCaps({ maxSteps: "2" }, DEFAULT_DRY_RUN_CAPS)).toEqual({
-      ...DEFAULT_DRY_RUN_CAPS,
-      maxSteps: 2,
-    });
   });
 });
 
 describe("chaos monkey mode selection", () => {
-  it("has two modes: explore and a dry smoke (the default)", () => {
-    expect(selectMode(undefined, undefined)).toEqual({ mode: "smoke" });
+  it("has two modes: fuzz (the default) and explore", () => {
+    expect(selectMode(undefined, undefined)).toEqual({ mode: "fuzz" });
     expect(selectMode("explore", undefined)).toEqual({ mode: "explore" });
-    expect(selectMode("SMOKE", undefined)).toEqual({ mode: "smoke" });
+    expect(selectMode("FUZZ", undefined)).toEqual({ mode: "fuzz" });
   });
 
-  it("names the replacement for the removed focused and generic modes, and refuses --target", () => {
-    expect(() => selectMode("focused", "settings")).toThrow(/--mode focused was removed .*--mode explore --live/);
-    expect(() => selectMode("generic", undefined)).toThrow(/--mode generic was removed/);
-    expect(() => selectMode("smoke", "settings")).toThrow(/--target was removed/);
+  it("names the replacement for the removed scripted modes, and refuses --target", () => {
+    for (const mode of ["focused", "generic", "smoke"]) {
+      expect(() => selectMode(mode, undefined)).toThrow(new RegExp(`--mode ${mode} was removed.*--mode fuzz.*--mode explore --live`));
+    }
+    expect(() => selectMode("fuzz", "settings")).toThrow(/--target was removed/);
     expect(() => selectMode("chaos", undefined)).toThrow(ChaosGuardError);
   });
 

@@ -114,7 +114,6 @@ export const EXPLORER_ACTIONS = [
   "open_settings",
   "close_window",
   "reload_plugin",
-  "scenario",
   "fuzz",
   "report",
   "done",
@@ -135,7 +134,6 @@ export type ExplorerAction =
   | { action: "open_settings" }
   | { action: "close_window"; window: number }
   | { action: "reload_plugin" }
-  | { action: "scenario"; name: string }
   | { action: "fuzz"; steps: number }
   | { action: "report"; severity: "S1" | "S2" | "S3" | "S4"; title: string; detail: string }
   | { action: "done"; summary: string };
@@ -260,8 +258,6 @@ function parseAction(raw: Record<string, unknown>): ExplorerAction {
       return { action: "close_window", window: Math.trunc(num(raw.window, "window")) };
     case "reload_plugin":
       return { action: "reload_plugin" };
-    case "scenario":
-      return { action: "scenario", name: str(raw.name, "name", 60).trim() };
     case "fuzz":
       return { action: "fuzz", steps: Math.min(MAX_FUZZ_STEPS, Math.max(1, Math.trunc(num(raw.steps ?? 10, "steps")))) };
     case "report": {
@@ -594,7 +590,7 @@ export type StepRecord = {
 export const SEVERITY_SCALE =
   "S1 data loss, a crash, a lost message, or a wrong approval result. S2 a stuck or broken control or feature. S3 wrong or confusing feedback. S4 cosmetic.";
 
-export function explorerSystemPrompt(scenarios: string[], commands: string[]): string {
+export function explorerSystemPrompt(commands: string[]): string {
   return `You are an exploratory QA tester for "Agentic Chat", an Obsidian plugin that adds an AI chat pane with vault tools, slash commands, approvals, sessions, settings, and MCP.
 
 You drive the real Obsidian app in a disposable test vault. Each turn you get a text view of every open window and you reply with exactly ONE JSON object: the next action. Your job is to find bugs a human tester would find: broken flows, wrong or missing feedback, errors, stuck states, lost data, confusing UI, layout breaks, and crashes. Be curious and adversarial, but act like a real user: open menus, try odd inputs, change settings, interrupt turns, switch sessions, reload the plugin, resize the window, use keyboard shortcuts, and combine features.
@@ -618,7 +614,6 @@ Actions:
 - {"action":"open_settings"}                           open the Agentic Chat settings (opens its own window)
 - {"action":"close_window","window":1}                 close a non-main window, for example settings
 - {"action":"reload_plugin"}                           disable and enable the plugin, like an update or restart
-- {"action":"scenario","name":"queue"}                 run a scripted multi-step scenario with built-in checks. Names: ${scenarios.join(", ")}
 - {"action":"fuzz","steps":10}                         let a fast random user press the plugin's controls from here, up to ${MAX_FUZZ_STEPS} steps, with every automatic check on. Use it after you have built an unusual state: an open edit, a waiting approval, a stopped turn, many tabs
 - {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected; severity as below
 - {"action":"done","summary":"..."}                    stop when you covered the charter or the budget is almost gone
@@ -710,8 +705,6 @@ export function summarizeDecision(decision: ExplorerAction, elements: UiElement[
       return `close window ${decision.window}`;
     case "reload_plugin":
       return "reload plugin";
-    case "scenario":
-      return `scenario ${decision.name}`;
     case "fuzz":
       return `fuzz ${decision.steps} steps`;
     case "report":
