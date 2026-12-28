@@ -53,7 +53,12 @@ it("leaves out the step of a child that still runs: its row grows between two lo
 });
 
 it("leaves out what still streams or runs, and reads how long the turn has waited", () => {
-  const text = (body: string, streaming: boolean) => ({ textContent: body, classList: { contains: (name: string) => streaming && name === "is-streaming" } });
+  const text = (body: string, streaming: boolean) => ({
+    textContent: body,
+    classList: { contains: (name: string) => streaming && name === "is-streaming" },
+    getAttribute: () => null,
+    cloneNode: () => ({ textContent: body, querySelectorAll: () => [] }),
+  });
   const step = (body: string, state: string) => ({
     classList: { contains: () => false },
     getAttribute: () => state,
@@ -93,9 +98,9 @@ describe("chaos page checks", () => {
   });
 
   it("covers every fact the page collects", () => {
-    const facts = { hiddenApproval: true, badText: ["undefined"], unlabeled: ["a"], cutOff: ["b"], covered: ["c"], orphanRows: ["d"], longTaskMs: 3_000 };
+    const facts = { hiddenApproval: true, badText: ["undefined"], unlabeled: ["a"], cutOff: ["b"], covered: ["c"], orphanRows: ["d"], noStop: true, longTaskMs: 3_000 };
     const [first, second] = oracles(new OracleLog(), facts, facts);
-    expect([...first, ...second].sort()).toEqual(["app-froze", "bad-text", "covered-control", "cut-off", "hidden-approval", "orphan-row", "unlabeled"]);
+    expect([...first, ...second].sort()).toEqual(["app-froze", "bad-text", "covered-control", "cut-off", "hidden-approval", "no-stop", "orphan-row", "unlabeled"]);
   });
 
   it("does not call a short block a freeze", () => {

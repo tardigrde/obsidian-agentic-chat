@@ -427,7 +427,7 @@ export function collectFacts(): PageFacts {
 
   const longTaskMs = target.__CHAOS_LONG__ ?? 0;
   target.__CHAOS_LONG__ = 0;
-  return { hiddenApproval, badText: badText.slice(0, 5), unlabeled: unlabeled.slice(0, 5), cutOff: cutOff.slice(0, 5), covered: covered.slice(0, 5), orphanRows: orphanRows.slice(0, 3), longTaskMs };
+  return { hiddenApproval, badText: badText.slice(0, 5), unlabeled: unlabeled.slice(0, 5), cutOff: cutOff.slice(0, 5), covered: covered.slice(0, 5), orphanRows: orphanRows.slice(0, 3), noStop, longTaskMs };
 }
 
 /** A modal or menu can open late; read the window only when the DOM is quiet (H6). */
