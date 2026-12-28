@@ -543,9 +543,9 @@ export class ChatView extends ItemView {
 
   /** Re-render the transcript + chrome for the active tab (after a switch/close). */
   private renderActiveTab(): void {
+    if (this.closed) return;
     this.sessionActivation.renderActiveTab();
-    // Cards that settled while this tab was in the background: show them once.
-    for (const card of this.activeTab.unseenApprovals ?? []) this.transcript.mountApproval(card);
+    for (const card of this.activeTab.unseenApprovals ?? []) this.transcript.mountApproval(card); // settled in the background: show once
     this.activeTab.unseenApprovals = [];
     // Pending approvals wait in their tab's transcript: put every card back.
     const pending = (this.activeTab.pendingApprovals ?? []).filter((card) => !card.settled);

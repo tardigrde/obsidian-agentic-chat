@@ -597,6 +597,7 @@
     "UI-headline-green-while-child-runs-n5",
     "UI-headline-leading-dot-n4",
     "UI-history-list-outlives-view",
+    "UI-late-activation-on-closed-view",
     "UI-late-service-error-on-closed-view",
     "UI-live-retry-unbound",
     "UI-midturn-report-above-later-steps",

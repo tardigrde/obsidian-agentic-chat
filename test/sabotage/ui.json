@@ -409,6 +409,15 @@
     "new": ""
   },
   {
+    "id": "UI-late-activation-on-closed-view",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A tab activation that ends after the view closed throws.",
+    "path": "src/ui/chat-view.ts",
+    "old": "  private renderActiveTab(): void {\n    if (this.closed) return;\n",
+    "new": "  private renderActiveTab(): void {\n"
+  },
+  {
     "id": "UI-late-service-error-on-closed-view",
     "claim": "NONE",
     "fix": "#837",
