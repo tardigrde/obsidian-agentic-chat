@@ -42,6 +42,15 @@ describe("shrinking a finding", () => {
     expect(tried.every((kept) => kept.length > 0)).toBe(true);
   });
 
+  it("tries the last steps first, where a finding's cause usually is", async () => {
+    const long = Array.from({ length: 200 }, (_, index) => index + 1);
+    const { tried, reproduces } = needs(198, 200);
+    const kept = await shrink(long, reproduces, 6);
+    expect(tried[0]).toEqual([196, 197, 198, 199, 200]);
+    expect(kept).toEqual(expect.arrayContaining([198, 200]));
+    expect(kept.length).toBeLessThanOrEqual(3);
+  });
+
   it("drops the steps that ran after the finding", () => {
     const lines = ['{"step":1}', '{"step":2}', '{"step":3}'];
     expect(upToStep(lines, "x002")).toEqual(lines.slice(0, 2));

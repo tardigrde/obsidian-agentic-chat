@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/tardigrde/ci-image:26.15.1@sha256:55531817fb387a0508b96f20fb99528f56fcb8f9dfb7e919e53a83c2be7ff422
+      # Two apps run at once here; Docker's 64 MB of shared memory is small for them.
+      options: --shm-size=2g
     permissions:
       contents: read
       issues: read

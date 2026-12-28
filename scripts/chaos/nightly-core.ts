@@ -23,7 +23,7 @@ export type Confirmed = {
  * files a write touched and a session file's name.
  */
 export function issueKey(finding: ScoreFinding): string {
-  const key = findingKey(finding).replace(/[\w#-]+\.jsonl/g, "*.jsonl");
+  const key = findingKey(finding).replace(/[\w#-]{1,80}\.jsonl/g, "*.jsonl");
   const card = "approval card:";
   if (key.includes(card)) return key.slice(0, key.indexOf(card) + card.length);
   const at = key.indexOf('"') + 1;
@@ -100,7 +100,8 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
     const start = next || INTRO;
     const full = `${start}\n\n${entry(finding)}`;
     // A new issue takes one large replay whole: later entries are the short ones.
-    const fits = full.length <= (next ? BODY_LIMIT : HARD_LIMIT) ? full : `${start}\n\n${shortEntry(finding)}`;
+    const room = next ? BODY_LIMIT : HARD_LIMIT;
+    const fits = full.length <= room ? full : `${start}\n\n${shortEntry(finding)}`;
     if (fits.length > HARD_LIMIT) continue;
     next = fits;
     added += 1;
@@ -117,6 +118,9 @@ export function upToStep(lines: readonly string[], step: string): string[] {
   return last ? lines.filter((line) => (JSON.parse(line) as { step: number }).step <= Number(last[0])) : [...lines];
 }
 
+/** The lengths of the run's end that are tried before the slower search. */
+const TAILS = [5, 20, 60];
+
 /**
  * Delta debugging: leave out large parts first, then smaller ones, and keep a
  * shorter run only when it still shows the finding. `attempts` bounds the cost.
@@ -124,14 +128,20 @@ export function upToStep(lines: readonly string[], step: string): string[] {
 export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => Promise<boolean>, attempts: number): Promise<T[]> {
   let kept = [...steps];
   let left = attempts;
-  const leaveOut = async (at: number, size: number): Promise<boolean> => {
-    const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
-    if (candidate.length === 0) return false;
+  const tryRun = async (candidate: T[]): Promise<boolean> => {
     left -= 1;
     if (!(await reproduces(candidate))) return false;
     kept = candidate;
     return true;
   };
+  const leaveOut = async (at: number, size: number): Promise<boolean> => {
+    const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
+    return candidate.length > 0 && tryRun(candidate);
+  };
+  // The cause is usually close to the step that showed it: try the last few first.
+  for (const last of TAILS) {
+    if (left > 0 && last * 2 < kept.length && (await tryRun(kept.slice(-last)))) break;
+  }
   let size = Math.ceil(kept.length / 2);
   while (left > 0 && size > 0) {
     let removed = false;
