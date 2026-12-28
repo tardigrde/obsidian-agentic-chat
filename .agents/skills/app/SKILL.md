@@ -142,7 +142,8 @@ phone layout (Obsidian's emulation, not a phone).
   finds (#837). No model is called. `--only <ids>` runs a few, `--seeds`,
   `--parallel`, `--max-steps` size it, and `report.md` has the table. A change that
   catches more, or the same faster, is an improvement. Never swap a bug out of
-  the set to move the number.
+  the set to move the number. After such a change also run `--set holdout`, the bugs nothing
+  is tuned on: quote its count, and never change the harness to fit its misses.
 - The nightly (`chaos-nightly.yml`, `npm run chaos:nightly`) fuzzes new seeds
   on main, replays each new finding, shrinks it and lists it once in the issue
   labeled `chaos-nightly`. It never gates. No model is called. A false alarm

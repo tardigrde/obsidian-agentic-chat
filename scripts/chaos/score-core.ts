@@ -14,7 +14,16 @@ export type ScoreSet = {
   canary: Plant;
   /** Ids of real bugs in `test/sabotage/`, and what a run needs to reach each one. */
   bugs: Array<{ id: string; needs: string }>;
+  /** Ids the harness is never tuned on: they say whether a gain carries over to bugs it was not built for. */
+  holdout?: string[];
+  /** Known bugs of the clean build that show only sometimes, so one clean run can miss them. */
+  open?: Array<{ key: string; bug: string }>;
 };
+
+/** The set to score: the bugs the harness is built against, or the unseen ones. */
+export function pickSet(set: ScoreSet, name: "main" | "holdout"): ScoreSet {
+  return name === "main" ? set : { ...set, bugs: (set.holdout ?? []).map((id) => ({ id, needs: "" })) };
+}
 
 export type ScoreOutcome = "caught" | "missed" | "flaky" | "also-on-clean" | "broken";
 
@@ -43,7 +52,7 @@ export function readFinding(saved: { step: string; message: string; source?: str
 
 /** `--seeds 1,2`: at least one, each once. A list that runs nothing would score every bug as missed. */
 export function parseSeeds(value: string | undefined): number[] {
-  const seeds = (value ?? "1,2").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
+  const seeds = (value ?? "1,2,3").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
   if (seeds.some(Number.isNaN) || new Set(seeds).size !== seeds.length) throw new Error(`--seeds must be different whole numbers, got "${value}"`);
   return seeds;
 }
@@ -87,8 +96,13 @@ export async function firstCatch<T extends { outcome: ScoreOutcome }>(
   return unsure;
 }
 
+/** A known key that ends in `*` matches every finding that starts like it. */
 export function firstNewFinding<T extends ScoreFinding>(findings: readonly T[], known: ReadonlySet<string>): T | undefined {
-  return findings.find((finding) => !known.has(findingKey(finding)));
+  const starts = [...known].filter((key) => key.endsWith("*")).map((key) => key.slice(0, -1));
+  return findings.find((finding) => {
+    const key = findingKey(finding);
+    return !known.has(key) && !starts.some((start) => key.startsWith(start));
+  });
 }
 
 /** The plants to run, or every reason the set does not match the corpus and the source. */
