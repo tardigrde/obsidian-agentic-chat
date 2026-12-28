@@ -1,6 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
-import { type App, type Component } from "obsidian";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
@@ -24,34 +23,15 @@ import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
 import { parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
 import type { AgentProblem } from "../agent/agent-problems";
-import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report-event";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
+import type { TranscriptViewHost } from "./transcript-view-host";
+export type { TranscriptViewHost };
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
-
-/** What the transcript needs from the chat view that owns it. */
-export interface TranscriptViewHost {
-  readonly app: App;
-  /** Owns the markdown rendered into assistant bubbles. */
-  readonly component: Component;
-  renderEmptyState(): void;
-  beginEdit(index: number, text: string, el: HTMLElement): void;
-  retryLast(messageId?: number): void;
-  abortSubagentChild(id: string): void;
-  openSubagentReport?(artifactId: string, title: string): void;
-  /** The vault-relative path where a stored report artifact lives (#783). */
-  artifactPath?(artifactId: string): string | undefined;
-  loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
-  /** Whether a background child of this chat still runs; a replayed row without one is interrupted. */
-  isSubagentRunning?(childId: string): boolean;
-  /** Whether the tab that owns this transcript has a turn in flight. */
-  isStreaming?(): boolean;
-  isWebEnabled?(): boolean;
-}
 
 /**
  * The messages pane of one chat view: history replay, the live assistant
@@ -100,6 +80,7 @@ export class TranscriptView {
     // A re-render during this run (tab switch) left its activity open; keep it.
     if (!this.activity) {
       this.turnUsage = null;
+      this.turnClock = undefined;
       this.startTurn(true);
     }
     this.runStartedAt = performance.now();
@@ -274,11 +255,13 @@ export class TranscriptView {
   /** message_end for a user message: skip the one this view already rendered. */
   endUserMessage(message: AgentMessage): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
-    const attached = this.collectAttached(message);
-    if (!this.pendingUserSlots.take())
-      this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
-        historyImages: messageImages(message),
-      });
+    if (this.pendingUserSlots.take()) { this.collectAttached(message); return; }
+    // The running turn took it: as in a redraw, the steps so far stay above it.
+    this.finishTurn();
+    this.turnClock = this.runStartedAt ?? undefined;
+    this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), undefined, {
+      historyImages: messageImages(message),
+    });
   }
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */

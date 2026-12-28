@@ -1929,7 +1929,7 @@
     "id": "PENDING-save-not-retried",
     "claim": "NONE",
     "bug": "A failed waiting-report append is not retried, so live spend is settled before the report is durable and a reload can lose it (A02-M5 follow-up).",
-    "path": "src/agent/subagent-reports.ts",
+    "path": "src/agent/report-persist.ts",
     "old": "  return attempt().catch(attempt);\n",
     "new": "  return attempt();\n",
     "fix": "b29d88c9 (review notes)"

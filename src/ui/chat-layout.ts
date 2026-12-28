@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { Platform, setIcon, type App, type Component } from "obsidian";
 import type { AcItem } from "./autocomplete";
@@ -17,6 +18,7 @@ export interface ChatLayoutCallbacks {
   artifactPath(artifactId: string): string | undefined;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   isSubagentRunning(childId: string): boolean;
+  subagentReports(): AgentMessage[];
   chooseAutocomplete(item: AcItem, run: boolean): void;
   submit(source: ComposerSubmitSource): void;
   stopActiveTurn(): void;
@@ -150,6 +152,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     artifactPath: (artifactId) => callbacks.artifactPath(artifactId),
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),
     isSubagentRunning: (childId) => callbacks.isSubagentRunning(childId),
+    subagentReports: () => callbacks.subagentReports(),
     isStreaming: () => callbacks.isStreaming(),
     isWebEnabled: () => callbacks.isWebEnabled?.() === true,
   });

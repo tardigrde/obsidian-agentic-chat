@@ -268,6 +268,12 @@ export class SubagentChildView {
   }
 }
 
+/** The steps a child's artifact stored; anything else reads as none. */
+export function parseSubagentTimeline(text: string): SubagentTranscriptEntry[] {
+  const parsed: unknown = JSON.parse(text);
+  return Array.isArray(parsed) ? (parsed as SubagentTranscriptEntry[]) : [];
+}
+
 function appendLogEntry(log: HTMLElement, entry: SubagentTranscriptEntry): void {
   // S1: the row shows tool lines only; old stored timelines may still carry text entries.
   if (entry.type === "text") return;

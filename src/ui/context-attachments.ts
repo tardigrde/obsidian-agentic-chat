@@ -1,5 +1,5 @@
 import { fnv1a32 } from "../utils/hash";
-import { attachedPaths } from "../agent/prompt-context";
+import { contextSections } from "../agent/prompt-context";
 import { FOLDER_PREFIX } from "./autocomplete";
 /** A literal text slice the user attached from the editor context menu. */
 export interface TextContextAttachment {
@@ -87,7 +87,17 @@ function hashText(text: string): string {
   return fnv1a32(text, { codePoints: true }).toString(36);
 }
 
-/** The notes and folders a stored prompt names, as the attachments its message label shows. */
+const ATTACHED = /^(?:(Contents of note|Folder listing for|Note|Selected text from) "([^"\n]+)"(?: \(lines ([\d-]+)\))?|Selected text(?::\n| is in a restricted))/;
+
+/** What a stored prompt says was attached, as the message label showed it when it was sent. */
 export function attachmentsNamedIn(prompt: string): string[] {
-  return attachedPaths(prompt).map(({ path, folder }) => (folder ? `${FOLDER_PREFIX}${path}` : path));
+  return contextSections(prompt).flatMap((section) => {
+    const head = ATTACHED.exec(section);
+    if (!head) return [];
+    const [, kind, path, lines] = head;
+    if (!kind) return ["Selection"];
+    if (kind === "Folder listing for") return [`${FOLDER_PREFIX}${path}`];
+    if (kind !== "Selected text from") return [path];
+    return [lines ? `${path}:${lines}` : `${path} selection`];
+  });
 }
