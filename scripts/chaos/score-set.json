@@ -11,6 +11,10 @@
     {
       "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*",
       "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"AskWhich folder*",
+      "bug": "#837: an answered or stopped question still reads waiting for user until the chat is drawn again"
     }
   ],
   "bugs": [

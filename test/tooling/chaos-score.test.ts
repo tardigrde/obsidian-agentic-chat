@@ -119,6 +119,11 @@ describe("the score set", () => {
     expect(firstNewFinding([subagentRow, other], known)).toBe(other);
   });
 
+  it("never counts the question row that still says it waits, which also shows only sometimes", () => {
+    const row = { source: "oracle:redraw", message: 'after the chat is drawn again a step line is gone or different: "AskWhich folder should I use?question: Which folder should I use?"' };
+    expect(firstNewFinding([row], new Set((set.open ?? []).map((entry) => entry.key)))).toBeUndefined();
+  });
+
   it("holds unseen bugs apart from the ones the harness is tuned on, and both resolve", () => {
     const corpus = loadCorpus();
     const read = (file: string): string | null => (existsSync(file) ? readFileSync(file, "utf8") : null);
