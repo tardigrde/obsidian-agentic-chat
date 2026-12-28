@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
+import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, newProblems, nightSeeds, reportOf, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
 
 /** A finding that needs these steps, in any run that still has them. */
 const needs = (...wanted: number[]) => {
@@ -112,13 +112,53 @@ describe("confirming a finding", () => {
   });
 });
 
+describe("what a night lists", () => {
+  it("is one key for one bug, whatever files and session it touched", () => {
+    const key = (source: string, message: string) => issueKey({ source, message });
+    const write = "oracle:unapproved-write";
+    expect(key(write, "notes changed without an allowed approval card: Notes/A.md")).toBe(key(write, "notes changed without an allowed approval card: Welcome.md, Notes/B.md"));
+    expect(key(write, "edit_note ran without an approval card: a.md")).not.toBe(key(write, "delete_note ran without an approval card: a.md"));
+    expect(key("oracle:jsonl", "bad line in ab3f9c.jsonl")).toBe(key("oracle:jsonl", "bad line in 77de01.jsonl"));
+  });
+
+  it("takes each new problem once, and counts the ones already listed", () => {
+    const finding = (message: string) => ({ source: "oracle:redraw", message });
+    const run = (...messages: string[]) => ({ findings: messages.map(finding) });
+    const known = new Set([issueKey(finding("old"))]);
+    const { fresh, listed } = newProblems([{ seed: 2, run: run("new", "old") }, { seed: 1, run: run("new", "old") }], known);
+    expect(fresh.map((lead) => [lead.seed, lead.finding.message])).toEqual([[1, "new"]]);
+    expect(listed).toBe(2);
+  });
+
+  it("appends only the new entries to an issue that exists", () => {
+    const first = issueWith("", [found()]);
+    const second = issueWith(first.body, [found(), found({ key: "redraw|another" })]);
+    expect(first.appended).toBe(first.body);
+    expect(second.appended).not.toContain("The nightly fuzz of #837");
+    expect(second.appended.match(/<!-- chaos:/g)).toHaveLength(1);
+    expect(`${first.body}\n\n${second.appended}`).toBe(second.body);
+  });
+
+  it("keeps a large replay when the issue is empty", () => {
+    const { body } = issueWith("", [found({ decisions: [`{"step":1,"text":"${"long ".repeat(12_000)}"}`] })]);
+    expect(body).toContain('{"step":1,');
+    expect(body.length).toBeLessThanOrEqual(65_000);
+  });
+
+  it("reports every outcome of a night", () => {
+    const report = reportOf({ seeds: [1, 2], ran: 1, maxSteps: 200, minutes: 6, commit: "abc1234", problems: 3, listed: 1, confirmed: [found()], notSeen: ["seed 7: gone"], notReplayed: ["seed 7: no time left"], broken: ["seed 2: Error: no display"] });
+    expect(report).toContain("1 of 2 seeds ran; 3 new problem(s), 1 confirmed, 1 not seen again, 1 left for another night; 1 already listed");
+    for (const part of ["## Confirmed", "## Not seen again on replay", "## Not replayed", "## Runs that did not finish", "seed 2: Error: no display"]) expect(report).toContain(part);
+  });
+});
+
 describe("the rolling issue", () => {
   it("adds a finding once, and reads its key back", () => {
     const first = issueWith("", [found()]);
     expect(first.added).toBe(1);
     expect(knownKeys(first.body)).toEqual(new Set(["redraw|a step line is gone"]));
     const again = issueWith(first.body, [found()]);
-    expect(again).toEqual({ body: first.body, added: 0 });
+    expect(again).toEqual({ body: first.body, added: 0, appended: "" });
   });
 
   it("keeps the text of a run inside a code block, so it mentions nobody", () => {

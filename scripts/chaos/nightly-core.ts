@@ -19,10 +19,13 @@ export type Confirmed = {
 
 /**
  * What makes two findings one problem: the check, its sentence, and the start of
- * the text it quotes. More of that text differs from run to run.
+ * the text it quotes. More of that text differs from run to run, and so do the
+ * files a write touched and a session file's name.
  */
 export function issueKey(finding: ScoreFinding): string {
-  const key = findingKey(finding);
+  const key = findingKey(finding).replace(/[\w#-]+\.jsonl/g, "*.jsonl");
+  const card = "approval card:";
+  if (key.includes(card)) return key.slice(0, key.indexOf(card) + card.length);
   const at = key.indexOf('"') + 1;
   return at === 0 ? key : key.slice(0, at) + key.slice(at).split('"')[0].slice(0, 12);
 }
@@ -86,7 +89,8 @@ const shortEntry = (finding: Confirmed): string =>
 /** The last size a body may have: GitHub takes 65,536 characters. */
 const HARD_LIMIT = 65_000;
 
-export function issueWith(body: string, found: readonly Confirmed[]): { body: string; added: number } {
+/** The issue with the new findings, and `appended`: what to add to the issue as it is now. */
+export function issueWith(body: string, found: readonly Confirmed[]): { body: string; added: number; appended: string } {
   const known = knownKeys(body);
   let next = body;
   let added = 0;
@@ -95,12 +99,13 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
     known.add(finding.key);
     const start = next || INTRO;
     const full = `${start}\n\n${entry(finding)}`;
-    const fits = full.length <= BODY_LIMIT ? full : `${start}\n\n${shortEntry(finding)}`;
+    // A new issue takes one large replay whole: later entries are the short ones.
+    const fits = full.length <= (next ? BODY_LIMIT : HARD_LIMIT) ? full : `${start}\n\n${shortEntry(finding)}`;
     if (fits.length > HARD_LIMIT) continue;
     next = fits;
     added += 1;
   }
-  return { body: next, added };
+  return { body: next, added, appended: next.slice(body.length).trim() };
 }
 
 /**
@@ -167,6 +172,59 @@ export async function confirm(recorded: () => readonly string[], replay: (kept: 
   } catch (error) {
     return { notRun: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export type Lead<R, F> = { key: string; seed: number; run: R; finding: F };
+
+/** Each problem that is not listed, once, from the lowest seed that showed it. */
+export function newProblems<F extends ScoreFinding, R extends { findings: readonly F[] }>(
+  runs: ReadonlyArray<{ seed: number; run: R }>,
+  known: ReadonlySet<string>,
+): { fresh: Lead<R, F>[]; listed: number } {
+  const fresh = new Map<string, Lead<R, F>>();
+  let listed = 0;
+  for (const { seed, run } of [...runs].sort((a, b) => a.seed - b.seed)) {
+    for (const finding of run.findings) {
+      const key = issueKey(finding);
+      if (known.has(key)) listed += 1;
+      else if (!fresh.has(key)) fresh.set(key, { key, seed, run, finding });
+    }
+  }
+  return { fresh: [...fresh.values()], listed };
+}
+
+export type Night = {
+  seeds: readonly number[];
+  ran: number;
+  maxSteps: number;
+  minutes: number;
+  commit: string;
+  problems: number;
+  listed: number;
+  confirmed: readonly Confirmed[];
+  notSeen: readonly string[];
+  notReplayed: readonly string[];
+  broken: readonly string[];
+};
+
+/** The one line of a night, and then each of its lists. */
+export function summaryOf(night: Night): string {
+  const left = night.problems - night.confirmed.length - night.notSeen.length;
+  return `${night.ran} of ${night.seeds.length} seeds ran; ${night.problems} new problem(s), ${night.confirmed.length} confirmed, ${night.notSeen.length} not seen again, ${left} left for another night; ${night.listed} already listed`;
+}
+
+export function reportOf(night: Night): string {
+  const section = (title: string, lines: readonly string[], most: number): string[] =>
+    lines.length > 0 ? ["", `## ${title}`, "", ...lines.map((line) => `- ${line.replace(/\s+/g, " ").slice(0, most)}`)] : [];
+  return [
+    "# Nightly fuzz",
+    "",
+    `${summaryOf(night)}; ${night.minutes} min at ${night.commit}; seeds ${night.seeds.join(",")}; ${night.maxSteps} steps a run`,
+    ...section("Confirmed", night.confirmed.map((entry) => `seed ${entry.seed} ${entry.step}, ${entry.decisions.length} step(s): ${entry.message}`), 250),
+    ...section("Not seen again on replay", night.notSeen, 200),
+    ...section("Not replayed", night.notReplayed, 400),
+    ...section("Runs that did not finish", night.broken, 900),
+  ].join("\n");
 }
 
 /** New seeds every day, so a night does not repeat the one before. */
