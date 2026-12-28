@@ -208,17 +208,15 @@ describe("chat view U3-B", function () {
     await input.click();
     await input.setValue("hello brave world");
     await browser.keys(["Control", "w"]);
-    // The plugin leaves Ctrl+W alone on macOS, where Cmd+W closes a tab: nothing may change there.
-    const left = process.platform === "darwin" ? "hello brave world" : "hello brave ";
     await browser.waitUntil(
-      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null)) === left,
-      { timeout: 5_000, timeoutMsg: `the composer does not read ${JSON.stringify(left)} after Ctrl+W` },
+      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null)) === "hello brave ",
+      { timeout: 5_000, timeoutMsg: "Ctrl+W did not delete the previous word" },
     );
     const state = await browser.execute(() => ({
       views: document.querySelectorAll('[data-ac="view"]').length,
       value: document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null,
     }));
-    expect(state).toEqual({ views: 1, value: left });
+    expect(state).toEqual({ views: 1, value: "hello brave " });
 
     // Obsidian closes a tab with Cmd+W on macOS, so the rest is for the other systems.
     if (process.platform === "darwin") return;

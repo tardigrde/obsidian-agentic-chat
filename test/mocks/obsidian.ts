@@ -104,7 +104,15 @@ export const Platform = {
   isDesktopApp: true,
   isMobile: false,
   isMobileApp: false,
+  isMacOS: false,
 };
+
+export class Scope {
+  keys: { modifiers: string[]; key: string }[] = [];
+  register(modifiers: string[], key: string): void {
+    this.keys.push({ modifiers, key });
+  }
+}
 
 /** Obsidian's bundled pdf.js. Tests pass pdfjs-dist through `createDocumentTools` instead. */
 export function loadPdfJs(): Promise<never> {

@@ -389,5 +389,14 @@
     "path": "src/ui/chat-turn.ts",
     "old": "if (action !== \"send\" && composer.editIndex !== null) {",
     "new": "if (false) {"
+  },
+  {
+    "id": "UI-ctrl-w-not-on-mac",
+    "claim": "OPEN-8",
+    "fix": "#855",
+    "bug": "On macOS, Ctrl+W in the composer does not delete the previous word, unlike on every other system.",
+    "path": "src/ui/chat-view.ts",
+    "old": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n",
+    "new": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n    if (Platform.isMacOS) return;\n"
   }
 ]
