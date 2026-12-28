@@ -52,6 +52,7 @@ import {
   type VaultState,
   IGNORED_NOTE,
   redrawLoss,
+  clockRestarted,
   sentIgnored,
   sentTwice,
 } from "../../../scripts/chaos/oracles";
@@ -1235,7 +1236,10 @@ class ExplorerRun {
     await browser.execute(untilQuiet, 250);
     // A turn that starts, ends or was just stopped moves for a moment: only what stays lost counts.
     const deadline = Date.now() + 3_000;
-    let lost = redrawLoss(before, await browser.execute(chatParts));
+    const first = await browser.execute(chatParts);
+    const restarted = clockRestarted(before, first);
+    if (restarted) this.report(id, restarted);
+    let lost = redrawLoss(before, first);
     while (lost.length > 0 && Date.now() < deadline) {
       await browser.pause(300);
       lost = redrawLoss(before, await browser.execute(chatParts));

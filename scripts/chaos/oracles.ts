@@ -155,17 +155,20 @@ export function redrawLoss(before: ChatParts, after: ChatParts): OracleFinding[]
   const step = gone(before.steps, after.steps, stillCounts);
   if (step !== undefined) say(`a step line is gone or different: "${step.slice(0, 80)}"`);
   if (before.waiting && after.running && !after.waiting) say("a turn that runs shows no sign of it");
-  if (startedOver(before, after)) say("the waiting time started over");
   return out;
 }
 
 /** A shorter wait than this says nothing: the two looks are about a second apart. */
 const TELLING_WAIT_SECONDS = 3;
 
-/** The same turn goes on (no new message), yet it says it has waited less than before. */
-function startedOver(before: ChatParts, after: ChatParts): boolean {
-  if (before.waited === undefined || after.waited === undefined || before.waited < TELLING_WAIT_SECONDS) return false;
-  return before.user.length === after.user.length && after.waited < before.waited - 1;
+/**
+ * The same turn goes on (no new message), yet its wait is less than half of what
+ * it was. Judged on the first look: a restarted time grows again at once.
+ */
+export function clockRestarted(before: ChatParts, after: ChatParts): OracleFinding | undefined {
+  if (before.waited === undefined || after.waited === undefined || before.waited < TELLING_WAIT_SECONDS) return undefined;
+  if (before.user.length !== after.user.length || after.waited >= before.waited / 2) return undefined;
+  return { severity: "S2", oracle: "redraw", message: "after the chat is drawn again the waiting time started over" };
 }
 
 /** Every fake answer holds its own mark, so one request holds each mark once at most. */

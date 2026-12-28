@@ -7,6 +7,7 @@ import {
   OracleLog,
   pluginError,
   redrawLoss,
+  clockRestarted,
   reloadLoss,
   IGNORED_NOTE,
   sentIgnored,
@@ -239,11 +240,11 @@ describe("chaos redraw and request checks", () => {
 
   it("reports a waiting time that started over", () => {
     const waiting = (waited: number, patch: Partial<ChatParts> = {}): ChatParts => parts({ running: true, waiting: true, waited, ...patch });
-    expect(redrawLoss(waiting(12), waiting(0))).toMatchObject([{ message: expect.stringContaining("waiting time started over") }]);
-    expect(redrawLoss(waiting(12), waiting(13))).toEqual([]);
-    // Too short to tell, and a later turn starts its own time.
-    expect(redrawLoss(waiting(2), waiting(0))).toEqual([]);
-    expect(redrawLoss(waiting(12), waiting(0, { user: ["a note", "next"] }))).toEqual([]);
+    expect(clockRestarted(waiting(12), waiting(0))).toMatchObject({ message: expect.stringContaining("waiting time started over") });
+    // A second or two back is not a restart, a short wait says nothing, and a later turn starts its own time.
+    expect(clockRestarted(waiting(10), waiting(8))).toBeUndefined();
+    expect(clockRestarted(waiting(2), waiting(0))).toBeUndefined();
+    expect(clockRestarted(waiting(12), waiting(0, { user: ["a note", "next"] }))).toBeUndefined();
   });
 
   it("finds the ignored note's text, not its path or the searched word", () => {
