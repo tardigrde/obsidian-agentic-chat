@@ -23,6 +23,10 @@
     {
       "key": "oracle:error|w# unhandled rejection: TypeError: Cannot read properties of undefined (reading 'state')*",
       "bug": "#837: a command still running when the chat view closes (plugin reload) reaches the closed view and throws"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a message of yours moved*",
+      "bug": "#837: a message sent while a turn runs shows below steps that came after it, until the chat is drawn again"
     }
   ],
   "bugs": [

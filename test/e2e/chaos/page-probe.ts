@@ -414,6 +414,11 @@ export function collectFacts(): PageFacts {
     view?.classList.contains("is-turn-running") === true ||
     ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
     Array.from(document.querySelectorAll('[data-ac="subagent-stop"]')).some(shown);
+  // Asked of the plugin itself: the screen alone cannot say that a turn is in flight.
+  type Service = { isTurnInFlight?: () => boolean };
+  const open = (target as unknown as { app?: { workspace: { getLeavesOfType: (type: string) => Array<{ view: { service?: Service } }> } } }).app?.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view;
+  const stop = view?.querySelector('[data-ac="stop"]');
+  const noStop = Boolean(view && shown(view) && open?.service?.isTurnInFlight?.()) && !(stop && shown(stop)) && view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") !== "stop";
   const orphanRows = busy
     ? []
     : Array.from(view?.querySelectorAll<HTMLElement>('[data-ac="step"][data-ac-state="running"]') ?? [])
@@ -484,6 +489,15 @@ export function chatParts(): ChatParts {
       copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
       return flat(copy.textContent);
     }).filter(Boolean),
+    // Which line comes after which. A live answer and its row must keep their places.
+    order: Array.from(view?.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-text"], [data-ac="step"]') ?? [])
+      .filter((element) => !element.classList.contains("is-streaming") && !element.classList.contains("is-child-running") && element.getAttribute("data-ac-state") !== "running")
+      .map((element) => {
+        const copy = element.cloneNode(true) as Element;
+        copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
+        return flat(copy.textContent);
+      })
+      .filter((line) => line && !line.startsWith("/")),
     running:
       view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
     // A running or waiting line, a card that asks: something that says the turn is alive.

@@ -45,6 +45,8 @@ import {
   reloadLoss,
   unapprovedWrite,
   unaskedToolWrites,
+  deniedRan,
+  untypedMessage,
   asksForEveryWrite,
   allowedTools,
   type ApprovalState,
@@ -66,7 +68,7 @@ import { mark } from "../support/record";
 import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
 import { VIEW_TYPE_AGENT_CHAT } from "../support/chat";
-import { chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
+import { chatParts, chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
 import { redrawFindings } from "./redraw-check";
 
 /**
@@ -751,6 +753,9 @@ class ExplorerRun {
   private approvalWasOpen = false;
   private previous: { action: ExplorerAction; vault: VaultState } | undefined;
   private lastUserEdit = 0;
+  /** Every text put in the composer or sent: what a message of the user's may hold. */
+  private readonly typed: string[] = [];
+  private denied = new Map<string, number>();
   /** Safe mode under these tool rules since then; unset in another mode. */
   private safe: { rules: string; since: number } | undefined;
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
@@ -924,6 +929,8 @@ class ExplorerRun {
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
     await this.checkInFlight(id, observation.chat);
+    this.denied = new Map(Object.entries(app.perTool).flatMap(([tool, policy]) => (policy === "deny" ? [[tool, this.denied.get(tool) ?? Date.now()] as const] : [])));
+    if (this.denied.size > 0) found.push(...this.oracles.fresh(deniedRan(await sessionTexts(this.context), this.denied)));
     const rules = app.mode === "safe" ? JSON.stringify(app.perTool) : undefined;
     if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since: Date.now() };
     const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
@@ -1090,6 +1097,7 @@ class ExplorerRun {
     const loop = by === "fuzz" ? ({ action: "run" } as const) : loopVerdict(summary, this.allSteps);
     if (loop.action === "warn") this.signals.push(loop.message);
     if (this.previous) this.previous.action = decision;
+    if (decision.action === "send" || decision.action === "type") this.typed.push(decision.text);
     try {
       if (loop.action === "skip") throw new Error(loop.message);
       const limit = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
@@ -1223,6 +1231,8 @@ class ExplorerRun {
   private async checkRedraw(id: string): Promise<void> {
     await focusMain().catch(() => undefined);
     for (const finding of await redrawFindings()) this.report(id, finding);
+    const strange = untypedMessage((await browser.execute(chatParts)).user, this.typed);
+    if (strange) this.report(id, strange);
   }
 
   private requestsSeen = 0;
