@@ -696,8 +696,10 @@ export function summarizeDecision(decision: ExplorerAction, elements: UiElement[
       return `scroll ${label(decision.ref)} by ${decision.dy}`;
     case "command":
       return `command ${decision.id}`;
-    case "send":
-      return `send "${clip(decision.text, 120)}"${decision.attach ? ` with @${decision.attach}` : ""}${decision.wait === false ? " (no wait)" : ""}`;
+    case "send": {
+      const attached = decision.attach ? " with @" + decision.attach : "";
+      return `send "${clip(decision.text, 120)}"${attached}${decision.wait === false ? " (no wait)" : ""}`;
+    }
     case "wait":
       return `wait ${decision.seconds}s`;
     case "resize":
