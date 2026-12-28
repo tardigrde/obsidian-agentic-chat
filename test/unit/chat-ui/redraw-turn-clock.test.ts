@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { renderChatTranscriptHistory, type TranscriptHistoryView } from "../../../src/ui/chat-transcript-renderer";
 
-const user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
+const user = (text: string, timestamp = 1) => ({ role: "user", content: [{ type: "text", text }], timestamp });
 const call = { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }], stopReason: "toolUse" };
-const result = { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "ok" }], isError: false };
+const result = { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 5 };
 
 /** The message a redraw during a turn takes the turn's clock from. */
 function clockPrompt(messages: object[]): string | undefined {
@@ -35,5 +35,10 @@ describe("the waiting time of a turn drawn again", () => {
     expect(clockPrompt([user("start"), call, result, user("also this")])).toBe("start");
     expect(clockPrompt([user("start"), call, result, user("also this"), call, result])).toBe("start");
     expect(clockPrompt([user("old"), { role: "assistant", content: [], stopReason: "stop" }, user("next")])).toBe("next");
+  });
+
+  it("counts from a prompt sent after a turn that ended on its tool call", () => {
+    // Sent once the tool had finished, so it steered nothing.
+    expect(clockPrompt([user("start"), call, result, user("next", 9)])).toBe("next");
   });
 });

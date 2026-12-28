@@ -255,12 +255,11 @@ export class TranscriptView {
   /** message_end for a user message: skip the one this view already rendered. */
   endUserMessage(message: AgentMessage): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
-    const attached = this.collectAttached(message);
-    if (this.pendingUserSlots.take()) return;
+    if (this.pendingUserSlots.take()) { this.collectAttached(message); return; }
     // The running turn took it: as in a redraw, the steps so far stay above it.
     this.finishTurn();
     this.turnClock = this.runStartedAt ?? undefined;
-    this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
+    this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), undefined, {
       historyImages: messageImages(message),
     });
   }

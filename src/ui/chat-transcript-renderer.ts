@@ -186,14 +186,17 @@ function finishHistoryRender(
 
 /**
  * The prompt that started the newest turn, or -1. A message the turn took on the
- * way follows a tool result (maybe after other such messages): it started none.
+ * way follows a tool result and was sent before it: it started none. One sent
+ * later follows a turn that ended on its tool call.
  */
 function turnPromptIndex(messages: readonly AgentMessage[]): number {
+  const sentAt = (message: AgentMessage): number => (message as { timestamp?: number }).timestamp ?? 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index].role !== "user" || isSubagentReportMessage(messages[index])) continue;
     let before = index - 1;
     while (messages[before]?.role === "user") before -= 1;
-    if (messages[before]?.role !== "toolResult") return index;
+    const result = messages[before];
+    if (result?.role !== "toolResult" || sentAt(messages[index]) > sentAt(result)) return index;
   }
   return -1;
 }

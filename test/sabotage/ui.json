@@ -450,7 +450,7 @@
     "fix": "#837",
     "bug": "A redraw times the turn from a message it took on the way.",
     "path": "src/ui/chat-transcript-renderer.ts",
-    "old": "    if (messages[before]?.role !== \"toolResult\") return index;",
+    "old": "    if (result?.role !== \"toolResult\" || sentAt(messages[index]) > sentAt(result)) return index;",
     "new": "    return index;"
   },
   {
