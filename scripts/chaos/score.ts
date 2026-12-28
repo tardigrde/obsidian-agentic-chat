@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findingKey, firstCatch, firstNewFinding, parseSeeds, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
+import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreFinding, type ScoreRow, type ScoreSet } from "./score-core";
 
 type Finding = ScoreFinding & { step: string };
 type Run = { dir: string; steps: number; findings: Finding[]; ran: string[] };
@@ -18,10 +18,7 @@ type Run = { dir: string; steps: number; findings: Finding[]; ran: string[] };
 const MIN_STEPS = 20;
 
 const root = process.cwd();
-const arg = (flag: string): string | undefined => {
-  const at = process.argv.indexOf(flag);
-  return at < 0 ? undefined : process.argv[at + 1];
-};
+const arg = (flag: string): string | undefined => flagValue(process.argv, flag);
 const list = (flag: string): string[] | undefined => arg(flag)?.split(",").filter(Boolean);
 const positive = (flag: string, fallback: number): number => {
   const value = Number(arg(flag) ?? fallback);
@@ -108,8 +105,9 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
       if (!again.findings.some((finding) => findingKey(finding) === key)) return { outcome: "flaky" as const, ...result };
       writeFileSync(file, clean);
       await build(copy);
-      const onClean = await fuzz(copy, `${plant.id}-${seed}-clean`, known.file, { replay: first.dir });
-      return { outcome: onClean.findings.some((finding) => findingKey(finding) === key) ? ("also-on-clean" as const) : ("caught" as const), ...result };
+      // To its end, not to its first finding: another one on the way must not hide this one.
+      const onClean = await fuzz(copy, `${plant.id}-${seed}-clean`, undefined, { replay: first.dir });
+      return { outcome: cleanVerdict(onClean, found.step, key), ...result };
     });
     if (hit) return row(hit);
     return row({ outcome: "missed", ...(ran.size > 0 ? { ran: plantRan(clean, plant, [...ran]) } : {}) });
@@ -181,7 +179,7 @@ async function main(): Promise<void> {
   const report = [
     "# Chaos score",
     "",
-    `${line}; found on the clean build ${alarms.size}; ${minutes} min; seeds ${seeds.join(",")}; ${maxSteps} steps a run`,
+    `${line}; found on the clean build ${alarms.size}; ${minutes} min; seeds ${seeds.join(",")}; ${maxSteps} steps a run; ${parallel} at once`,
     "",
     "| bug | outcome | code ran | seed | step | seconds | finding |",
     "|---|---|---|---|---|---|---|",
@@ -189,7 +187,7 @@ async function main(): Promise<void> {
     ...(alarms.size > 0 ? ["", "## Found on the clean build: a false alarm, or a real bug", "", ...[...alarms.values()].map((finding) => `- seed ${finding.seed} ${finding.step}: ${finding.message}`)] : []),
   ].join("\n");
   writeFileSync(path.join(out, "report.md"), `${report}\n`);
-  writeFileSync(path.join(out, "score.json"), `${JSON.stringify({ line, minutes, seeds, maxSteps, alarms: [...alarms.values()], rows }, null, 2)}\n`);
+  writeFileSync(path.join(out, "score.json"), `${JSON.stringify({ line, minutes, seeds, maxSteps, parallel, alarms: [...alarms.values()], rows }, null, 2)}\n`);
   process.stdout.write(`[score] ${line}; found on the clean build ${alarms.size}; ${minutes} min\n[score] report: ${path.join(out, "report.md")}\n`);
   if (!ok) process.exitCode = 1;
 }

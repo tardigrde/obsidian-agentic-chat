@@ -90,6 +90,9 @@ Both run the automatic checks after every step (`scripts/chaos/oracles.ts`) and
 end with a scoreboard in `report.md`: steps a minute, plugin controls used, and
 functions of `src/` that ran. `coverage.json` lists the files the run did not
 reach. `code reached` flat for a while means: try another seed or charter.
+A fuzz run also draws the open chat again every third step (it must show what it
+showed) and reads each model request: no answer twice, and nothing of the note
+it keeps on the ignore list (`Private/`).
 
 - Charters: `charters/` next to this file, a path, or plain text. One per
   journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,

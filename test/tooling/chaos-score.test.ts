@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findingKey, firstNewFinding, firstCatch, parseSeeds, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
+import { findingKey, firstNewFinding, firstCatch, parseSeeds, cleanVerdict, flagValue, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
 import { loadCorpus } from "../../scripts/sabotage.mjs";
 
 const plant = (id: string, patch: Partial<Plant> = {}): Plant => ({ id, bug: id, path: "src/a.ts", old: "ok()", new: "no()", ...patch });
@@ -18,7 +18,7 @@ describe("chaos score", () => {
     const set: ScoreSet = { canary: plant("canary"), bugs: [{ id: "gone", needs: "" }, { id: "stale", needs: "" }, { id: "canary", needs: "" }] };
     const { plants, errors } = resolvePlants(set, [plant("stale", { old: "absent" }), plant("canary")], () => "x = ok();");
     expect(errors).toEqual(["gone: not in test/sabotage", "stale: its anchor must occur once in src/a.ts, found 0", "canary: listed twice"]);
-    expect(plants.map((entry) => entry.id)).toEqual(["canary", "canary"]);
+    expect(plants.map((entry) => entry.id)).toEqual(["canary"]);
   });
 
   it("writes a replacement with a $ as it stands", () => {
@@ -52,6 +52,35 @@ describe("chaos score", () => {
     expect(asked).toEqual([1, 2, 3]);
     expect(await firstCatch([1, 2], attempt)).toEqual({ outcome: "flaky", seed: 1 });
     expect(await firstCatch([2], attempt)).toBeUndefined();
+  });
+
+  it("tries the next seed when one does not run, and reports the failure if none catches", async () => {
+    const attempt = (caughtOn: number) => async (seed: number) => {
+      if (seed === 1) throw new Error("no display");
+      return seed === caughtOn ? { outcome: "caught" as const, seed } : undefined;
+    };
+    expect(await firstCatch([1, 2], attempt(2))).toEqual({ outcome: "caught", seed: 2 });
+    await expect(firstCatch([1, 2], attempt(9))).rejects.toThrow("no display");
+  });
+
+  it("counts a catch only when the clean replay got as far as the finding", () => {
+    const key = findingKey({ source: "oracle:stuck", message: "a turn ran for more than 90s" });
+    const same = { source: "oracle:stuck", message: "a turn ran for more than 95s" };
+    expect(cleanVerdict({ steps: 30, findings: [] }, "x030", key)).toBe("caught");
+    expect(cleanVerdict({ steps: 30, findings: [same] }, "x030", key)).toBe("also-on-clean");
+    expect(cleanVerdict({ steps: 12, findings: [] }, "x030", key)).toBe("flaky");
+  });
+
+  it("gives the same key to a finding that names the run's own temp folder", () => {
+    const at = (folder: string) => findingKey({ source: "oracle:error", message: `boom @ file:///tmp/${folder}/vault/main.js:10` });
+    expect(at("chaos-monkey-BCg8YM")).toBe(at("chaos-monkey-Y9fnen"));
+  });
+
+  it("refuses a flag that has no value", () => {
+    expect(flagValue(["score.ts"], "--only")).toBeUndefined();
+    expect(flagValue(["score.ts", "--only", "a,b"], "--only")).toBe("a,b");
+    expect(() => flagValue(["score.ts", "--only"], "--only")).toThrow("--only needs a value");
+    expect(() => flagValue(["score.ts", "--only", "--seeds", "1"], "--only")).toThrow("--only needs a value");
   });
 
   it("refuses seeds that would run nothing", () => {

@@ -45,6 +45,7 @@ import { lastApprovalOutcome, waitForApprovalSettled } from "../support/chat";
 import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
 import { fuzzTurns, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
+import { IGNORED_NOTE } from "../../../scripts/chaos/oracles";
 import { FakeGateway, listenGateway } from "../../support/fake-gateway";
 import { EXPERIMENTS } from "../../../src/experiments";
 import { startMcpStub } from "../support/mcp-stub";
@@ -1148,6 +1149,7 @@ describe("chaos monkey live driver", function () {
         openaiCompatibleApiFormat: "chat-completions",
         approval: { perTool: {} },
         web: { enabled: false },
+        ignoredGlobs: IGNORED_NOTE.rule,
       });
       await turnOnExperiments();
       const stub = await startMcpStub();
@@ -1252,7 +1254,7 @@ describe("chaos monkey live driver", function () {
         runScenario: runScenarioForExplorer,
         sessionDir: sessionDirPath,
         assertSessionsValid,
-        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500 } : {}),
+        ...(plan.mode === "fuzz" ? { tick: releaseAnswer, maxTurnWaitMs: 2_500, requests: (from: number) => fuzzGateway?.gateway.chatRequests.slice(from).map((request) => JSON.stringify(request.body)) ?? [] } : {}),
       });
       result.steps = outcome.steps;
       result.findings.push(...outcome.findings.map(({ severity, step, message, source }) => ({ severity, step, message: `[${source}] ${message}` })));

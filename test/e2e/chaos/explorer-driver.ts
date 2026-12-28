@@ -50,6 +50,10 @@ import {
   type OracleFinding,
   type PageFacts,
   type VaultState,
+  IGNORED_NOTE,
+  redrawLoss,
+  sentIgnored,
+  sentTwice,
 } from "../../../scripts/chaos/oracles";
 import { controlKey, fuzzDecision, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
 import { leastCovered, ranOffsets, readSourceCoverage, type SourceCoverage, type V8Coverage } from "../../../scripts/chaos/coverage";
@@ -61,7 +65,7 @@ import { mark } from "../support/record";
 import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
 import { VIEW_TYPE_AGENT_CHAT } from "../support/chat";
-import { chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
+import { chatParts, chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
 
 /**
  * The step loop of `verify -- explore`, for `--mode explore`, `--mode fuzz`, and
@@ -111,6 +115,8 @@ export type ExplorerContext = {
   tick?: (rng: Rng) => void;
   /** Longest wait for a turn. The offline provider holds some answers back until later steps. */
   maxTurnWaitMs?: number;
+  /** The model requests of the offline provider from number `from` on, in order. */
+  requests?: (from: number) => string[];
 };
 
 type RecordedDecision = { step: number; decision: ExplorerDecision; target?: ElementTarget };
@@ -132,6 +138,8 @@ const AFTER_ACTION_MS = 60;
 /** The page counts as settled after this long without a change. */
 const QUIET_MS = 120;
 /** Steps between two coverage samples; each one costs about as much as one step. */
+/** A redraw undoes what only the first drawing got wrong, so it must not run on every step. */
+const REDRAW_EVERY = 3;
 const COVERAGE_EVERY = 20;
 /** A user edit can reach the vault this long after the step (the editor saves late). */
 const USER_EDIT_MS = 5_000;
@@ -833,6 +841,8 @@ class ExplorerRun {
       this.find(id, { severity: decision.severity, oracle: "explorer", message: `${decision.title}: ${decision.detail}` }, "explorer");
     }
     if (step % 10 === 0) await this.checkSessions(id);
+    if (step % REDRAW_EVERY === 0) await this.checkRedraw(id);
+    await this.checkRequests(id);
     if (step % COVERAGE_EVERY === 0) await this.steer(step);
     if (readsUsage({ live: context.plan.live, byModel: by === "model", step })) await this.refreshUsage();
     await append(context.outDir, "action-log.jsonl", {
@@ -1113,10 +1123,13 @@ class ExplorerRun {
     await focusMain();
     const snapshot = await browser.execute(chatSnapshot);
     // By design a reload keeps only tabs with a message, so an empty tab is no loss.
-    const tabs = await browser.executeObsidian(({ app }) => {
-      type Tab = { service: { getSessionInfo(): { path?: string; messageCount?: number } | undefined } };
+    const tabs = await browser.executeObsidian(async ({ app }) => {
+      type Tab = { service: { getSessionInfo(): { path?: string } | undefined } };
       const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { chatTabs?: { allTabs(): Tab[] } } | undefined;
-      return (view?.chatTabs?.allTabs() ?? []).map((tab) => tab.service.getSessionInfo()).flatMap((info) => (info?.path && (info.messageCount ?? 0) > 0 ? [info.path] : []));
+      const paths = (view?.chatTabs?.allTabs() ?? []).flatMap((tab) => tab.service.getSessionInfo()?.path ?? []);
+      // By the file, not by the plugin's own message count: a wrong count is one way a tab gets lost.
+      const spoken = await Promise.all(paths.map(async (path) => (await app.vault.adapter.exists(path)) && (await app.vault.adapter.read(path)).includes('"role":"user"')));
+      return paths.filter((_, index) => spoken[index]);
     });
     return { ...snapshot, tabs };
   }
@@ -1160,6 +1173,47 @@ class ExplorerRun {
     if (due.every((entry) => !lostMessage(entry.text, text))) return;
     const later = await this.textLater();
     for (const entry of due) this.reportLost(id, entry.text, later);
+  }
+
+  /** Draw the open chat again, as a tab switch does. It must show what it showed. */
+  private async checkRedraw(id: string): Promise<void> {
+    await focusMain().catch(() => undefined);
+    // A dialog can hold the keyboard, and a redraw would end an open edit's look.
+    if (await browser.execute(() => document.querySelector(".modal-container, .agentic-chat-user.is-editing") !== null)) return;
+    const before = await browser.execute(chatParts);
+    const drawn = await browser.executeObsidian(({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { renderActiveTab?: () => void } | undefined;
+      view?.renderActiveTab?.();
+      return typeof view?.renderActiveTab === "function";
+    });
+    if (!drawn) return;
+    await browser.execute(untilQuiet, 250);
+    let after = await browser.execute(chatParts);
+    if (redrawLoss(before, after).length > 0) {
+      // Between two turns nothing streams for a moment: only what stays lost counts.
+      await browser.pause(500);
+      after = await browser.execute(chatParts);
+    }
+    for (const finding of redrawLoss(before, after)) this.report(id, finding);
+  }
+
+  private requestsSeen = 0;
+
+  /** Once a step lifted the ignore rule, the note's text may be in any later request. */
+  private ignoreLifted = false;
+
+  /** The offline provider keeps each request: none holds an answer twice, or the ignored note. */
+  private async checkRequests(id: string): Promise<void> {
+    if (!this.context.requests) return;
+    this.ignoreLifted ||= !(await browser.executeObsidian(({ app }, rule) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings: { ignoredGlobs: string } } | undefined> } }).plugins.plugins["agentic-chat"];
+      return plugin?.settings.ignoredGlobs.includes(rule) ?? true;
+    }, IGNORED_NOTE.rule));
+    const fresh = this.context.requests(this.requestsSeen);
+    this.requestsSeen += fresh.length;
+    for (const body of fresh) {
+      for (const finding of [sentTwice(body), this.ignoreLifted ? undefined : sentIgnored(body)]) if (finding) this.report(id, finding);
+    }
   }
 
   private async checkSessions(id: string): Promise<void> {

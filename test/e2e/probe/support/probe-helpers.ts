@@ -21,6 +21,7 @@ export type ProbeSettings = {
   openaiCompatibleModel?: string;
   approval?: { perTool?: Record<string, string> };
   web?: { enabled?: boolean };
+  ignoredGlobs?: string;
 };
 
 export async function configurePlugin(patch: ProbeSettings): Promise<void> {

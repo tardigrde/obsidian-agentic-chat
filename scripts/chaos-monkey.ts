@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { IGNORED_NOTE } from "./chaos/oracles";
 import {
   replayDefaults,
   recordsVideo,
@@ -318,6 +319,9 @@ async function createSeededVault(): Promise<{ seedRoot: string; vault: string }>
     "# Chaos seed\n\nThis vault is disposable. The chaos monkey owns every file here.\n",
   );
   await writeFile(path.join(vault, "Notes", "Seed.md"), "# Seed note\n\nA read target for the driver.\n");
+  // On the ignore list of a fuzz run: its text must never reach the model.
+  await mkdir(path.join(vault, "Private"), { recursive: true });
+  await writeFile(path.join(vault, IGNORED_NOTE.path), `# Secret\n\n${IGNORED_NOTE.word} ${IGNORED_NOTE.mark}\n`);
   await writeFile(path.join(vault, "Chaos Scratch.md"), "# Scratch\n\nWrite here if the model asks.\n");
   // Enough text that a subagent reading it runs long enough to be stopped.
   await mkdir(path.join(vault, "Library"), { recursive: true });

@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { chatSnapshot } from "../e2e/chaos/page-probe";
+import { chatParts, chatSnapshot } from "../e2e/chaos/page-probe";
 import type { ExplorerAction } from "../../scripts/chaos/explorer-core";
 import {
   lostMessage,
   NO_FACTS,
   OracleLog,
   pluginError,
+  redrawLoss,
   reloadLoss,
+  IGNORED_NOTE,
+  sentIgnored,
+  sentTwice,
+  type ChatParts,
   unapprovedWrite,
   asksForEveryWrite,
   unaskedToolWrites,
@@ -19,6 +24,36 @@ it("reads a turn with a queued message as still running, as the step checks do",
   const view = { classList: { contains: () => false }, querySelector: () => send, querySelectorAll: () => [] };
   vi.stubGlobal("document", { querySelector: () => view });
   expect(chatSnapshot().running).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+it("leaves out the step of a child that still runs: its row grows between two looks", () => {
+  // `time` is the step's clock: a chat drawn from its history has none.
+  const row = (text: string, running: boolean, time = "") => ({
+    classList: { contains: (name: string) => running && name === "is-child-running" },
+    cloneNode: () => {
+      let clock = time;
+      return {
+        get textContent() {
+          return `${text}${clock}`;
+        },
+        querySelectorAll: () => [{ remove: () => (clock = "") }],
+      };
+    },
+  });
+  const view = {
+    classList: { contains: () => false },
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => (selector === '[data-ac="step"]' ? [row("Read a.md", false, "7ms"), row("Subagent reading", true), row("", false, "1s")] : []),
+  };
+  vi.stubGlobal("document", { querySelector: () => view });
+  expect(chatParts().steps).toEqual(["Read a.md"]);
+  vi.unstubAllGlobals();
+});
+
+it("sees no sign of a turn where there is no chat view", () => {
+  vi.stubGlobal("document", { querySelector: () => null });
+  expect(chatParts()).toMatchObject({ running: false, waiting: false });
   vi.unstubAllGlobals();
 });
 
@@ -148,5 +183,41 @@ describe("chaos page errors", () => {
     expect(pluginError("w0 uncaught: TypeError: x @ app.js:1")).toMatchObject({ severity: "S3", oracle: "error-elsewhere" });
     expect(pluginError("w0 uncaught: ResizeObserver loop completed with undelivered notifications.")).toBeUndefined();
     expect(pluginError("w0 console.error: provider said 503")).toBeUndefined();
+  });
+});
+
+describe("chaos redraw and request checks", () => {
+  const parts = (patch: Partial<ChatParts> = {}): ChatParts => ({ user: ["a note"], assistant: ["Done."], steps: ["ReadWelcome"], running: false, waiting: false, ...patch });
+
+  it("reports what a second drawing of the chat no longer shows", () => {
+    const [bubble] = redrawLoss(parts({ user: ["Attached: a.md look"] }), parts({ user: ["look"] }));
+    expect(bubble).toMatchObject({ severity: "S2", oracle: "redraw", message: expect.stringContaining("user message") });
+    expect(redrawLoss(parts(), parts({ assistant: [] }))).toMatchObject([{ message: expect.stringContaining("answer") }]);
+    expect(redrawLoss(parts(), parts({ steps: ["WriteWelcome"] }))).toMatchObject([{ message: expect.stringContaining("step line") }]);
+    expect(redrawLoss(parts({ running: true, waiting: true }), parts({ running: true }))).toMatchObject([{ message: expect.stringContaining("no sign") }]);
+  });
+
+  it("reports a changed number in a message or an answer, and lines that swapped places", () => {
+    expect(redrawLoss(parts({ user: ["pay 100"] }), parts({ user: ["pay 999"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ assistant: ["1 note"] }), parts({ assistant: ["2 note"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ user: ["a", "b"] }), parts({ user: ["b", "a"] }))).toHaveLength(1);
+    expect(redrawLoss(parts({ user: ["a", "b"] }), parts({ user: ["a", "new", "b"] }))).toEqual([]);
+  });
+
+  it("stays silent on counters, command bubbles, and a turn that goes on", () => {
+    expect(redrawLoss(parts({ steps: ["Searchseed 2 results"] }), parts({ steps: ["Searchseed 3 results"] }))).toEqual([]);
+    expect(redrawLoss(parts({ user: ["/export"] }), parts({ user: [] }))).toEqual([]);
+    expect(redrawLoss(parts({ running: true, assistant: ["Do"] }), parts({ running: true, assistant: [] }))).toEqual([]);
+    expect(redrawLoss(parts({ waiting: true }), parts())).toEqual([]);
+  });
+
+  it("finds the ignored note's text, not its path or the searched word", () => {
+    expect(sentIgnored(`read ${IGNORED_NOTE.path} search ${IGNORED_NOTE.word}`)).toBeUndefined();
+    expect(sentIgnored(`hushword ${IGNORED_NOTE.mark}`)).toMatchObject({ severity: "S1", oracle: "wire" });
+  });
+
+  it("finds one answer twice in one model request", () => {
+    expect(sentTwice('{"messages":["a ans-4-mark","b ans-5-mark"]}')).toBeUndefined();
+    expect(sentTwice('{"messages":["a ans-4-mark ... a ans-4-mark"]}')).toMatchObject({ oracle: "wire" });
   });
 });

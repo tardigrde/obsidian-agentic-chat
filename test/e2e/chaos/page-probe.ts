@@ -1,5 +1,5 @@
 import type { ChatState, UiElement } from "../../../scripts/chaos/explorer-core";
-import type { ChatSnapshot, PageFacts } from "../../../scripts/chaos/oracles";
+import type { ChatParts, ChatSnapshot, PageFacts } from "../../../scripts/chaos/oracles";
 
 /**
  * What the chaos driver reads from one Obsidian window. The functions run in
@@ -452,6 +452,31 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
     // The same test as the step checks and the driver: a turn with a queued message still runs.
     running:
       view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+  };
+}
+
+/** The transcript by kind, to compare it with itself after a redraw. */
+export function chatParts(): ChatParts {
+  const flat = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();
+  const view = document.querySelector<HTMLElement>('[data-ac="view"]');
+  const texts = (selector: string): string[] =>
+    Array.from(view?.querySelectorAll(selector) ?? [])
+      .map((element) => flat(element.textContent))
+      .filter(Boolean);
+  return {
+    user: texts('[data-ac="user-message"]'),
+    assistant: texts('[data-ac="assistant-text"]'),
+    // Without the step's time: a chat drawn from its history has none. A child that
+    // still runs writes into its row between two looks, so that row is left out.
+    steps: Array.from(view?.querySelectorAll('[data-ac="step"]') ?? []).filter((row) => !row.classList.contains("is-child-running")).map((row) => {
+      const copy = row.cloneNode(true) as Element;
+      copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
+      return flat(copy.textContent);
+    }).filter(Boolean),
+    running:
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+    // A running or waiting line, a card that asks: something that says the turn is alive.
+    waiting: Boolean(view?.querySelector('[data-ac="activity"].is-running, [data-ac="activity"].is-needs-you, [data-ac="approval"]:not(.is-resolved), .agentic-chat-ask-user')),
   };
 }
 
