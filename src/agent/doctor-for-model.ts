@@ -44,7 +44,12 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
 const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#\\@]+)[^\s"'<>]*/gi;
 
 /** Where an address starts in a name. A web address connects without `//` and with `\\` too. */
-const ADDRESS = /(?:http|ws)s?:(?=\S)|(?:http|ws)s?\s*:\s*(?=[^\s\\/(])|(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i;
+const ADDRESSES: readonly RegExp[] = [
+  /(?:http|ws)s?:(?=\S)/i,
+  // A space around the colon.
+  /(?:http|ws)s?\s*:\s*(?=[^\s\\/(])/i,
+  /(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i,
+];
 /** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
 const KEY_RUN_CHARS = 8;
 
@@ -185,7 +190,8 @@ function decodeCodes(codes: string): string {
 function addressToHost(name: string): string {
   // A URL parser drops these too.
   const text = plain(name).replace(/[\t\r\n]+/g, "");
-  const at = text.search(ADDRESS);
+  const found = ADDRESSES.map((pattern) => text.search(pattern)).filter((index) => index >= 0);
+  const at = found.length > 0 ? Math.min(...found) : -1;
   return at < 0 ? name : text.slice(0, at) + hostOnly(text.slice(at));
 }
 
