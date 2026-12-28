@@ -1,0 +1,81 @@
+name: App on Windows and macOS
+
+# The real-app suite on the desktop systems CI does not use (#588). A weekly
+# report, never a gate: nothing requires these jobs. A scheduled failure opens
+# or updates one issue labeled `platform-red`. A pull request that changes this
+# file runs it, so a change here is tried before it merges.
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "23 2 * * 2"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/app-platforms.yml
+
+concurrency:
+  group: app-platforms-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    name: app on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    steps:
+      # Files must arrive with the line ends they have in the repository.
+      - name: Keep line ends
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: App suite
+        run: npm run verify -- app # NOSONAR:S6505 -- runs the project verify script, not a package install.
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts-${{ matrix.os }}
+          path: |
+            logs/e2e-artifacts/
+            logs/verify/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  report:
+    needs: app
+    if: always() && github.event_name == 'schedule' && needs.app.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="The app suite did not pass on Windows or macOS: $RUN_URL"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label platform-red --state open --json number --jq '.[0].number // empty')
+          if [ -z "$open" ]; then
+            gh label create platform-red --color B60205 --description "app suite fails on Windows or macOS" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+            gh issue create --repo "$GITHUB_REPOSITORY" --label platform-red --title "App suite fails on Windows or macOS" --body "$body"
+          else
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          fi

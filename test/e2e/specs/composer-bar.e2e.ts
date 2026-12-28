@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { browser, expect } from "@wdio/globals";
+import { $, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { submitComposer, VIEW_TYPE_AGENT_CHAT, waitForIdle, waitForTranscript } from "../support/chat";
 import { expectNoOverlap, expectWithinWindow } from "../support/layout";
@@ -55,6 +55,8 @@ describe("U4-B composer bar: session cost and private chip", function () {
     await submitComposer("delegate and count");
     await waitForTranscript("COST-END done.");
     await waitForIdle();
+    // The child can still run when the parent is done: its cost counts once it has finished.
+    await $('[data-ac="step"].is-child-running').waitForExist({ reverse: true, timeout: 30_000, timeoutMsg: "the subagent never finished" });
     let shown: string | null | undefined;
     await browser.waitUntil(
       async () => (shown = await browser.execute(() => document.querySelector('[data-ac="session-cost"]')?.textContent)) === "$0.0060",

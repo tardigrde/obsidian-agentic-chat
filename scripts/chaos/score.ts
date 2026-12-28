@@ -1,7 +1,7 @@
 /**
  * The chaos score (#837): plant each bug of `score-set.json` in a copy of the tree,
  * let the offline random user run until it finds something new, and count.
- *   npm run chaos:score -- [--only a,b] [--seeds 1,2] [--parallel 3] [--max-steps 200]
+ *   npm run chaos:score -- [--set main|holdout] [--only a,b] [--seeds 1,2,3] [--parallel 3] [--max-steps 200]
  * No model is called. A catch counts only when its replay finds it again on the
  * planted build and does not find it on the clean build.
  */
@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { buildForFuzz as build, fuzzRun, type Finding } from "./fuzz-run";
-import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "./score-core";
+import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, pickSet, plantRan, plantSource, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "./score-core";
 
 const root = process.cwd();
 const arg = (flag: string): string | undefined => flagValue(process.argv, flag);
@@ -97,7 +97,9 @@ const describeRow = (row: ScoreRow): string => `| ${row.id} | ${row.outcome} | $
 async function main(): Promise<void> {
   // It has a top-level await, so a require() of this file cannot load it.
   const { loadCorpus, scratchCopy } = await import("../sabotage.mjs");
-  const set = JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet;
+  const name = arg("--set") ?? "main";
+  if (name !== "main" && name !== "holdout") throw new Error("--set must be main or holdout");
+  const set = pickSet(JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet, name);
   const { plants, errors } = resolvePlants(set, loadCorpus(), (file) => (existsSync(file) ? readFileSync(file, "utf8") : null));
   if (errors.length > 0) throw new Error(errors.join("\n"));
   const only = list("--only");
@@ -118,11 +120,12 @@ async function main(): Promise<void> {
     // To the end, not to its first finding: what it does not report here would count as a catch.
     for (const finding of (await fuzz(copy, `control-${seed}`, undefined, { seed })).findings) alarms.set(findingKey(finding), { ...finding, seed });
   });
-  writeFileSync(knownFile, `${JSON.stringify([...alarms.keys()], null, 2)}\n`);
+  const keys = [...alarms.keys(), ...(set.open ?? []).map((entry) => entry.key)];
+  writeFileSync(knownFile, `${JSON.stringify(keys, null, 2)}\n`);
   process.stdout.write(`[score] clean build: ${alarms.size} finding(s), left out of the score\n`);
 
   const rows: ScoreRow[] = [];
-  const known = { file: knownFile, keys: new Set(alarms.keys()) };
+  const known = { file: knownFile, keys: new Set(keys) };
   await inParallel(picked, async (copy, plant) => {
     const row = await score(copy, plant, known);
     rows.push(row);
@@ -134,7 +137,7 @@ async function main(): Promise<void> {
   const { line, ok } = summarize(rows, set.canary.id);
   const minutes = Math.round((Date.now() - started) / 6_000) / 10;
   const report = [
-    "# Chaos score",
+    `# Chaos score, ${name} set`,
     "",
     `${line}; found on the clean build ${alarms.size}; ${minutes} min; seeds ${seeds.join(",")}; ${maxSteps} steps a run; ${parallel} at once`,
     "",

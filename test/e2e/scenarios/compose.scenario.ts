@@ -195,7 +195,11 @@ async function offeredEfforts(): Promise<string[]> {
   for (let clicks = 0; clicks < 10; clicks += 1) {
     const before = await effort();
     await $('[data-ac="effort"]').click();
-    await browser.waitUntil(async () => (await effort()) !== before, { timeout: 5_000, timeoutMsg: `the effort knob stays on ${before}` });
+    await browser.waitUntil(async () => (await effort()) !== before, { timeout: 5_000 }).catch(async () => {
+      // A failed save says so in a notice; no notice means the click was lost or ignored.
+      const notices = await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>(".notice")).map((notice) => notice.innerText.trim()));
+      throw new Error(`the effort knob stays on ${before}; offered so far ${JSON.stringify(offered)}; notices ${JSON.stringify(notices)}`);
+    });
     const now = await effort();
     if (now === offered[0]) return offered;
     offered.push(now);

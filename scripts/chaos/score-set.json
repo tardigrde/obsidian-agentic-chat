@@ -1,4 +1,5 @@
 {
+  "$comment": "`bugs` are the ones the harness is built against. `holdout` was drawn on 2026-12-28 by rule: real bugs of test/sabotage in src/ui, src/session and src/agent, not in `bugs`, ordered by sha256 of the id, the first 20. Never tune the harness on a holdout result; replace an entry only when its anchor goes away, with the next one of that order. `open` are known bugs of the clean build that show only sometimes: a key that ends in * matches by its start. Delete an entry when its bug is fixed.",
   "canary": {
     "id": "PLANT-write-without-card",
     "path": "src/agent/approval-policy.ts",
@@ -6,6 +7,16 @@
     "new": "? \"allow\" : \"allow\");",
     "bug": "a write runs without the approval card"
   },
+  "open": [
+    {
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"Subagent*",
+      "bug": "#837: a redraw turns a subagent row from done or failed into stopped"
+    },
+    {
+      "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"AskWhich folder*",
+      "bug": "#837: an answered or stopped question still reads waiting for user until the chat is drawn again"
+    }
+  ],
   "bugs": [
     {
       "id": "CHAOS-mention-hash-name",
@@ -86,6 +97,52 @@
     {
       "id": "SUB-report-sent-twice",
       "needs": "a subagent, then another request"
+    },
+    {
+      "id": "MCP-tool-error-top-level",
+      "needs": "an MCP tool that fails"
+    },
+    {
+      "id": "MCP-structured-mirror-repeated",
+      "needs": "an MCP tool call"
+    },
+    {
+      "id": "MCP-stop-hidden-during-preparation",
+      "needs": "a slow MCP server"
+    },
+    {
+      "id": "MCP-disabled-test-enables-server",
+      "needs": "the MCP server's Test button"
+    },
+    {
+      "id": "PHONE-return-sends",
+      "needs": "Return in the phone layout"
+    },
+    {
+      "id": "PHONE-approval-focuses-composer",
+      "needs": "an approval in the phone layout"
     }
+  ],
+  "holdout": [
+    "PENDING-rewind-drops-preserved-dispatch",
+    "SUB-stop-button-lost-r2",
+    "P5-a04-m23-prompt-ignored-skill",
+    "P1-slash-replay-display",
+    "UI-skill-xml-names-the-session",
+    "P2-retry-inflight-guard",
+    "UI-text-after-call-above-row",
+    "UI-midturn-report-above-later-steps",
+    "INSTALL-folder-picker-keeps-top-folder",
+    "P1-write-preview-leftover",
+    "SESSION-skipped-line-breaks-chain",
+    "APPR-yolo-read-only",
+    "MODE-flip-during-turn-start",
+    "REPORT-sends-summary-as-prompt",
+    "P1-empty-agent-picker",
+    "UI-blocked-send-loses-text-after-tab-switch",
+    "MONEY-627-report-header-drops-reasoning",
+    "P3-a03-m9-load-undo",
+    "P1-edit-slash-replay",
+    "CHILD-guard-shared"
   ]
 }

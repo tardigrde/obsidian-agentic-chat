@@ -106,10 +106,9 @@ export class ChatView extends ItemView {
    * Obsidian binds Ctrl+W to "close tab" before the textarea sees the key.
    * While the composer has focus, Ctrl+W deletes the previous word, as in a
    * terminal (U3 #7). The scope exists only while the composer is focused, so
-   * Ctrl+W anywhere else still closes the tab; on macOS Cmd+W is untouched.
+   * Elsewhere Ctrl+W is Obsidian's again; on macOS, Cmd+W still closes the tab.
    */
   private wireComposerKeyScope(input: HTMLTextAreaElement): void {
-    if (Platform.isMacOS) return;
     const scope = new Scope(this.app.scope);
     scope.register(["Ctrl"], "w", (event) => {
       // Mid-composition (IME) the key belongs to the IME: neither delete nor close.
