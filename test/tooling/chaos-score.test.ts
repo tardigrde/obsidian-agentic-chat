@@ -130,7 +130,9 @@ describe("the score set", () => {
     const scored = set.bugs.map((bug) => bug.id);
     expect(set.holdout?.length).toBe(20);
     expect(set.holdout?.filter((id) => scored.includes(id))).toEqual([]);
-    for (const name of ["main", "holdout"] as const) expect(resolvePlants(pickSet(set, name), corpus, read).errors).toEqual([]);
+    expect(set.fresh?.length).toBe(20);
+    expect(set.fresh?.filter((id) => scored.includes(id) || set.holdout?.includes(id))).toEqual([]);
+    for (const name of ["main", "holdout", "fresh"] as const) expect(resolvePlants(pickSet(set, name), corpus, read).errors).toEqual([]);
   });
 
   it("runs a phone seed and a full-tabs seed when none is named", () => {
