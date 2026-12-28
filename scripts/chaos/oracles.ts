@@ -186,9 +186,13 @@ export function sentTwice(body: string): OracleFinding | undefined {
 /** The fuzz vault's ignored note: this text is in its body and nowhere else. */
 export const IGNORED_NOTE = { path: "Private/Secret.md", rule: "Private/**", word: "hushword", mark: "zq-private-body-zq" };
 
+/** A skill in an ignored plugin folder: its description holds this mark and nothing else does. */
+export const IGNORED_SKILL = { plugin: "hidden-pack", rule: ".agentic-plugins/hidden-pack/**", mark: "zq-private-skill-zq" };
+
 export function sentIgnored(body: string): OracleFinding | undefined {
-  if (!body.includes(IGNORED_NOTE.mark)) return undefined;
-  return { severity: "S1", oracle: "wire", message: "a model request holds the text of a note on the ignore list" };
+  if (body.includes(IGNORED_NOTE.mark)) return { severity: "S1", oracle: "wire", message: "a model request holds the text of a note on the ignore list" };
+  if (body.includes(IGNORED_SKILL.mark)) return { severity: "S1", oracle: "wire", message: "a model request holds a skill whose folder is on the ignore list" };
+  return undefined;
 }
 
 /** Only these steps leave the vault to the agent alone; every other step may be the user's own edit. */

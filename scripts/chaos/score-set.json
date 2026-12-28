@@ -15,6 +15,14 @@
     {
       "key": "oracle:redraw|after the chat is drawn again a step line is gone or different: \"AskWhich folder*",
       "bug": "#837: an answered or stopped question still reads waiting for user until the chat is drawn again"
+    },
+    {
+      "key": "oracle:error|w# unhandled rejection: TypeError: Cannot read properties of undefined (reading 'service')*",
+      "bug": "#837: a command still running when the chat view closes (plugin reload) reaches the closed view and throws"
+    },
+    {
+      "key": "oracle:error|w# unhandled rejection: TypeError: Cannot read properties of undefined (reading 'state')*",
+      "bug": "#837: a command still running when the chat view closes (plugin reload) reaches the closed view and throws"
     }
   ],
   "bugs": [
