@@ -4,6 +4,7 @@
  * drives the runs.
  */
 
+import { gzipSync } from "node:zlib";
 import { findingKey, type ScoreFinding } from "./score-core";
 
 /** A finding that its own replay showed again. */
@@ -67,7 +68,16 @@ function fenced(text: string, language = ""): string {
   return `${fence}${language}\n${text}\n${fence}`;
 }
 
-function entry(finding: Confirmed): string {
+/** The decisions file, as text or, for a replay with large pastes, packed small. */
+function steps(finding: Confirmed, packed: boolean): [how: string, block: string] {
+  const lines = finding.decisions.join("\n");
+  if (!packed) return ["Save the first block as `r/explorer-decisions.jsonl`", fenced(lines, "json")];
+  const text = gzipSync(`${lines}\n`).toString("base64").replace(/.{100}/g, "$&\n");
+  return ["Save the first block as `r.b64`, run `mkdir -p r && base64 -d r.b64 | gunzip > r/explorer-decisions.jsonl`", fenced(text, "base64")];
+}
+
+function entry(finding: Confirmed, packed: boolean): string {
+  const [how, block] = steps(finding, packed);
   return [
     marker(finding.key),
     `### Seed ${finding.seed}, step ${finding.step}, at ${finding.commit}`,
@@ -76,9 +86,9 @@ function entry(finding: Confirmed): string {
     "",
     `<details><summary>${finding.decisions.length} step(s) that show it</summary>`,
     "",
-    `Save the first block as \`r/explorer-decisions.jsonl\` and the second as \`r/plan.json\`, then \`npm run verify -- explore --replay r\`.`,
+    `Check out ${finding.commit}. ${how}, and the second as \`r/plan.json\`, then \`npm run verify -- explore --replay r\`.`,
     "",
-    fenced(finding.decisions.join("\n"), "json"),
+    block,
     fenced(JSON.stringify({ mode: "fuzz", seed: finding.seed }), "json"),
     "",
     "</details>",
@@ -101,10 +111,10 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
     if (known.has(finding.key)) continue;
     known.add(finding.key);
     const start = next || INTRO;
-    const full = `${start}\n\n${entry(finding)}`;
-    // A new issue takes one large replay whole: later entries are the short ones.
+    // A new issue takes one large replay whole: a later one that large is packed.
     const room = next ? BODY_LIMIT : HARD_LIMIT;
-    const fits = full.length <= room ? full : `${start}\n\n${shortEntry(finding)}`;
+    const whole = [false, true].map((packed) => `${start}\n\n${entry(finding, packed)}`).find((body) => body.length <= room);
+    const fits = whole ?? `${start}\n\n${shortEntry(finding)}`;
     if (fits.length > HARD_LIMIT) continue;
     next = fits;
     added += 1;

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, newProblems, nightSeeds, reportOf, shownBy, shrink, unstarted, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
 
@@ -205,14 +207,31 @@ describe("the rolling issue", () => {
     expect(body).toContain('{"mode":"fuzz","seed":7}');
   });
 
+  it("says which commit a replay belongs to: a later build answers its run differently", () => {
+    expect(issueWith("", [found()]).body).toContain("Check out abc1234");
+  });
+
+  it("packs a replay that does not fit, and it unpacks to the same steps", () => {
+    const paste = `{"step":1,"text":"${"long ".repeat(4_000)}"}`;
+    const first = issueWith("", [found()]);
+    const { body } = issueWith(first.body, [found({ key: "redraw|big", decisions: [paste, paste, paste] })]);
+    expect(body.length).toBeLessThanOrEqual(50_000);
+    expect(body).toContain("base64 -d");
+    const block = body.slice(body.lastIndexOf("<!-- chaos:")).split("~~~~base64\n")[1].split("\n~~~~")[0];
+    expect(gunzipSync(Buffer.from(block, "base64")).toString("utf8")).toBe(`${[paste, paste, paste].join("\n")}\n`);
+  });
+
   it("stays under the size GitHub takes, and still remembers what it saw", () => {
     let body = "";
+    // Text that does not pack, so the issue really fills.
+    const noise = (index: number): string => Array.from({ length: 70 }, (_, part) => createHash("sha256").update(`${index}-${part}`).digest("base64")).join("");
     for (let index = 0; index < 60; index += 1) {
-      body = issueWith(body, [found({ key: `redraw|bug ${index}`, decisions: [`{"step":1,"text":"${"long ".repeat(600)}"}`] })]).body;
+      body = issueWith(body, [found({ key: `redraw|bug ${index}`, decisions: [`{"step":1,"text":"${noise(index)}"}`] })]).body;
     }
     expect(body.length).toBeLessThanOrEqual(65_000);
     expect(knownKeys(body).size).toBe(60);
     // A short entry still says what was found: the artifacts of the run expire.
+    expect(body.slice(body.lastIndexOf("<!-- chaos:"))).toContain("only in the run's artifacts");
     expect(body.slice(body.lastIndexOf("<!-- chaos:"))).toContain("a step line is gone");
     expect(body.slice(body.lastIndexOf("<!-- chaos:"))).toContain("abc1234");
   });
