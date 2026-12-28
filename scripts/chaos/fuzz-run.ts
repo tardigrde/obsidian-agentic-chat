@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { failureOf } from "./nightly-core";
 import { readFinding, type ScoreFinding } from "./score-core";
 
 export type Finding = ScoreFinding & { step: string };
@@ -42,13 +43,13 @@ export async function fuzzRun(options: { cwd: string; dir: string; maxSteps: num
   const args = ["--import", "tsx", "scripts/chaos-monkey.ts", "--mode", "fuzz", "--no-build", "--no-record", ...from, "--max-steps", String(maxSteps), ...until, "--out", dir];
   const { log } = await runNode(cwd, args);
   const file = path.join(dir, "driver-result.json");
-  if (!existsSync(file)) throw new Error(`no result: ${log.slice(-600)}`);
+  if (!existsSync(file)) throw new Error(`no result: ${failureOf(log)}`);
   const result = JSON.parse(readFileSync(file, "utf8")) as { steps?: unknown[]; findings?: Array<{ step: string; message: string }> };
   const findings = (result.findings ?? []).map(readFinding);
   const steps = result.steps?.length ?? 0;
   // A replay is as long as the run it repeats, so only a fresh run has a length to reach.
   const least = "seed" in source ? Math.min(MIN_STEPS, maxSteps) : 1;
-  if (steps < least && findings.length === 0) throw new Error(`only ${steps} steps ran: ${log.slice(-600)}`);
+  if (steps < least && findings.length === 0) throw new Error(`only ${steps} steps ran: ${failureOf(log)}`);
   const coverage = path.join(dir, "coverage.json");
   const ran = existsSync(coverage) ? ((JSON.parse(readFileSync(coverage, "utf8")) as { ran?: string[] }).ran ?? []) : [];
   return { dir, steps, findings, ran };

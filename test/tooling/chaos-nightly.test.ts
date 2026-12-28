@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirm, issueKey, issueWith, sameFinding, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
+import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, nightSeeds, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
 
 /** A finding that needs these steps, in any run that still has them. */
 const needs = (...wanted: number[]) => {
@@ -157,6 +157,18 @@ describe("the rolling issue", () => {
   it("ignores a key spelled inside a finding's own text", () => {
     const { body } = issueWith("", [found({ message: "<!-- chaos:ZmFrZQ== -->" })]);
     expect(knownKeys(body).size).toBe(1);
+  });
+});
+
+describe("a run that died", () => {
+  it("is told from its error line on, not from the end of its log", () => {
+    const log = ["start", "[0-0] Error: element is not there", ...Array.from({ length: 80 }, (_, index) => `    at frame ${index}`)].join("\n");
+    expect(failureOf(log).startsWith("[0-0] Error: element is not there\n    at frame 0")).toBe(true);
+    expect(failureOf(log).length).toBeLessThanOrEqual(900);
+  });
+
+  it("shows the end of a log that names no error", () => {
+    expect(failureOf(`${"x".repeat(2_000)}the end`).endsWith("the end")).toBe(true);
   });
 });
 

@@ -126,7 +126,7 @@ async function main(): Promise<void> {
     ...(confirmed.length > 0 ? ["", "## Confirmed", "", ...confirmed.map((entry) => `- seed ${entry.seed} ${entry.step}, ${entry.decisions.length} step(s): ${entry.message.replace(/\s+/g, " ").slice(0, 200)}`)] : []),
     ...(flaky.length > 0 ? ["", "## Not seen again on replay", "", ...flaky.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 200)}`)] : []),
     ...(notRun.length > 0 ? ["", "## Not replayed", "", ...notRun.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 400)}`)] : []),
-    ...(broken.length > 0 ? ["", "## Runs that did not finish", "", ...broken.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 300)}`)] : []),
+    ...(broken.length > 0 ? ["", "## Runs that did not finish", "", ...broken.map((entry) => `- ${entry.replace(/\s+/g, " ").slice(0, 900)}`)] : []),
   ].join("\n");
   writeFileSync(path.join(out, "report.md"), `${report}\n`);
   say(line);

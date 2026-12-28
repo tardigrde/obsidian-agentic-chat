@@ -140,6 +140,13 @@ export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => 
   return kept;
 }
 
+/** What a dead run says: from its first error line on, or else the end of its log. */
+export function failureOf(log: string): string {
+  const lines = log.split("\n");
+  const at = lines.findIndex((line) => /Error\b/.test(line));
+  return at < 0 ? log.slice(-900) : lines.slice(at).join("\n").slice(0, 900);
+}
+
 /** Whether a run shows this very finding: the whole message, not only what two rows share. */
 export function sameFinding(findings: readonly ScoreFinding[], wanted: ScoreFinding): boolean {
   const key = findingKey(wanted);
