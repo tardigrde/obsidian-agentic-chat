@@ -136,6 +136,10 @@ one that opens, one seed in three with full tabs), and attaches notes from the
   `--parallel`, `--max-steps` size it, and `report.md` has the table. A change that
   catches more, or the same faster, is an improvement. Never swap a bug out of
   the set to move the number.
+- The nightly (`chaos-nightly.yml`, `npm run chaos:nightly`) fuzzes new seeds
+  on main, replays each new finding, shrinks it and lists it once in the issue
+  labeled `chaos-nightly`. It never gates. No model is called. A false alarm
+  there means a check needs a fix.
 - Check every finding in code or by replay before it becomes work. A real
   finding gets a deterministic test first (unit, replay, or e2e) that fails today.
 

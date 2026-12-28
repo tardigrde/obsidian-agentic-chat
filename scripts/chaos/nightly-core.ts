@@ -1,0 +1,124 @@
+/**
+ * The pure half of the nightly fuzz (#837): which findings are new, which steps
+ * a finding needs, and the text of the one issue that lists them. `nightly.ts`
+ * drives the runs.
+ */
+
+import { findingKey, type ScoreFinding } from "./score-core";
+
+/** A finding that its own replay showed again. */
+export type Confirmed = {
+  key: string;
+  message: string;
+  seed: number;
+  step: string;
+  commit: string;
+  /** The recorded decisions of the shortest run that still shows it, one JSON line each. */
+  decisions: string[];
+};
+
+/**
+ * What makes two findings one problem: the check, its sentence, and the start of
+ * the text it quotes. More of that text differs from run to run.
+ */
+export function issueKey(finding: ScoreFinding): string {
+  return findingKey(finding).replace(/("[^"]{0,12})[\s\S]*$/, "$1");
+}
+
+/** GitHub refuses a body over 65,536 characters. The rest is room for the short entries of a full issue. */
+const BODY_LIMIT = 50_000;
+
+const INTRO = `The nightly fuzz of #837 lists each problem here once, with the fewest steps that still showed it. A finding is a lead: a real bug, or a false alarm of a check. Fix a bug with its own test, then delete its entry: if it comes back it is listed again. Close this issue to get a new one.`;
+
+/** The key is encoded: a finding's own text cannot fake or break the marker. */
+const marker = (key: string): string => `<!-- chaos:${Buffer.from(key, "utf8").toString("base64")} -->`;
+
+export function knownKeys(body: string): Set<string> {
+  // A marker counts only on a line of its own, outside every fenced block.
+  const outside = body.replace(/^(~{4,}).*\n[\s\S]*?\n\1$/gm, "");
+  return new Set([...outside.matchAll(/^<!-- chaos:([A-Za-z0-9+/=]+) -->$/gm)].map((match) => Buffer.from(match[1], "base64").toString("utf8")));
+}
+
+/** Text of a run can hold `@names` and backticks: a fence longer than any run of tildes holds it all. */
+function fenced(text: string, language = ""): string {
+  const longest = Math.max(3, ...[...text.matchAll(/~+/g)].map((match) => match[0].length));
+  const fence = "~".repeat(longest + 1);
+  return `${fence}${language}\n${text}\n${fence}`;
+}
+
+function entry(finding: Confirmed): string {
+  return [
+    marker(finding.key),
+    `### Seed ${finding.seed}, step ${finding.step}, at ${finding.commit}`,
+    "",
+    fenced(finding.message.slice(0, 600)),
+    "",
+    `<details><summary>${finding.decisions.length} step(s) that show it</summary>`,
+    "",
+    `Save the first block as \`r/explorer-decisions.jsonl\` and the second as \`r/plan.json\`, then \`npm run verify -- explore --replay r\`.`,
+    "",
+    fenced(finding.decisions.join("\n"), "json"),
+    fenced(JSON.stringify({ mode: "fuzz", seed: finding.seed }), "json"),
+    "",
+    "</details>",
+  ].join("\n");
+}
+
+/** Only the marker and the message: what is left when the issue is full. */
+const shortEntry = (finding: Confirmed): string => [marker(finding.key), `- seed ${finding.seed}, step ${finding.step}: the issue is full, see the run's artifacts.`].join("\n");
+
+export function issueWith(body: string, found: readonly Confirmed[]): { body: string; added: number } {
+  const known = knownKeys(body);
+  let next = body;
+  let added = 0;
+  for (const finding of found) {
+    if (known.has(finding.key)) continue;
+    known.add(finding.key);
+    added += 1;
+    const start = next || INTRO;
+    const full = `${start}\n\n${entry(finding)}`;
+    next = full.length <= BODY_LIMIT ? full : `${start}\n\n${shortEntry(finding)}`;
+  }
+  return { body: next, added };
+}
+
+/** The decisions up to the step that showed the finding: what ran later cannot matter. */
+export function upToStep(lines: readonly string[], step: string): string[] {
+  const last = Number(step.replace(/\D/g, ""));
+  return lines.filter((line) => (JSON.parse(line) as { step: number }).step <= last);
+}
+
+/**
+ * Delta debugging: leave out large parts first, then smaller ones, and keep a
+ * shorter run only when it still shows the finding. `attempts` bounds the cost.
+ */
+export async function shrink<T>(steps: readonly T[], reproduces: (kept: T[]) => Promise<boolean>, attempts: number): Promise<T[]> {
+  let kept = [...steps];
+  let used = 0;
+  let size = Math.ceil(kept.length / 2);
+  while (used < attempts) {
+    let removed = false;
+    for (let at = 0; at < kept.length && used < attempts; ) {
+      const candidate = [...kept.slice(0, at), ...kept.slice(at + size)];
+      if (candidate.length === 0) {
+        at += size;
+        continue;
+      }
+      used += 1;
+      if (await reproduces(candidate)) {
+        kept = candidate;
+        removed = true;
+      } else at += size;
+    }
+    if (size === 1 && !removed) break;
+    if (!removed) size = Math.ceil(size / 2);
+    size = Math.min(size, Math.max(1, Math.ceil(kept.length / 2)));
+  }
+  return kept;
+}
+
+/** New seeds every day, so a night does not repeat the one before. */
+export function nightSeeds(now: Date, count: number): number[] {
+  const day = Math.floor(now.getTime() / 86_400_000);
+  return Array.from({ length: count }, (_, index) => day * 100 + index + 1);
+}

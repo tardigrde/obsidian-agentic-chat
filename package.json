@@ -61,6 +61,7 @@
     "chaos:all": "tsx scripts/chaos/all.ts",
     "chaos:check": "tsx scripts/chaos/check.ts",
     "chaos:mine": "tsx scripts/chaos/mine.ts",
+    "chaos:nightly": "tsx scripts/chaos/nightly.ts",
     "chaos:score": "tsx scripts/chaos/score.ts",
     "pretest:e2e": "npm run build:e2e",
     "test:e2e": "node --import tsx scripts/run-e2e.ts",

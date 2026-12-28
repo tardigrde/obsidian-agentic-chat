@@ -582,12 +582,6 @@ async function main(): Promise<void> {
   }
 
   const options = parseOptions();
-  const ffmpegPath = requireBinary(
-    "ffmpeg",
-    resolveBinary("ffmpeg", process.env.FFMPEG_PATH),
-    "Install it: sudo apt install ffmpeg",
-    fail,
-  );
   if (options.headed && options.displayOverride) fail("--headed and --display cannot be combined");
   if (options.headed && !process.env.DISPLAY) fail("--headed needs a desktop session (DISPLAY is not set)");
   const needsXvfb = !options.displayOverride && !options.headed && process.platform === "linux";
@@ -604,6 +598,8 @@ async function main(): Promise<void> {
     : undefined;
   // `--no-record`: a score run reads only the result, and frame extraction is slow.
   const record = !options.noRecord && recordsVideo({ mode: options.mode, replay: Boolean(options.replayFile), realDisplay: Boolean(options.displayOverride), asked: options.recordDisplay });
+  // Only a recording needs ffmpeg: the CI image has none.
+  const ffmpegPath = record ? requireBinary("ffmpeg", resolveBinary("ffmpeg", process.env.FFMPEG_PATH), "Install it: sudo apt install ffmpeg", fail) : "";
 
   await mkdir(options.outDir, { recursive: true });
   if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);

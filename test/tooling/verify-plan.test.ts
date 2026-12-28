@@ -68,6 +68,15 @@ describe("verify plan", () => {
     expect(plan.steps.map((step) => step.command).some((cmd) => cmd.includes("explore"))).toBe(false);
   });
 
+  it("suggests a short random run for a UI or session change, and for nothing else", () => {
+    const suggestions = (files: string[]) => planFor(files, manifest, testFiles).proposals.join("\n");
+    expect(suggestions(["src/ui/chat-view.ts"])).toContain("npm run verify -- explore --max-steps 200");
+    expect(suggestions(["src/session/session-store.ts"])).toContain("npm run verify -- explore --max-steps 200");
+    expect(suggestions(["src/agent/decide.ts"])).toBe("");
+    expect(suggestions(["docs/development/testing.md"])).toBe("");
+    expect(planFor(["src/ui/chat-view.ts"], manifest, testFiles).steps.some((step) => step.command.includes("explore"))).toBe(false);
+  }, 30_000);
+
   it("names the design lenses that match the diff, and none for docs", () => {
     const lenses = (files: string[]) => (planFor(files, manifest, testFiles).lenses ?? []).map((lens) => lens.heading);
     expect(lenses(["src/session/session-store.ts"])).toContain("Writes: run twice, crash halfway");
