@@ -17,13 +17,16 @@ export type Confirmed = {
   decisions: string[];
 };
 
+/** A new session file has a new random name in every run. */
+const stableKey = (finding: ScoreFinding): string => findingKey(finding).replace(/[\w#-]{1,80}\.jsonl/g, "*.jsonl");
+
 /**
  * What makes two findings one problem: the check, its sentence, and the start of
  * the text it quotes. More of that text differs from run to run, and so do the
  * files a write touched and a session file's name.
  */
 export function issueKey(finding: ScoreFinding): string {
-  const key = findingKey(finding).replace(/[\w#-]{1,80}\.jsonl/g, "*.jsonl");
+  const key = stableKey(finding);
   const card = "approval card:";
   if (key.includes(card)) return key.slice(0, key.indexOf(card) + card.length);
   const at = key.indexOf('"') + 1;
@@ -114,8 +117,14 @@ export function issueWith(body: string, found: readonly Confirmed[]): { body: st
  * matter. A finding of the run's end has no step number and keeps them all.
  */
 export function upToStep(lines: readonly string[], step: string): string[] {
-  const last = /\d+/.exec(step);
-  return last ? lines.filter((line) => (JSON.parse(line) as { step: number }).step <= Number(last[0])) : [...lines];
+  const found = /\d+/.exec(step);
+  if (!found) return [...lines];
+  const last = Number(found[0]);
+  const stepOf = (line: string): number => (JSON.parse(line) as { step: number }).step;
+  const kept = lines.filter((line) => stepOf(line) <= last);
+  // A look that hangs records no action: without this one a replay would stop before it.
+  const looks = kept.length > 0 && stepOf(kept.at(-1) as string) === last;
+  return looks ? kept : [...kept, JSON.stringify({ step: last, decision: { action: "wait", seconds: 0, thought: "", expect: "", previous: "n/a" } })];
 }
 
 /** The lengths of the run's end that are tried before the slower search. */
@@ -177,8 +186,19 @@ export function failureOf(log: string): string {
 
 /** Whether a run shows this very finding: the whole message, not only what two rows share. */
 export function sameFinding(findings: readonly ScoreFinding[], wanted: ScoreFinding): boolean {
-  const key = findingKey(wanted);
-  return findings.some((finding) => findingKey(finding) === key);
+  const key = stableKey(wanted);
+  return findings.some((finding) => stableKey(finding) === key);
+}
+
+/** What a replay says about a finding. One that hung before showing it says nothing, and throws. */
+export function shownBy(replay: { stopped: string; findings: readonly ScoreFinding[] }, wanted: ScoreFinding): boolean {
+  if (sameFinding(replay.findings, wanted)) return true;
+  if (replay.stopped === "obsidian-unresponsive") throw new Error("Obsidian stopped responding during the replay");
+  return false;
+}
+
+export function unstarted(seeds: readonly number[], attempted: ReadonlySet<number>): string[] {
+  return seeds.filter((seed) => !attempted.has(seed)).map((seed) => `seed ${seed}: not started, no time left`);
 }
 
 export type Verdict = { steps: string[] } | { notSeen: true } | { notRun: string };

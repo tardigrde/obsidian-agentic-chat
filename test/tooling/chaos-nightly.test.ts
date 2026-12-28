@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, newProblems, nightSeeds, reportOf, shrink, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
+import { confirm, failureOf, issueKey, issueWith, sameFinding, knownKeys, newProblems, nightSeeds, reportOf, shownBy, shrink, unstarted, upToStep, type Confirmed } from "../../scripts/chaos/nightly-core";
 
 /** A finding that needs these steps, in any run that still has them. */
 const needs = (...wanted: number[]) => {
@@ -49,6 +49,13 @@ describe("shrinking a finding", () => {
     expect(tried[0]).toEqual([196, 197, 198, 199, 200]);
     expect(kept).toEqual(expect.arrayContaining([198, 200]));
     expect(kept.length).toBeLessThanOrEqual(3);
+  });
+
+  it("adds the step of a finding that no action was recorded for, so a replay looks there", () => {
+    const [first, added, ...rest] = upToStep(['{"step":4}'], "x005");
+    expect([first, rest]).toEqual(['{"step":4}', []]);
+    expect(JSON.parse(added)).toMatchObject({ step: 5, decision: { action: "wait", seconds: 0 } });
+    expect(upToStep([], "x001")).toHaveLength(1);
   });
 
   it("drops the steps that ran after the finding", () => {
@@ -158,6 +165,26 @@ describe("what a night lists", () => {
     const report = reportOf({ seeds: [1, 2], ran: 1, maxSteps: 200, minutes: 6, commit: "abc1234", problems: 3, listed: 1, confirmed: [found()], notSeen: ["seed 7: gone"], notReplayed: ["seed 7: no time left"], broken: ["seed 2: Error: no display"] });
     expect(report).toContain("1 of 2 seeds ran; 3 new problem(s), 1 confirmed, 1 not seen again, 1 left for another night; 1 already listed");
     for (const part of ["## Confirmed", "## Not seen again on replay", "## Not replayed", "## Runs that did not finish", "seed 2: Error: no display"]) expect(report).toContain(part);
+  });
+});
+
+describe("a run that did not get there", () => {
+  const wanted = { source: "oracle:redraw", message: "a step line is gone" };
+  const hang = { source: "oracle:hang", message: "Obsidian stopped responding" };
+
+  it("says nothing about a finding when the app hung first", () => {
+    expect(() => shownBy({ stopped: "obsidian-unresponsive", findings: [hang] }, wanted)).toThrow("stopped responding");
+    expect(shownBy({ stopped: "obsidian-unresponsive", findings: [wanted] }, wanted)).toBe(true);
+    expect(shownBy({ stopped: "replay-complete", findings: [] }, wanted)).toBe(false);
+  });
+
+  it("finds a session file's finding again under the new file's name", () => {
+    const bad = (file: string) => ({ source: "oracle:jsonl", message: `session ${file} line 3 is not valid JSONL` });
+    expect(sameFinding([bad("ab3f9c.jsonl")], bad("77de01.jsonl"))).toBe(true);
+  });
+
+  it("names the seeds the time ran out for", () => {
+    expect(unstarted([1, 2, 3], new Set([1]))).toEqual(["seed 2: not started, no time left", "seed 3: not started, no time left"]);
   });
 });
 

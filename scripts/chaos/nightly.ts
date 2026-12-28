@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildForFuzz, fuzzRun, type Finding, type Run } from "./fuzz-run";
-import { confirm, issueWith, knownKeys, newProblems, nightSeeds, reportOf, sameFinding, summaryOf, upToStep, type Confirmed, type Lead, type Night } from "./nightly-core";
+import { confirm, issueWith, knownKeys, newProblems, nightSeeds, reportOf, shownBy, summaryOf, unstarted, upToStep, type Confirmed, type Lead, type Night } from "./nightly-core";
 import { flagValue, parseSeeds } from "./score-core";
 
 /** The most findings one night confirms: each costs several runs. */
@@ -40,7 +40,7 @@ async function inParallel<T>(items: readonly T[], work: (item: T) => Promise<voi
   const queue = [...items];
   await Promise.all(
     Array.from({ length: Math.min(parallel, items.length) }, async (_, index) => {
-      // Displays are picked at start; give each job a moment.
+      // Start the apps one after another.
       await new Promise((resolve) => setTimeout(resolve, index * 5_000));
       for (let item = queue.shift(); item !== undefined && Date.now() < deadline; item = queue.shift()) await work(item);
     }),
@@ -58,7 +58,7 @@ async function showsAgain(dir: string, lead: Problem, lines: readonly string[]):
   writeFileSync(path.join(source, "explorer-decisions.jsonl"), `${lines.join("\n")}\n`);
   writeFileSync(path.join(source, "plan.json"), readFileSync(path.join(lead.run.dir, "plan.json"), "utf8"));
   const replay = await fuzzRun({ cwd: root, dir: path.join(dir, "replay"), maxSteps, source: { replay: source } });
-  return sameFinding(replay.findings, lead.finding);
+  return shownBy(replay, lead.finding);
 }
 
 async function check(lead: Problem, index: number, commit: string): Promise<Outcome> {
@@ -75,7 +75,9 @@ async function check(lead: Problem, index: number, commit: string): Promise<Outc
 async function fuzzSeeds(): Promise<{ runs: Array<{ seed: number; run: Run }>; broken: string[] }> {
   const runs: Array<{ seed: number; run: Run }> = [];
   const broken: string[] = [];
+  const attempted = new Set<number>();
   await inParallel(seeds, async (seed) => {
+    attempted.add(seed);
     try {
       const run = await fuzzRun({ cwd: root, dir: path.join(out, `seed-${seed}`), maxSteps, source: { seed } });
       runs.push({ seed, run });
@@ -85,7 +87,7 @@ async function fuzzSeeds(): Promise<{ runs: Array<{ seed: number; run: Run }>; b
       say(broken.at(-1) as string);
     }
   });
-  return { runs, broken };
+  return { runs, broken: [...broken, ...unstarted(seeds, attempted)] };
 }
 
 async function checkAll(problems: readonly Problem[], commit: string): Promise<Outcome[]> {

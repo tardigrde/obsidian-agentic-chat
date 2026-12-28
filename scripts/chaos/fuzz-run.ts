@@ -6,7 +6,7 @@ import { failureOf } from "./nightly-core";
 import { readFinding, type ScoreFinding } from "./score-core";
 
 export type Finding = ScoreFinding & { step: string };
-export type Run = { dir: string; steps: number; findings: Finding[]; ran: string[] };
+export type Run = { dir: string; steps: number; stopped: string; findings: Finding[]; ran: string[] };
 
 /** A run that did less than this tested nothing. */
 const MIN_STEPS = 20;
@@ -44,7 +44,7 @@ export async function fuzzRun(options: { cwd: string; dir: string; maxSteps: num
   const { log } = await runNode(cwd, args);
   const file = path.join(dir, "driver-result.json");
   if (!existsSync(file)) throw new Error(`no result: ${failureOf(log)}`);
-  const result = JSON.parse(readFileSync(file, "utf8")) as { steps?: unknown[]; findings?: Array<{ step: string; message: string }> };
+  const result = JSON.parse(readFileSync(file, "utf8")) as { stopReason?: string; steps?: unknown[]; findings?: Array<{ step: string; message: string }> };
   const findings = (result.findings ?? []).map(readFinding);
   const steps = result.steps?.length ?? 0;
   // A replay is as long as the run it repeats, so only a fresh run has a length to reach.
@@ -52,5 +52,5 @@ export async function fuzzRun(options: { cwd: string; dir: string; maxSteps: num
   if (steps < least && findings.length === 0) throw new Error(`only ${steps} steps ran: ${failureOf(log)}`);
   const coverage = path.join(dir, "coverage.json");
   const ran = existsSync(coverage) ? ((JSON.parse(readFileSync(coverage, "utf8")) as { ran?: string[] }).ran ?? []) : [];
-  return { dir, steps, findings, ran };
+  return { dir, steps, stopped: result.stopReason ?? "", findings, ran };
 }

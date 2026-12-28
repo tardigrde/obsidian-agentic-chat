@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { displayEnv, needsHiddenDisplay, startXServer } from "../../scripts/lib/x-server.mjs";
+import { startXvfb } from "../../scripts/live-support";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -45,4 +46,13 @@ describe("the display of an Obsidian run", () => {
     await expect(startXServer(fakeServer("exit 3"), [])).rejects.toThrow("exited before choosing a display (3)");
     await expect(startXServer("/no/such/x-server", [])).rejects.toMatchObject({ code: "ENOENT" });
   });
+});
+
+describe("the display of a chaos run", () => {
+  it("is the one its own X server chose, so two runs at once cannot share one", async () => {
+    const { child, display } = await startXvfb(fakeServer("echo 57 >&3; exec sleep 30"), 800, 600);
+    child.kill();
+    expect(display).toBe(":57");
+    await expect(startXvfb(fakeServer("exit 3"), 800, 600)).rejects.toThrow("exited before choosing a display (3)");
+  }, 30_000);
 });

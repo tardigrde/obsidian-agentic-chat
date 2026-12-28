@@ -80,7 +80,7 @@ async function inParallel<T>(items: T[], work: (copy: string, item: T) => Promis
   const queue = [...items];
   await Promise.all(
     copies.slice(0, Math.min(parallel, items.length)).map(async (copy, index) => {
-      // Displays are picked at start; give each job a moment.
+      // Start the apps one after another.
       await new Promise((resolve) => setTimeout(resolve, index * 5_000));
       for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(copy, item);
     }),
