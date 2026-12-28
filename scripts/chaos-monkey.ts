@@ -319,6 +319,8 @@ async function createSeededVault(): Promise<{ seedRoot: string; vault: string }>
     "# Chaos seed\n\nThis vault is disposable. The chaos monkey owns every file here.\n",
   );
   await writeFile(path.join(vault, "Notes", "Seed.md"), "# Seed note\n\nA read target for the driver.\n");
+  // A name that looks like a link to a heading.
+  await writeFile(path.join(vault, "Notes", "Plan #2.md"), "# Plan\n\nA second plan.\n");
   // On the ignore list of a fuzz run: its text must never reach the model.
   await mkdir(path.join(vault, "Private"), { recursive: true });
   await writeFile(path.join(vault, IGNORED_NOTE.path), `# Secret\n\n${IGNORED_NOTE.word} ${IGNORED_NOTE.mark}\n`);

@@ -407,7 +407,11 @@ export function collectFacts(): PageFacts {
     covered.push(`${where(element)} is under <${hit.tagName.toLowerCase()} class="${(hit.getAttribute("class") ?? "").slice(0, 60)}">`);
   }
 
-  const busy = view?.classList.contains("is-turn-running") === true || Array.from(document.querySelectorAll('[data-ac="subagent-stop"]')).some(shown);
+  // The send button says it too: a check that reads only the class cannot see a fault in the class.
+  const busy =
+    view?.classList.contains("is-turn-running") === true ||
+    ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
+    Array.from(document.querySelectorAll('[data-ac="subagent-stop"]')).some(shown);
   const orphanRows = busy
     ? []
     : Array.from(view?.querySelectorAll<HTMLElement>('[data-ac="step"][data-ac-state="running"]') ?? [])
@@ -461,14 +465,19 @@ export function chatParts(): ChatParts {
   const view = document.querySelector<HTMLElement>('[data-ac="view"]');
   const texts = (selector: string): string[] =>
     Array.from(view?.querySelectorAll(selector) ?? [])
+      // An answer that still streams is not the same text a moment later.
+      .filter((element) => !element.classList?.contains("is-streaming"))
       .map((element) => flat(element.textContent))
       .filter(Boolean);
+  const clock = view?.querySelector('[data-ac="activity"].is-running .agentic-chat-activity-time')?.textContent ?? "";
+  const [, minutes, seconds] = /^(?:(\d+)m )?(\d+)s$/.exec(clock.trim()) ?? [];
   return {
+    ...(seconds === undefined ? {} : { waited: Number(minutes ?? 0) * 60 + Number(seconds) }),
     user: texts('[data-ac="user-message"]'),
     assistant: texts('[data-ac="assistant-text"]'),
-    // Without the step's time: a chat drawn from its history has none. A child that
-    // still runs writes into its row between two looks, so that row is left out.
-    steps: Array.from(view?.querySelectorAll('[data-ac="step"]') ?? []).filter((row) => !row.classList.contains("is-child-running")).map((row) => {
+    // Without the step's time: a chat drawn from its history has none. A step or a child
+    // that still runs writes into its row between two looks, so that row is left out.
+    steps: Array.from(view?.querySelectorAll('[data-ac="step"]') ?? []).filter((row) => !row.classList.contains("is-child-running") && row.getAttribute?.("data-ac-state") !== "running").map((row) => {
       const copy = row.cloneNode(true) as Element;
       copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
       return flat(copy.textContent);

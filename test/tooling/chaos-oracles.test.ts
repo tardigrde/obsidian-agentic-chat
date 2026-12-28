@@ -7,6 +7,7 @@ import {
   OracleLog,
   pluginError,
   redrawLoss,
+  clockRestarted,
   reloadLoss,
   IGNORED_NOTE,
   sentIgnored,
@@ -48,6 +49,26 @@ it("leaves out the step of a child that still runs: its row grows between two lo
   };
   vi.stubGlobal("document", { querySelector: () => view });
   expect(chatParts().steps).toEqual(["Read a.md"]);
+  vi.unstubAllGlobals();
+});
+
+it("leaves out what still streams or runs, and reads how long the turn has waited", () => {
+  const text = (body: string, streaming: boolean) => ({ textContent: body, classList: { contains: (name: string) => streaming && name === "is-streaming" } });
+  const step = (body: string, state: string) => ({
+    classList: { contains: () => false },
+    getAttribute: () => state,
+    cloneNode: () => ({ textContent: body, querySelectorAll: () => [] }),
+  });
+  const view = {
+    classList: { contains: () => true },
+    querySelector: (selector: string) => (selector.includes("activity-time") ? { textContent: "1m 5s" } : null),
+    querySelectorAll: (selector: string) => {
+      if (selector.includes("assistant-text")) return [text("Done.", false), text("Do", true)];
+      return selector.includes("step") ? [step("Read a.md", "done"), step("Write b.md", "running")] : [];
+    },
+  };
+  vi.stubGlobal("document", { querySelector: () => view });
+  expect(chatParts()).toMatchObject({ assistant: ["Done."], steps: ["Read a.md"], waited: 65 });
   vi.unstubAllGlobals();
 });
 
@@ -207,8 +228,23 @@ describe("chaos redraw and request checks", () => {
   it("stays silent on counters, command bubbles, and a turn that goes on", () => {
     expect(redrawLoss(parts({ steps: ["Searchseed 2 results"] }), parts({ steps: ["Searchseed 3 results"] }))).toEqual([]);
     expect(redrawLoss(parts({ user: ["/export"] }), parts({ user: [] }))).toEqual([]);
-    expect(redrawLoss(parts({ running: true, assistant: ["Do"] }), parts({ running: true, assistant: [] }))).toEqual([]);
     expect(redrawLoss(parts({ waiting: true }), parts())).toEqual([]);
+  });
+
+  // The probe leaves out what still streams or runs, so the rest must stay during a turn too.
+  it("reports a finished answer or step that a redraw drops while a turn runs", () => {
+    const live = (patch: Partial<ChatParts>): ChatParts => parts({ running: true, waiting: true, ...patch });
+    expect(redrawLoss(live({}), live({ assistant: [] }))).toMatchObject([{ message: expect.stringContaining("answer") }]);
+    expect(redrawLoss(live({}), live({ steps: [] }))).toMatchObject([{ message: expect.stringContaining("step line") }]);
+  });
+
+  it("reports a waiting time that started over", () => {
+    const waiting = (waited: number, patch: Partial<ChatParts> = {}): ChatParts => parts({ running: true, waiting: true, waited, ...patch });
+    expect(clockRestarted(waiting(12), waiting(0))).toMatchObject({ message: expect.stringContaining("waiting time started over") });
+    // A second or two back is not a restart, a short wait says nothing, and a later turn starts its own time.
+    expect(clockRestarted(waiting(10), waiting(8))).toBeUndefined();
+    expect(clockRestarted(waiting(2), waiting(0))).toBeUndefined();
+    expect(clockRestarted(waiting(12), waiting(0, { user: ["a note", "next"] }))).toBeUndefined();
   });
 
   it("finds the ignored note's text, not its path or the searched word", () => {

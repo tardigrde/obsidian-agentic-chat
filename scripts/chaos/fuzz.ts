@@ -41,9 +41,12 @@ const PROMPTS = [
   "| a | b |\n|---|---|\n| 1 | 2 |", "long ".repeat(300),
 ];
 
+/** Notes of the fuzz vault a message can attach, one with a name that looks like a heading link. */
+export const ATTACHABLE = ["Welcome", "Notes/Seed", "Notes/Plan #2"];
+
 const COMMANDS_AVOIDED = /install|update/i;
-/** Leaves the app, signs in, or moves the run to another model. */
-const LABELS_AVOIDED = /provider|model|base url|api key|authenticate|sign in|docs|github|open in browser|website|restart|install|download/i;
+/** Leaves the app, signs in, moves the run to another model, or lifts the ignore rule a check rests on. */
+const LABELS_AVOIDED = /provider|model|base url|api key|authenticate|sign in|docs|github|open in browser|website|restart|install|download|ignored/i;
 const PLUGIN_REGIONS = new Set(["modal", "menu", "suggest", "chat", "settings"]);
 
 export type FuzzInput = { observation: Observation; tried: ReadonlySet<string>; commands: readonly string[]; rng: Rng };
@@ -62,7 +65,10 @@ export function fuzzTargets(observation: Observation): UiElement[] {
 function touch(element: UiElement, rng: Rng): ExplorerAction {
   const choices = element.role === "dropdown" ? (element.options ?? []).filter((option) => !option.endsWith(" (disabled)")) : [];
   if (choices.length > 0) return { action: "select", ref: element.ref, option: pick(rng, choices) };
-  if (element.region === "chat" && element.role === "textarea" && element.label === "Message") return send(rng);
+  // A draft left in the composer meets what happens next: a queued message, a tab switch, a redraw.
+  if (element.region === "chat" && element.role === "textarea" && element.label === "Message") {
+    return rng() < 0.25 ? { action: "type", ref: element.ref, text: pick(rng, PROMPTS), submit: false } : send(rng);
+  }
   if (/^(input:(text|search|number|password|url)|textarea|editor)$/.test(element.role)) {
     return { action: "type", ref: element.ref, text: pick(rng, HOSTILE_TEXTS), submit: rng() < 0.4 };
   }
@@ -70,7 +76,7 @@ function touch(element: UiElement, rng: Rng): ExplorerAction {
 }
 
 function send(rng: Rng): ExplorerAction {
-  return { action: "send", text: pick(rng, PROMPTS), wait: rng() < 0.4 };
+  return { action: "send", text: pick(rng, PROMPTS), wait: rng() < 0.4, ...(rng() < 0.15 ? { attach: pick(rng, ATTACHABLE) } : {}) };
 }
 
 function pickTarget(targets: UiElement[], tried: ReadonlySet<string>, rng: Rng): UiElement {

@@ -52,6 +52,7 @@ import {
   type VaultState,
   IGNORED_NOTE,
   redrawLoss,
+  clockRestarted,
   sentIgnored,
   sentTwice,
 } from "../../../scripts/chaos/oracles";
@@ -117,6 +118,8 @@ export type ExplorerContext = {
   maxTurnWaitMs?: number;
   /** The model requests of the offline provider from number `from` on, in order. */
   requests?: (from: number) => string[];
+  /** Data of the seeded conversations that is gone although their files are there. */
+  lostKept?: () => Promise<string[]>;
 };
 
 type RecordedDecision = { step: number; decision: ExplorerDecision; target?: ElementTarget };
@@ -1092,8 +1095,10 @@ class ExplorerRun {
       if (loop.action === "skip") throw new Error(loop.message);
       const limit = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
       const before = decision.action === "reload_plugin" ? await this.snapshot() : undefined;
+      if (decision.action === "send" && decision.attach) await withHangTimeout(this.attachNote(id, decision.attach), limit, `attach ${id}`);
       const text = await withHangTimeout(perform(decision, this.context, () => this.secondsLeft()), limit, `${decision.action} ${id}`);
       if (before) for (const finding of await this.afterReload(before)) this.report(id, finding);
+      if (before) await this.checkLeftOpen(id);
       if (decision.action === "send") await this.checkSent(id, decision.text);
       this.failures = 0;
       return { status: "passed", text };
@@ -1136,11 +1141,48 @@ class ExplorerRun {
 
   /** The restore draws the chat in steps; a loss counts only when it stays for some seconds. */
   private async afterReload(before: ChatSnapshot): Promise<OracleFinding[]> {
-    const deadline = Date.now() + 6_000;
+    // A long conversation on a busy machine takes its time; only a real loss waits this long.
+    const deadline = Date.now() + 15_000;
     for (;;) {
       const lost = reloadLoss(before, await this.snapshot());
-      if (lost.length === 0 || Date.now() > deadline) return lost;
+      if (lost.length === 0) return lost;
+      if (Date.now() > deadline) {
+        const there = await browser.execute(() => document.querySelector('[data-ac="composer-input"]') !== null);
+        return there ? lost : [{ severity: "S2", oracle: "reload", message: "after a plugin reload the chat did not come back" }];
+      }
       await browser.pause(300);
+    }
+  }
+
+  /** Pick a note from the `@` list, as a user does. A note that is there must be offered, and picking it attaches it. */
+  private async attachNote(id: string, note: string): Promise<void> {
+    await focusMain();
+    const path = `${note}.md`;
+    const input = $('[data-ac="composer-input"]');
+    if (!(await input.isExisting()) || (await browser.execute(coveredByDialog, await input))) return;
+    if (!(await browser.executeObsidian(({ app }, file) => app.vault.getAbstractFileByPath(file) !== null, path))) return;
+    await input.click();
+    await input.setValue(`@${note}`);
+    const name = note.slice(note.lastIndexOf("/") + 1);
+    const pick = (): Promise<boolean> =>
+      browser.execute((wanted) => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item"));
+        const row = rows.find((candidate) => candidate.textContent?.includes(wanted));
+        row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        return row !== undefined;
+      }, name);
+    // The list opens a moment after the last key.
+    const chosen = await browser.waitUntil(pick, { timeout: 2_000, interval: 100 }).then(Boolean, () => false);
+    const attached = chosen && (await browser.execute((file) => Array.from(document.querySelectorAll('[data-ac="chips"] .agentic-chat-chip-label')).some((chip) => chip.textContent === file), path));
+    if (!attached) this.report(id, { severity: "S2", oracle: "attach", message: `the @ list ${chosen ? "did not attach" : "does not offer"} the note "${path}"` });
+    // A list that stayed open would take the next Enter.
+    if (!chosen) await browser.keys("Escape");
+  }
+
+  /** A reload ends the old plugin, so none of its dialogs may stay. */
+  private async checkLeftOpen(id: string): Promise<void> {
+    if (await browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') !== null)) {
+      this.report(id, { severity: "S2", oracle: "reload", message: "after a plugin reload a dialog of the old plugin is still open" });
     }
   }
 
@@ -1181,20 +1223,33 @@ class ExplorerRun {
     // A dialog can hold the keyboard, and a redraw would end an open edit's look.
     if (await browser.execute(() => document.querySelector(".modal-container, .agentic-chat-user.is-editing") !== null)) return;
     const before = await browser.execute(chatParts);
-    const drawn = await browser.executeObsidian(({ app }) => {
+    const failure = await browser.executeObsidian(({ app }) => {
       const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { renderActiveTab?: () => void } | undefined;
-      view?.renderActiveTab?.();
-      return typeof view?.renderActiveTab === "function";
+      if (typeof view?.renderActiveTab !== "function") return "no view";
+      try {
+        view.renderActiveTab();
+        return "";
+      } catch (error) {
+        return String(error);
+      }
     });
-    if (!drawn) return;
-    await browser.execute(untilQuiet, 250);
-    let after = await browser.execute(chatParts);
-    if (redrawLoss(before, after).length > 0) {
-      // Between two turns nothing streams for a moment: only what stays lost counts.
-      await browser.pause(500);
-      after = await browser.execute(chatParts);
+    if (failure === "no view") return;
+    if (failure) {
+      this.report(id, { severity: "S2", oracle: "redraw", message: `drawing the chat again throws: ${failure.slice(0, 120)}` });
+      return;
     }
-    for (const finding of redrawLoss(before, after)) this.report(id, finding);
+    await browser.execute(untilQuiet, 250);
+    // A turn that starts, ends or was just stopped moves for a moment: only what stays lost counts.
+    const deadline = Date.now() + 3_000;
+    const first = await browser.execute(chatParts);
+    const restarted = clockRestarted(before, first);
+    if (restarted) this.report(id, restarted);
+    let lost = redrawLoss(before, first);
+    while (lost.length > 0 && Date.now() < deadline) {
+      await browser.pause(300);
+      lost = redrawLoss(before, await browser.execute(chatParts));
+    }
+    for (const finding of lost) this.report(id, finding);
   }
 
   private requestsSeen = 0;
@@ -1222,6 +1277,7 @@ class ExplorerRun {
     } catch (error) {
       this.find(id, { severity: "S1", oracle: "jsonl", message: message(error) });
     }
+    for (const lost of (await this.context.lostKept?.()) ?? []) this.report(id, { severity: "S1", oracle: "session-data", message: lost });
   }
 
   /** Sample the coverage, and point the explorer at code that has not run. */
