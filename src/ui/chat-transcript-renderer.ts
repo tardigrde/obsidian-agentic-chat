@@ -185,6 +185,20 @@ function finishHistoryRender(
 }
 
 /**
+ * The prompt that started the newest turn, or -1. A message the turn took on the
+ * way follows a tool result (maybe after other such messages): it started none.
+ */
+function turnPromptIndex(messages: readonly AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role !== "user" || isSubagentReportMessage(messages[index])) continue;
+    let before = index - 1;
+    while (messages[before]?.role === "user") before -= 1;
+    if (messages[before]?.role !== "toolResult") return index;
+  }
+  return -1;
+}
+
+/**
  * Rebuild the pane from the full chat history: every branch message, the
  * committed compaction cards where they ran, the saved skipped/stopped cards,
  * and the cut line where the model's context now starts.
@@ -204,7 +218,7 @@ export function renderChatTranscriptHistory(
   const context: RenderContext = {
     messages,
     toolResults: collectToolResults(messages),
-    lastPrompt: streaming ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1,
+    lastPrompt: streaming ? turnPromptIndex(messages) : -1,
     lastAssistant: lastIndex(messages, (message) => message.role === "assistant"),
   };
   let cutRendered = false;
