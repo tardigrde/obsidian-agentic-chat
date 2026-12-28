@@ -409,6 +409,24 @@
     "new": ""
   },
   {
+    "id": "UI-late-session-load-draws-after-close",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A session load that ends after the view closed draws into it.",
+    "path": "src/ui/session-activation-coordinator.ts",
+    "old": "return !this.closed && token === this.generation;",
+    "new": "return token === this.generation;"
+  },
+  {
+    "id": "UI-steer-keeps-redraw-waiting-bubble",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "After a redraw mid-turn, the answer to a sent message lands above it.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.waitingBubble?.discard(); // a redraw mounted it above this message: the answer gets its own\n    this.turnBubbles = this.turnBubbles.filter((bubble) => bubble !== this.waitingBubble);\n    this.waitingBubble = this.bubble = null;\n",
+    "new": ""
+  },
+  {
     "id": "UI-late-activation-on-closed-view",
     "claim": "NONE",
     "fix": "#837",

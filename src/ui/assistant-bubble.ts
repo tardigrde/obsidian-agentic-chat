@@ -191,6 +191,13 @@ export class AssistantBubble {
     }
   }
 
+  /** Take back a bubble whose message never started. */
+  discard(): void {
+    this.dispose();
+    this.dropEmptyReasoning();
+    this.el.remove();
+  }
+
   /** Free live timers without touching the rendered DOM. */
   dispose(): void {
     if (this.flushHandle !== null) {

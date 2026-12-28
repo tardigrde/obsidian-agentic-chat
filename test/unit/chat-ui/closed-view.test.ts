@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { SessionActivationCoordinator, type SessionActivationCoordinatorOptions } from "../../../src/ui/session-activation-coordinator";
 import { chatViewHarness } from "../../helpers/chat-view-harness";
 
 type ClosedView = { showServiceError: () => void; renderChips: () => void; syncChrome: () => void; renderActiveTab: () => void };
@@ -13,5 +14,28 @@ describe("a chat view that has closed", () => {
 
   it.each(["showServiceError", "renderChips", "syncChrome", "renderActiveTab"] as const)("ignores a late %s", (name) => {
     expect(() => closed()[name]()).not.toThrow();
+  });
+
+  it.each(["initializeFreshTab", "initializeActiveSession", "loadConversation", "startNewConversation"] as const)(
+    "draws nothing when %s ends after the view closed",
+    async (activation) => {
+      const options = { resetUiState: vi.fn(), setMuteNotifications: vi.fn(), resetUsageNotifications: vi.fn(), renderTranscript: vi.fn(), syncChrome: vi.fn(), syncTabStrip: vi.fn() };
+      const coordinator = new SessionActivationCoordinator(options as unknown as SessionActivationCoordinatorOptions);
+      let finish = () => {};
+      const done = coordinator[activation](() => new Promise<void>((resolve) => (finish = resolve)), () => {});
+      coordinator.close();
+      finish();
+      await done;
+      expect(options.renderTranscript).not.toHaveBeenCalled();
+      expect(options.syncChrome).not.toHaveBeenCalled();
+    },
+  );
+
+  it("draws nothing for sessions cleared after the view closed", () => {
+    const resetUiState = vi.fn();
+    const coordinator = new SessionActivationCoordinator({ resetUiState } as unknown as SessionActivationCoordinatorOptions);
+    coordinator.close();
+    coordinator.afterSessionsCleared();
+    expect(resetUiState).not.toHaveBeenCalled();
   });
 });

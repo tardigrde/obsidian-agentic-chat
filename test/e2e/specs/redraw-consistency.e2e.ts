@@ -1,7 +1,7 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { afterEach, describe, it } from "mocha";
-import { held, text, tool, type FakeGateway } from "../../support/fake-gateway";
-import { dismissOpenApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { held, text, tool, tools, type FakeGateway } from "../../support/fake-gateway";
+import { allowApproval, dismissOpenApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
 import { addTab, selectTab } from "../support/tabs";
 import { readTranscriptOrder } from "../support/transcript-order";
 import { expectUserSees } from "../support/visible";
@@ -40,6 +40,29 @@ describe("the chat as it happens and as it is drawn again", () => {
 
     const live = await readTranscriptOrder();
     expect(live.map((token) => token.split(":")[0])).toEqual(["user", "step", "user", "step", "text"]);
+    await redraw();
+    expect(await readTranscriptOrder()).toEqual(live);
+  });
+
+  it("puts the answer below a message sent after a redraw mid-turn", async () => {
+    // The write waits for approval with the read's result already in: a redraw here awaits the next answer.
+    const calls = [
+      { name: "read", args: { path: "first.md" } },
+      { name: "write", args: { path: "after-redraw.md", content: "x" } },
+    ];
+    gateway = await useGateway([tools(calls), text("Both done.")]);
+    await submitComposer("do both");
+    await waitForApproval();
+    await redraw();
+    const input = await $('[data-ac="composer-input"]');
+    await input.click();
+    await input.setValue("and be brief");
+    await browser.keys("Enter");
+    await allowApproval();
+    await waitForTranscript("Both done.", 30_000);
+    await waitForIdle();
+
+    const live = await readTranscriptOrder();
     await redraw();
     expect(await readTranscriptOrder()).toEqual(live);
   });

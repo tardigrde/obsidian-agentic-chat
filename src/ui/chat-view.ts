@@ -503,7 +503,7 @@ export class ChatView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    this.closed = true;
+    this.closed = true; this.activationOwner?.close();
     this.cancelAutocomplete();
     this.menu?.detach();
     this.transcript?.dispose();
