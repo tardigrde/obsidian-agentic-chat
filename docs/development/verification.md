@@ -98,7 +98,7 @@ methods. Add `AGENTIC_CHAT_LIVE_MCP_ACCESS_TOKEN` to verify tool discovery;
 `scripts/lib/obsidian-version.mjs`, or `OBSIDIAN_VERSIONS` (for example
 `earliest/earliest`). The nightly `Obsidian canary` workflow runs `latest/latest`,
 and the script worker spec on an old installer (`latest/1.8.10`: a user keeps the old Electron until they
-install Obsidian again); when it goes red on a new release, fix the break and move the pin. `npm run test:e2e:matrix` runs
+install Obsidian again); when it goes red on a new release, fix the break and move the pin. The weekly `App on Windows and macOS` workflow runs the app suite on those two systems; it is a report, never a gate. `npm run test:e2e:matrix` runs
 `OBSIDIAN_VERSION_MATRIX` sequentially, default `earliest/earliest,latest/latest`.
 Live dogfood:
 [`live-dogfood.md`](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/docs/development/live-dogfood.md)
