@@ -103,7 +103,7 @@
     "fix": "review of e6ca15b (#821)",
     "bug": "a server named by an address without // keeps its path and key in the diagnostics report",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "  /(?:http|ws)s?:(?=\\S)/i,\n  // A space around the colon.\n  /(?:http|ws)s?\\s*:\\s*(?=[^\\s\\\\/(])/i,\n",
+    "old": "  /(?:http|ws)s?:(?=\\S)/i,\n  // A space around the colon. \"(\" starts the text put in an address's place.\n  /(?:http|ws)s?\\s*:\\s*(?![\\\\/]{2})(?=[^\\s(])/i,\n",
     "new": ""
   },
   {
@@ -130,7 +130,7 @@
     "fix": "#837",
     "bug": "An address with a space around its colon keeps its path in a name.",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "  /(?:http|ws)s?\\s*:\\s*(?=[^\\s\\\\/(])/i,\n",
+    "old": "  /(?:http|ws)s?\\s*:\\s*(?![\\\\/]{2})(?=[^\\s(])/i,\n",
     "new": ""
   },
   {
