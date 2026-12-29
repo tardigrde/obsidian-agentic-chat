@@ -7,7 +7,7 @@ import type { AssistantBubble } from "./assistant-bubble";
 import type { ContextAttachment } from "./context-attachments";
 import type { ChatTranscript } from "../session/chat-transcript";
 import {
-  collectToolResults,
+  resultsOfReply,
   messageImages,
   messageText,
   type MessageImageLite,
@@ -96,7 +96,6 @@ export function placeLastCompactionCardAtEnd(view: CompactionCardTarget): boolea
 
 interface RenderContext {
   messages: AgentMessage[];
-  toolResults: Map<string, ToolResultLite>;
   lastPrompt: number;
   lastAssistant: number;
 }
@@ -126,7 +125,7 @@ function renderAssistantHistoryMessage(view: TranscriptHistoryView, message: Age
   const lastTurn =
     index === context.lastAssistant &&
     !context.messages.slice(index + 1).some((next) => next.role === "user");
-  view.renderAssistantMessage(message, context.toolResults, lastTurn, index);
+  view.renderAssistantMessage(message, resultsOfReply(context.messages, index), lastTurn, index);
 }
 
 function renderHistoryItem(view: TranscriptHistoryView, item: ChatTranscript["items"][number], context: RenderContext): void {
@@ -212,7 +211,6 @@ export function renderChatTranscriptHistory(
   resetHistoryView(view, approvals);
   const context: RenderContext = {
     messages,
-    toolResults: collectToolResults(messages),
     lastPrompt: streaming ? turnPromptIndex(messages) : -1,
     lastAssistant: lastIndex(messages, (message) => message.role === "assistant"),
   };

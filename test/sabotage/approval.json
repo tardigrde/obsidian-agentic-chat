@@ -208,7 +208,7 @@
     "claim": "NONE",
     "fix": "review of 31d235b (#816)",
     "bug": "In Auto mode, when a provider uses a call id again, the later result replaces the user's earlier denial.",
-    "path": "src/agent/auto-history.ts",
+    "path": "src/agent/message-content.ts",
     "old": "messages.slice(reply + 1, next < 0 ? undefined : next)",
     "new": "[...messages]"
   },
