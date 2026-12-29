@@ -12,8 +12,8 @@
     "claim": "NONE",
     "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
     "path": "src/ui/approval-card.ts",
-    "old": "    allow.disabled = always.disabled = this.blocked;",
-    "new": "    allow.disabled = this.blocked;"
+    "old": "    if (always) always.disabled = this.blocked;\n",
+    "new": ""
   },
   {
     "id": "UI-transcript-approval-reorder",
@@ -550,6 +550,15 @@
     "path": "src/ui/chat-actions.ts",
     "old": "if (this.restoring?.isLive()) return;",
     "new": "if (this.restoring) return;",
+    "fix": "#PRNUM"
+  },
+  {
+    "id": "UI-approval-grant-not-covered",
+    "claim": "NONE",
+    "bug": "The card of a subagent on another profile offers \"Allow in this chat\" and says it stops asking, but the next such start asks again.",
+    "path": "src/ui/approval-card.ts",
+    "old": "this.grantCovers() ? this.alwaysButton() : undefined",
+    "new": "this.alwaysButton()",
     "fix": "#PRNUM"
   }
 ]

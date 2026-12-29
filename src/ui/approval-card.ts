@@ -1,5 +1,6 @@
 import { setIcon, TFile, type App } from "obsidian";
 import type { ToolApprovalRequest } from "../agent/agent-service";
+import { chatGrantCovers } from "../agent/approval-policy";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-call-controller";
 import { INTERRUPTED_APPROVAL_REASON } from "../agent/approval-outcomes";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
@@ -168,18 +169,29 @@ export class ApprovalCard {
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
-    const always = acHook(this.button("Allow in this chat", []), "approval-always");
-    always.setAttr("title", `Allow now and stop asking for ${grantedToolNames(this.request)} in this chat. Settings keep their own per-tool rules.`);
-    always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
+    const always = this.grantCovers() ? this.alwaysButton() : undefined;
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
     this.denyButton.addEventListener("click", () => {
       if (this.phaseValue === "deny-armed") this.deny();
       else this.armDeny();
     });
-    allow.disabled = always.disabled = this.blocked;
+    allow.disabled = this.blocked;
+    if (always) always.disabled = this.blocked;
     this.actionsEl.createSpan({ cls: "agentic-chat-approval-kbd", text: this.blocked ? "Esc deny" : "⏎ allow · Esc deny" });
 
     this.el.addEventListener("keydown", (event) => this.onKey(event));
+  }
+
+  /** A grant for the chat must not be offered for a call that asks again each time (a recursive delete, a named profile). */
+  private grantCovers(): boolean {
+    return chatGrantCovers(new Set([this.request.toolName]), this.request.toolName, this.request.args);
+  }
+
+  private alwaysButton(): HTMLButtonElement {
+    const always = acHook(this.button("Allow in this chat", []), "approval-always");
+    always.setAttr("title", `Allow now and stop asking for ${grantedToolNames(this.request)} in this chat. Settings keep their own per-tool rules.`);
+    always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
+    return always;
   }
 
   /**
