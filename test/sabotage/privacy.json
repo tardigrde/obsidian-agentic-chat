@@ -103,8 +103,8 @@
     "fix": "review of e6ca15b (#821)",
     "bug": "a server named by an address without // keeps its path and key in the diagnostics report",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "/(?:http|ws)s?:(?=\\S)|(?:[a-z]",
-    "new": "/(?:[a-z]"
+    "old": "  /(?:http|ws)s?:(?=\\S)/i,\n  // A space around the colon.\n  /(?:http|ws)s?\\s*:\\s*(?=[^\\s\\\\/(])/i,\n",
+    "new": ""
   },
   {
     "id": "DIAG-ignored-plugin-name-kept",
@@ -123,5 +123,32 @@
     "path": "src/agent/doctor-for-model.ts",
     "old": "redactText(withoutKeyRuns(known, settingsRuns), {",
     "new": "redactText(known, {"
+  },
+  {
+    "id": "PRIVACY-doctor-spaced-address",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "An address with a space around its colon keeps its path in a name.",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "  /(?:http|ws)s?\\s*:\\s*(?=[^\\s\\\\/(])/i,\n",
+    "new": ""
+  },
+  {
+    "id": "PRIVACY-doctor-encoded-separator",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "An ignored name passes after an encoded separator.",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "plain(name).split(/:\\s+/).concat(plain(name)).some((part) => options.isIgnored(part))",
+    "new": "name.split(\": \").some((part) => options.isIgnored(plain(part)))"
+  },
+  {
+    "id": "PRIVACY-doctor-signin-address",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A key in the sign-in server's address is not cut from names.",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "[server.url, server.oauth?.authorizationServer]",
+    "new": "[server.url]"
   }
 ]
