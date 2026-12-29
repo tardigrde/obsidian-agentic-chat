@@ -131,6 +131,8 @@ await allowApproval(); // test/e2e/support/chat.ts
   policy. "Allow in this chat" lives in the tab's tool gate, not in `perTool`.
 - "Allow in this chat" is offered for every tool that has a per-tool row,
   including `download_file`. It lasts for the chat; a switch to Safe clears it.
+  A call that asks each time (a recursive delete, a subagent on a named
+  profile) has no such button.
   A remembered deny is not offered from the card; set it in settings.
 - The plugin refuses mode changes while any tab has a turn preparing or running, or a background subagent still runs.
 - A background approval does not take focus or switch tabs. The card waits in

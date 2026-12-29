@@ -151,6 +151,27 @@ describe("handleAgentRuntimeEvent", () => {
     expect(events).toEqual(["audit:tool_execution_end", "enforce-cap", "emit:tool_execution_end"]);
   });
 
+  it("runs onMessagePersisted only after recordMessageEnd succeeds", async () => {
+    const okEvents: string[] = [];
+    await handleAgentRuntimeEvent(
+      { type: "message_end", message: assistantMessage() },
+      options(okEvents, {
+        onMessagePersisted: async (message) => { okEvents.push(`persisted:${message.role}`); },
+      }),
+    );
+    expect(okEvents).toEqual(["record-message:assistant", "persisted:assistant", "enforce-cap", "notify", "emit:message_end"]);
+
+    const failEvents: string[] = [];
+    await handleAgentRuntimeEvent(
+      { type: "message_end", message: assistantMessage() },
+      options(failEvents, {
+        recordMessageEnd: async () => { failEvents.push("record-fail"); throw new Error("disk full"); },
+        onMessagePersisted: async () => { failEvents.push("persisted"); },
+      }),
+    );
+    expect(failEvents).toEqual(["record-fail", "error:disk full", "emit:message_end"]);
+  });
+
   it("skips session-info refresh when no session is active", async () => {
     const events: string[] = [];
 
@@ -168,5 +189,29 @@ describe("handleAgentRuntimeEvent", () => {
     const events: string[] = [];
     await handleAgentRuntimeEvent({ type: "turn_start" } as AgentEvent, options(events));
     expect(events).toContain("enforce-cap");
+  });
+
+  it("settles messages recovered during agent_end and skips onMessagePersisted when recordMessageEnd returns false", async () => {
+    const msg = assistantMessage();
+    const skipped: string[] = [];
+    await handleAgentRuntimeEvent(
+      { type: "message_end", message: msg },
+      options(skipped, {
+        recordMessageEnd: async () => false,
+        onMessagePersisted: async () => { skipped.push("persisted"); },
+      }),
+    );
+    expect(skipped).not.toContain("persisted");
+
+    const recovered: string[] = [];
+    await handleAgentRuntimeEvent(
+      { type: "agent_end", messages: [msg] },
+      options(recovered, {
+        recordAgentEnd: async () => [msg],
+        onMessagePersisted: async (message) => { recovered.push(`persisted:${message.role}`); },
+      }),
+    );
+    expect(recovered).toContain("persisted:assistant");
+    expect(recovered).toContain("enforce-cap");
   });
 });

@@ -30,7 +30,7 @@ export function buildSkillInvocation(skill: Skill, argString?: string): string {
     const substituted = substituteArgs(skill.content, parseCommandArgs(trimmed));
     return formatSkillInvocation({ ...skill, content: substituted }, undefined, trimmed);
   }
-  return formatSkillInvocation(skill, trimmed);
+  return formatSkillInvocation(skill, trimmed, trimmed);
 }
 
 export type Frontmatter = SplitFrontmatterResult;

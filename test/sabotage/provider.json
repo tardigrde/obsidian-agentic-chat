@@ -79,8 +79,8 @@
     "claim": "NONE",
     "bug": "The rejected-field key leaves out the API format, so a field rejected under Chat Completions also disables the same field on Responses (and the reverse) for the same gateway and model.",
     "path": "src/llm/capability-store.ts",
-    "old": "  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;",
-    "new": "  return cacheKey(provider, baseUrl, modelId);"
+    "old": "  return `${cacheKey(provider, baseUrl, modelId, profileId)}|${api}`;",
+    "new": "  return cacheKey(provider, baseUrl, modelId, profileId);"
   },
   {
     "id": "MODEL-capability-cache-v3-kept",
@@ -193,7 +193,7 @@
     "fix": "#806 review",
     "bug": "A send cancelled by Stop opens the profile picker.",
     "path": "src/ui/chat-turn.ts",
-    "old": "kind === \"send\" && prep.stops === stopsBefore);",
+    "old": "kind === \"send\" && !lease.isCancelled());",
     "new": "kind === \"send\");"
   },
   {
@@ -202,7 +202,7 @@
     "fix": "#806 review",
     "bug": "A chat with no stored effort takes the default profile's effort.",
     "path": "src/agent/chat-model.ts",
-    "old": "stored.thinkingLevel ?? view?.thinkingLevel ?? fallback.thinkingLevel",
+    "old": "stored.thinkingLevel ?? profile?.thinkingLevel ?? fallback.thinkingLevel",
     "new": "stored.thinkingLevel ?? fallback.thinkingLevel"
   },
   {
@@ -220,8 +220,8 @@
     "fix": "#806 review",
     "bug": "A duplicated profile takes the password that sits in the URL.",
     "path": "src/profile-settings.ts",
-    "old": "splitUrlUserinfo(baseUrls[source.provider]).url;",
-    "new": "baseUrls[source.provider];"
+    "old": "splitUrlUserinfo(source.baseUrl).url;",
+    "new": "source.baseUrl;"
   },
   {
     "id": "PROFILE-browse-writes-other",
@@ -310,7 +310,16 @@
     "fix": "review of d4fa372 (#806)",
     "bug": "Two profiles share a gateway: the background question about a model always uses the first profile's key, so the other one gets no context window.",
     "path": "src/profile-settings.ts",
-    "old": "[...(profileId ? [profileId] : []), ...profileIds(settings)]",
+    "old": "profileId ? [profileId] : profileIds(settings)",
     "new": "profileIds(settings)"
+  },
+  {
+    "id": "PROVIDER-placeholder-key-redacted",
+    "claim": "NONE",
+    "bug": "The placeholder key of a keyless server counts as a secret, so a provider error shows http://[redacted]:11434 for a host named ollama.",
+    "path": "src/agent/provider-error-text.ts",
+    "old": " && !PLACEHOLDER_KEYS.has(trimmedSecret)",
+    "new": "",
+    "fix": "#872"
   }
 ]

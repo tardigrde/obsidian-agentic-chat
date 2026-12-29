@@ -70,14 +70,14 @@
     "fix": "7c0ac95 (#593)",
     "bug": "a dispatch to an unknown agent reaches the approval gate: with an Ask row the user sees a card for a call that must fail",
     "path": "src/tools/subagent-tool.ts",
-    "old": "      return action === \"start\" || action === \"continue\" ? refusal(() => startable(params)) : null;",
-    "new": "      return action === \"never\" ? refusal(() => startable(params)) : null;"
+    "old": "      if (action !== \"start\" && action !== \"continue\") return null;",
+    "new": "      if (action !== \"never\") return null;"
   },
   {
     "id": "SUB-id-restarts-n11",
     "claim": "NONE",
     "bug": "Subagent ids start again after a reload, so one chat has two sa-1.",
-    "path": "src/tools/subagent-tool.ts",
+    "path": "src/tools/subagent-registry.ts",
     "old": "    for (const [, used] of history.matchAll(/\\bsa-(\\d+)\\b/g)) this.childCounter = Math.max(this.childCounter, Number(used));\n",
     "new": "",
     "fix": "post-1.3.0 N11"

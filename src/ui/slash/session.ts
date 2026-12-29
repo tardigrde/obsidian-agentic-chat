@@ -8,6 +8,7 @@ import { writeVaultFile } from "../../vault/storage";
 import { errorMessage } from "../../utils/errors";
 import { SessionWorkflowController } from "../session-workflow-controller";
 import { SessionListModal } from "../session-list-modal";
+import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 import { showNotice } from "../notifications";
 
@@ -47,23 +48,22 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   ctx.clearEmptyState();
   const compactPart = instructions.trim() ? ` ${instructions.trim()}` : "";
   const display = `/compact${compactPart}`;
-  const service = ctx.service;
-  const sessionToken = service.getSessionToken();
+  const scope = bindChatContext(ctx);
   // A slash command never sends a user message, so neither bubble should leave
   // a pending local-render slot that would swallow the next user message_end.
   ctx.renderOutgoingUserMessage(display, [], undefined, false);
   const pending = showNotice("Compacting conversation…", 0);
   let result;
   try {
-    result = await service.compactNow(instructions);
+    result = await scope.service.compactNow(instructions);
   } finally {
     pending.hide();
   }
   // The tab can close or another tab can become active while compaction runs:
   // its result belongs only to its own live, active tab (OWN-3).
-  if (ctx.service !== service || service.getSessionToken() !== sessionToken) return;
+  if (!scope.isCurrentView()) return;
   if (result.compacted) {
-    ctx.renderTranscript(service.getMessages());
+    ctx.renderTranscript(scope.service.getMessages());
     // renderTranscript rebuilds the pane and drops the command bubble rendered
     // before compaction; put it back above the compact card.
     ctx.renderOutgoingUserMessage(display, [], undefined, false);
@@ -75,7 +75,7 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   if (result.reason && isSavedCardReason(result.reason)) {
     // A skipped/stopped pass leaves a saved card in the history; redraw and put
     // the command bubble above it.
-    ctx.renderTranscript(service.getMessages());
+    ctx.renderTranscript(scope.service.getMessages());
     ctx.renderOutgoingUserMessage(display, [], undefined, false);
     ctx.placeCompactionCard();
     ctx.syncChrome();
@@ -98,24 +98,21 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     ctx.renderErrorMessage(`Unknown export format "${arg.trim()}". Use /export text or /export json.`);
     return;
   }
-  const service = ctx.service;
-  const sessionToken = service.getSessionToken();
-  // Another chat can open while the files are read: the result does not belong in it.
-  const isSameChat = () => ctx.service === service && service.getSessionToken() === sessionToken;
+  const scope = bindChatContext(ctx);
   // The whole chat, also what a compaction no longer sends to the model (CMD-13).
-  const messages = service.getChatMessages();
+  const messages = scope.service.getChatMessages();
   if (!hasExportableTurns(messages)) {
     ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
     return;
   }
   try {
-    const info = service.getSessionInfo();
+    const info = scope.service.getSessionInfo();
     const json = format === "json";
     const content = json
-      ? requireSessionHeader(await service.readActiveSession())
-      : sessionToMarkdown(messages, info, await readReportArtifacts(service, messages));
+      ? requireSessionHeader(await scope.service.readActiveSession())
+      : sessionToMarkdown(messages, info, await readReportArtifacts(scope.service, messages));
     const file = await writeExport(ctx.app, info, json ? ".jsonl" : ".md", content);
-    if (!isSameChat()) {
+    if (!scope.isCurrentView()) {
       showNotice(`Chat exported to ${file.path}`);
       return;
     }
@@ -123,7 +120,7 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     if (json) rows.push(["Note", 'Obsidian shows .jsonl files only when "Detect all file extensions" is on.']);
     ctx.renderInfoMessage("Export", rows);
   } catch (error) {
-    if (!isSameChat()) {
+    if (!scope.isCurrentView()) {
       showNotice(`Chat export failed: ${errorMessage(error)}`);
       return;
     }
@@ -173,6 +170,8 @@ async function readReportArtifacts(
 /** `/undo`: revert the agent's most recent vault change, reported in-pane. */
 export async function runUndo(ctx: SlashContext): Promise<void> {
   ctx.clearEmptyState();
-  const result = await ctx.service.undoLastChange();
-  ctx.renderInfoMessage("Undo", [["result", result]]);
+  const scope = bindChatContext(ctx);
+  const result = await scope.service.undoLastChange();
+  // The vault changed (or did not): say so even when the user has gone to another chat.
+  if (!scope.ifCurrent(() => ctx.renderInfoMessage("Undo", [["result", result]]))) showNotice(`Undo: ${result}`);
 }

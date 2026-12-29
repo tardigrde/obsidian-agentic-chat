@@ -131,4 +131,32 @@ describe("SettingsStore", () => {
     expect(persist).not.toHaveBeenCalled();
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it("replace notifies listeners when notify is true for external reloads", () => {
+    const listener = vi.fn();
+    const store = new SettingsStore(settings("agent"), async () => {});
+    store.onChange(listener);
+    const next = settings("external");
+
+    store.replace(next, { notify: true });
+
+    expect(store.settings).toBe(next);
+    expect(listener).toHaveBeenCalledWith(next);
+  });
+
+  it("invokes onSaveRequested synchronously before queued writes settle", async () => {
+    const gate = deferred();
+    const onSaveRequested = vi.fn();
+    const store = new SettingsStore(settings("first"), () => gate.promise, onSaveRequested);
+
+    const first = store.save();
+    const second = store.update((s) => {
+      s.openrouterModel = "second";
+    });
+    expect(onSaveRequested).toHaveBeenCalledTimes(2);
+    expect(onSaveRequested).toHaveBeenLastCalledWith(expect.objectContaining({ openrouterModel: "second" }));
+
+    gate.resolve();
+    await Promise.all([first, second]);
+  });
 });

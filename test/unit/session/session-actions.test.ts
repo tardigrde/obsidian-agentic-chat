@@ -615,10 +615,20 @@ describe("AgentSessionActions", () => {
     await sessions.create();
     const { actions, events } = makeActions({ sessions, agent: agentWith([userMessage("one")], true) });
 
-    await actions.truncateMessages(0);
+    await expect(actions.truncateMessages(0)).rejects.toThrow(/Wait for the current turn/i);
 
     expect(sessions.rewinds).toEqual([]);
     expect(events).toEqual([]);
+  });
+
+  it("rejects truncateMessages when expectedToken does not match the current session token", async () => {
+    const sessions = new FakeSessionRuntime();
+    await sessions.create();
+    const { actions } = makeActions({ sessions, agent: agentWith([userMessage("one")]) });
+    const staleToken = actions.getSessionToken() + 99;
+
+    await expect(actions.truncateMessages(0, staleToken)).rejects.toThrow(/session changed/i);
+    expect(sessions.rewinds).toEqual([]);
   });
   describe("commitCompaction", () => {
     async function compactable(): Promise<ReturnType<typeof makeActions>> {

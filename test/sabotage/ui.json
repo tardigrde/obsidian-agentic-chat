@@ -12,8 +12,8 @@
     "claim": "NONE",
     "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
     "path": "src/ui/approval-card.ts",
-    "old": "    allow.disabled = always.disabled = this.blocked;",
-    "new": "    allow.disabled = this.blocked;"
+    "old": "    if (always) always.disabled = this.blocked;\n",
+    "new": ""
   },
   {
     "id": "UI-transcript-approval-reorder",
@@ -60,7 +60,7 @@
     "claim": "NONE",
     "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (!state.queuedPromptArmed || service.isTurnInFlight() || this.prepOf(state).owner !== null) return;\n",
+    "old": "    if (!state.queuedPromptArmed || service.isTurnInFlight() || this.prep.isActive(state)) return;\n",
     "new": "    if (!state.queuedPromptArmed) return;"
   },
   {
@@ -151,7 +151,7 @@
     "id": "UI-rename-commits-on-blur-to-nowhere",
     "claim": "NONE",
     "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
-    "path": "src/ui/session-list-row.svelte",
+    "path": "src/ui/session-list-modal.ts",
     "old": "      if (event.relatedTarget) void commit(true);",
     "new": "      void commit(true);",
     "fix": "#426 item 9"
@@ -160,8 +160,8 @@
     "id": "UI-rename-escape-closes-history",
     "claim": "NONE",
     "bug": "Escape in the inline session rename goes to the modal: the history window closes, and at phone width the typed name is saved.",
-    "path": "src/ui/session-list-row.svelte",
-    "old": "    modal.app.keymap?.pushScope(scope);\n",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.app.keymap?.pushScope(scope);\n",
     "new": "",
     "fix": "#818"
   },
@@ -169,8 +169,8 @@
     "id": "UI-history-reopen-shows-deleted",
     "claim": "NONE",
     "bug": "The history window keeps its first list, so a deleted conversation is back when the same window opens again.",
-    "path": "src/ui/session-list.svelte",
-    "old": "    changed(next);\n",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.sessions = removeSessionByPath(this.sessions, session.path);\n",
     "new": "",
     "fix": "#822 review"
   },
@@ -395,9 +395,9 @@
     "claim": "OPEN-8",
     "fix": "#855",
     "bug": "On macOS, Ctrl+W in the composer does not delete the previous word, unlike on every other system.",
-    "path": "src/ui/chat-view.ts",
-    "old": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n",
-    "new": "  private wireComposerKeyScope(input: HTMLTextAreaElement): void {\n    if (Platform.isMacOS) return;\n"
+    "path": "src/ui/composer-key-scope.ts",
+    "old": "scope.register([\"Ctrl\"], \"w\"",
+    "new": "scope.register([\"Mod\"], \"w\""
   },
   {
     "id": "UI-rewind-keeps-dropped-report",
@@ -432,8 +432,8 @@
     "fix": "#837",
     "bug": "A view opened again draws no transcript.",
     "path": "src/ui/chat-view.ts",
-    "old": "this.closed = false; this.activationOwner = undefined; // a closed coordinator never draws again",
-    "new": "this.closed = false;"
+    "old": "this.closed = false; this.openGeneration += 1; this.activationOwner = undefined; // a closed coordinator never draws again",
+    "new": "this.closed = false; this.openGeneration += 1;"
   },
   {
     "id": "UI-steer-keeps-restored-thought",
@@ -533,5 +533,59 @@
     "path": "src/ui/transcript-view.ts",
     "old": "    this.finishTurn();\n    this.turnClock = this.runStartedAt ?? undefined;\n",
     "new": ""
+  },
+  {
+    "id": "UI-history-open-beats-rename",
+    "claim": "NONE",
+    "bug": "An Open that waits for a rename save closes the history window over the rename the user started meanwhile, and its text is lost.",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.queuedOpen = null;\n    const current = sessionRenameDraft(session);",
+    "new": "    const current = sessionRenameDraft(session);",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-reopened-view-loses-tabs",
+    "claim": "NONE",
+    "bug": "A view that reopens while its earlier tab restore still waits for the disk does not restore its tabs.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (this.restoring?.isLive()) return;",
+    "new": "if (this.restoring) return;",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-approval-grant-not-covered",
+    "claim": "NONE",
+    "bug": "The card of a subagent on another profile offers \"Allow in this chat\" and says it stops asking, but the next such start asks again.",
+    "path": "src/ui/approval-card.ts",
+    "old": "this.grantCovers() ? this.alwaysButton() : undefined",
+    "new": "this.alwaysButton()",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-closed-view-load-blocks-reopened",
+    "claim": "NONE",
+    "bug": "A conversation that the closed view still loads is not restored in the reopened view, so its tab stays empty.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (this.loadingPaths.get(path)?.isLive()) return false;",
+    "new": "if (this.loadingPaths.has(path)) return false;",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-late-command-draws-in-reopened-view",
+    "claim": "NONE",
+    "bug": "A slash command of a closed view draws its late result into the reopened view.",
+    "path": "src/ui/slash/context.ts",
+    "old": "lifetime.isLive() ? draw(...args) : closed",
+    "new": "ctx.isViewClosed?.() ? closed : draw(...args)",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-sessions-silent-after-reopen",
+    "claim": "NONE",
+    "bug": "After the view closes and reopens, /sessions and the History button show no result and no error.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (!this.workflow?.lifetime.isLive()) {",
+    "new": "if (!this.workflow) {",
+    "fix": "#872"
   }
 ]

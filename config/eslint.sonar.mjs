@@ -10,7 +10,7 @@ import sonarjs from "eslint-plugin-sonarjs";
 export default [
   ...base,
   {
-    files: ["src/**/*.{ts,svelte}"],
+    files: ["src/**/*.ts"],
     ...sonarjs.configs.recommended,
     rules: {
       ...sonarjs.configs.recommended.rules,

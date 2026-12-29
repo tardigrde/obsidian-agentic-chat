@@ -17,7 +17,7 @@ function message(role: "user" | "assistant", text: string, extra: Record<string,
 
 function host(): TranscriptViewHost {
   return {
-    app: { workspace: {}, vault: {} } as unknown as App,
+    app: { workspace: {}, vault: { getAbstractFileByPath: () => null } } as unknown as App,
     component: {} as Component,
     renderEmptyState: vi.fn(),
     beginEdit: vi.fn(),
@@ -92,6 +92,40 @@ describe("TranscriptView approval records", () => {
     view.renderTranscript([], new Map([["new-call", "blocked"]]));
     const outcomes = (view as unknown as { approvalOutcomes: Map<string, string> }).approvalOutcomes;
     expect([...outcomes]).toEqual([["new-call", "blocked"]]);
+  });
+
+  it("endUserMessage binds editIndex and reconcileToolResult settles a running step after redraw", () => {
+    const el = document.createElement("div");
+    const view = new TranscriptView(el, host());
+    view.endUserMessage(message("user", "steered prompt"), 4);
+    const bubble = el.querySelector<HTMLElement>(".agentic-chat-user");
+    expect(bubble?.dataset.editIndex).toBe("4");
+
+    view.beginRun();
+    view.startStep("call-1", "read", '{"path":"a.md"}');
+    const result = { role: "toolResult", toolCallId: "call-1", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 2 } as unknown as AgentMessage;
+    view.reconcileToolResult(result);
+    const stepRow = el.querySelector<HTMLElement>(".agentic-chat-step");
+    expect(stepRow?.getAttribute("data-ac-state")).toBe("done");
+  });
+
+  it("updateSubagent updates the newest segment when a toolCallId is reused across turns", () => {
+    const el = document.createElement("div");
+    const view = new TranscriptView(el, host());
+    const details = (status: string, task: string) => ({ kind: "subagent", children: [{ childId: "c1", agent: "explorer", task, status }] });
+    view.beginRun();
+    view.startStep("dup-call", "subagent", '{"agent":"explorer","task":"old"}');
+    view.ensureBubble().updateStep("dup-call", { details: details("running", "old") });
+    view.endRun();
+
+    view.beginRun();
+    view.startStep("dup-call", "subagent", '{"agent":"explorer","task":"new"}');
+    view.ensureBubble().updateStep("dup-call", { details: details("running", "new") });
+    view.updateSubagent("dup-call", details("done", "new"));
+
+    const rows = el.querySelectorAll(".agentic-chat-step");
+    expect(rows[0]?.textContent).not.toContain("done");
+    expect(rows[1]?.textContent).toContain("done");
   });
 });
 

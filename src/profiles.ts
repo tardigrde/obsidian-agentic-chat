@@ -31,6 +31,7 @@ export interface ModelProfile {
 export interface StartingProfileEntry {
   name?: string;
   deleted?: boolean;
+  thinkingLevel?: ThinkingChoice;
 }
 
 export type StoredProfiles = Record<string, ModelProfile | StartingProfileEntry>;
@@ -91,12 +92,43 @@ function healModelProfile(raw: ModelProfile): ModelProfile {
   };
 }
 
+export const DEFAULT_STARTING_PROFILE_NAMES: Readonly<Record<ProviderId, string>> = {
+  openrouter: "OpenRouter",
+  ollama: "Ollama (local)",
+  "openai-compatible": "OpenAI-compatible",
+};
+
+function uniqueProfileName(base: string, seen: Set<string>): string {
+  let name = base;
+  let count = 1;
+  while (seen.has(name.toLowerCase())) {
+    count += 1;
+    const suffix = ` ${count}`;
+    name = `${base.slice(0, MAX_PROFILE_NAME - suffix.length)}${suffix}`;
+  }
+  seen.add(name.toLowerCase());
+  return name;
+}
+
 /** Heal the stored map. An entry this build does not understand is kept as it is, for the build that wrote it. */
 export function healProfiles(raw: unknown): StoredProfiles {
   const healed: StoredProfiles = {};
   if (!isRecord(raw)) return healed;
+  const seenNames = new Set<string>();
+  for (const id of PROVIDERS) {
+    const entry = Object.prototype.hasOwnProperty.call(raw, id) ? raw[id] : undefined;
+    if (isRecord(entry) && entry.deleted === true) continue;
+    const customName = isRecord(entry) && typeof entry.name === "string" ? cleanProfileName(entry.name) : "";
+    seenNames.add((customName || DEFAULT_STARTING_PROFILE_NAMES[id]).toLowerCase());
+  }
   for (const [id, entry] of Object.entries(raw)) {
-    defineOwnValue(healed, id, isModelProfile(id, entry) ? healModelProfile(entry) : entry);
+    if (isModelProfile(id, entry)) {
+      const profile = healModelProfile(entry);
+      profile.name = uniqueProfileName(profile.name, seenNames);
+      defineOwnValue(healed, id, profile);
+    } else {
+      defineOwnValue(healed, id, entry);
+    }
   }
   return healed;
 }

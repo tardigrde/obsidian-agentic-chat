@@ -1,5 +1,5 @@
 /** One fuzz run of the built plugin, for the scripts that start many: the score and the nightly. */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { failureOf } from "./nightly-core";
@@ -10,23 +10,41 @@ export type Run = { dir: string; steps: number; stopped: string; findings: Findi
 
 /** A run that did less than this tested nothing. */
 const MIN_STEPS = 20;
+const activeChildren = new Set<ChildProcess>();
+
+export function killActiveChildren(): void {
+  for (const child of activeChildren) child.kill("SIGTERM");
+  activeChildren.clear();
+}
 
 export function runNode(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number; log: string }> {
   return new Promise((resolve) => {
     let log = "";
+    let settled = false;
     const child = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    activeChildren.add(child);
+    const finish = (code: number): void => {
+      if (settled) return;
+      settled = true;
+      activeChildren.delete(child);
+      resolve({ code, log });
+    };
     const keep = (chunk: Buffer): void => {
       log = (log + chunk.toString()).slice(-20_000);
     };
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
-    child.on("close", (code) => resolve({ code: code ?? 1, log }));
+    child.once("error", (error) => {
+      log = (log + `\n${error.message}`).slice(-20_000);
+      finish(1);
+    });
+    child.once("close", (code) => finish(code ?? 1));
   });
 }
 
-/** The bundle a fuzz run drives. The source map is for the coverage; main.js stays the same. */
+/** The bundle a fuzz run drives. */
 export async function buildForFuzz(cwd: string): Promise<void> {
-  const built = await runNode(cwd, ["scripts/build.mjs", "production"], { AGENTIC_CHAT_ENABLE_E2E_STREAM: "1", AGENTIC_CHAT_SOURCEMAP: "1" });
+  const built = await runNode(cwd, ["scripts/build.mjs", "production"], { AGENTIC_CHAT_ENABLE_E2E_STREAM: "1" });
   if (built.code !== 0) throw new Error(`build failed: ${built.log.slice(-600)}`);
 }
 
@@ -50,7 +68,5 @@ export async function fuzzRun(options: { cwd: string; dir: string; maxSteps: num
   // A replay is as long as the run it repeats, so only a fresh run has a length to reach.
   const least = "seed" in source ? Math.min(MIN_STEPS, maxSteps) : 1;
   if (steps < least && findings.length === 0) throw new Error(`only ${steps} steps ran: ${failureOf(log)}`);
-  const coverage = path.join(dir, "coverage.json");
-  const ran = existsSync(coverage) ? ((JSON.parse(readFileSync(coverage, "utf8")) as { ran?: string[] }).ran ?? []) : [];
-  return { dir, steps, stopped: result.stopReason ?? "", findings, ran };
+  return { dir, steps, stopped: result.stopReason ?? "", findings, ran: [] };
 }

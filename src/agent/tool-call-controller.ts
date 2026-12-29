@@ -1,8 +1,7 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { DECLINED_REASON, DENIED_WITH_REASON_PREFIX } from "./denied-results";
-import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
-import { disallowedToolPath, pluginsFolderHit } from "../vault/path";
-import { pluginsFolderMessage } from "../vault/private-rules";
+import { refusedChange } from "./refused-change";
+import { disallowedToolPath } from "../vault/path";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -12,11 +11,8 @@ import type { ActionAuditAutoCheck } from "./action-audit-types";
 import { AUTO_ALLOW_REASON, autoAuditFields, type AutoCardCause, type AutoCheck } from "./auto-judge";
 import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import { mcpToolPolicyFacts } from "../mcp/tools";
-import {
-  persistedSnapshot,
-  type SubagentChildStatus,
-  type SubagentRegistry,
-} from "../tools/subagent-tool";
+import { withoutLiveFields } from "../tools/subagent-persist";
+import type { SubagentRegistry } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import {
   decide,
@@ -33,7 +29,6 @@ import {
 import type { ScriptApprovalPreview } from "../codemode/script-card";
 import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
-import { normalizedPathArgs } from "../vault/path";
 import { privateCallMessage, type PrivateMatcher } from "../vault/private-rules";
 
 /** A pending tool call the user must approve. */
@@ -112,6 +107,10 @@ interface ToolCallControllerOptions {
   subagentRegistry: SubagentRegistry;
   /** Private-content rules (U4 #11): checked before any approval card. */
   isPathIgnored?: PrivateMatcher;
+  /** Monotonic user-input revision checked across Auto approval awaits. */
+  getInputVersion?: () => number;
+  /** True while user send/steer text is still preparing asynchronously before queueing. */
+  isPreparingInput?: () => boolean;
 }
 
 /**
@@ -133,6 +132,8 @@ export class AgentToolCallController {
   private readonly recordFileCheckpoint?: (checkpoint: FileCheckpoint) => Promise<void> | void;
   private readonly subagentRegistry: SubagentRegistry;
   private readonly isPathIgnored?: PrivateMatcher;
+  private readonly getInputVersion?: () => number;
+  private readonly isPreparingInput?: () => boolean;
 
   /** Reversible records of mutating tool calls, newest last (for undo-last-change). */
   /** A string is a barrier: the label of a change that `/undo` cannot revert. */
@@ -166,6 +167,8 @@ export class AgentToolCallController {
     this.recordFileCheckpoint = options.recordFileCheckpoint;
     this.subagentRegistry = options.subagentRegistry;
     this.isPathIgnored = options.isPathIgnored;
+    this.getInputVersion = options.getInputVersion;
+    this.isPreparingInput = options.isPreparingInput;
   }
 
   canUndo(): boolean {
@@ -175,6 +178,13 @@ export class AgentToolCallController {
   /** Start a new turn: a stop latched by an earlier turn no longer blocks calls. */
   beginTurn(): void {
     this.currentTurn = {};
+    // Preserve in-flight background subagent undo checkpoints/barriers across parent turns.
+    for (const id of [...this.pendingUndo.keys()]) {
+      if (!isSubagentToolCall(id)) this.pendingUndo.delete(id);
+    }
+    for (const id of [...this.pendingBarriers.keys()]) {
+      if (!isSubagentToolCall(id)) this.pendingBarriers.delete(id);
+    }
   }
 
   /** True once after a stopped approval; `finishTurn` uses it to end the turn. */
@@ -251,7 +261,9 @@ export class AgentToolCallController {
     if (decision.kind === "block" && PRE_GATE_CAUSES.has(decision.cause)) return { gate, decision };
     // Capture the inverse only for allowed mutating calls; a blocked call never
     // runs, so it has nothing to undo. A blocked call also drops its recorded preview.
-    if (gate?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
+    if (gate?.block) {
+      discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id);
+    } else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
       if (!entry) {
         // A recursive delete can fail halfway, with entries already gone.
@@ -259,20 +271,16 @@ export class AgentToolCallController {
         this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial });
       }
       if (entry) {
-        const checkpoint = createFileCheckpointFromUndo({
-          toolCallId: context.toolCall.id,
-          toolName: context.toolCall.name,
-          undo: entry,
-        });
+        const checkpoint = createFileCheckpointFromUndo({ toolCallId: context.toolCall.id, toolName: context.toolCall.name, undo: entry });
         this.pendingUndo.set(context.toolCall.id, checkpoint);
         await this.recordFileCheckpoint?.(checkpoint);
-        await this.recordCheckpoint?.({
-          toolCallId: context.toolCall.id,
-          toolName: context.toolCall.name,
-          undo: entry,
-        });
+        await this.recordCheckpoint?.({ toolCallId: context.toolCall.id, toolName: context.toolCall.name, undo: entry });
       }
-    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {
+      if (signal?.aborted) {
+        this.pendingUndo.delete(context.toolCall.id);
+        this.pendingBarriers.delete(context.toolCall.id);
+      }
+    } else if (MUTATING_TOOLS.has(context.toolCall.name) && !signal?.aborted) {
       // A change /undo cannot revert (a download) must stop it from reverting the one before (A03-M24).
       this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial: false });
     }
@@ -335,26 +343,64 @@ export class AgentToolCallController {
     }
   }
 
+  private refusedChange(toolName: string, args: unknown): Promise<string | null> {
+    return refusedChange(this.app, toolName, args, this.getSettings().plugins?.folder, this.isPathIgnored);
+  }
+
+  private async revalidateAuto(facts: CallFacts): Promise<CallFacts> {
+    return { ...facts, privatePath: privateCallMessage(facts.toolName, facts.args, this.isPathIgnored), refused: await this.refusedChange(facts.toolName, facts.args) };
+  }
+
   /** The card, unless Auto mode's check lets the call run. */
   private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, facts: CallFacts, signal?: AbortSignal, overruled?: ActionAuditAutoCheck): Promise<ToolGateDecision> {
     const { toolCallId, toolName, args } = facts;
     const label = this.labelForTool(toolName);
+    const card = async (autoCause?: AutoCardCause, auto?: ActionAuditAutoCheck): Promise<ToolGateDecision> => {
+      const request = { toolName, label, args, ...(autoCause ? { autoCause } : {}) };
+      const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
+      return this.decisionForChoice(choice, decision.declined);
+    };
+    const inputVersion = this.getInputVersion?.() ?? 0;
     const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
-    const auto = verdict ? autoAuditFields(verdict) : overruled;
+    if (!verdict) return card(undefined, overruled);
+
+    // While Auto waits, the user can change a tool row, a protected path or the
+    // mode, or send a message. What they did last wins over the check.
+    const overtaken = async (auto: ActionAuditAutoCheck, approvalRecorded: boolean): Promise<{ gate: ToolGateDecision } | undefined> => {
+      const current = await this.revalidateAuto(facts);
+      if (signal?.aborted) return undefined;
+      const now = decide(current, this.decisionState(this.stopTurn === this.currentTurn));
+      if (now.kind !== "ask" || !now.auto) {
+        if (approvalRecorded && now.kind === "block" && now.audit === "none") {
+          await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: now.reason });
+        }
+        const gate = await this.applyDecision(now, current, signal, { ...auto, cause: "overruled" });
+        return { gate: gate ?? (await this.stoppedAfterApproval(facts, signal)) };
+      }
+      const newMessage = (this.getInputVersion?.() ?? 0) !== inputVersion || this.isPreparingInput?.() === true;
+      return verdict.allowed && newMessage ? { gate: await card("new-message", { ...auto, cause: "new-message" }) } : undefined;
+    };
+
+    const auto = autoAuditFields(verdict);
+    const afterCheck = signal?.aborted ? undefined : await overtaken(auto, false);
+    if (afterCheck) return afterCheck.gate;
     // A Stop during the check goes on to the card, which settles as stopped.
-    if (verdict && !signal?.aborted) {
-      // The user can change a tool row, a protected path, or the mode while the check runs. What they set now wins.
-      const current = { ...facts, privatePath: privateCallMessage(toolName, args, this.isPathIgnored), refused: await this.refusedChange(toolName, args) };
-      const now = decide(current, this.decisionState(false));
-      if (now.kind !== "ask" || !now.auto) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: "overruled" });
-    }
-    if (verdict?.allowed && !signal?.aborted) {
-      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
-      return undefined;
-    }
-    const request = { toolName, label, args, ...(verdict?.cause ? { autoCause: verdict.cause } : {}) };
-    const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
-    return this.decisionForChoice(choice, decision.declined);
+    if (!verdict.allowed || signal?.aborted) return card(verdict.cause, auto);
+
+    await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
+    // The approval record carries the cost of the check; a later record for the same call must not repeat it.
+    const paidAlready = { ...auto };
+    delete paidAlready.costUsd;
+    const afterRecord = signal?.aborted ? undefined : await overtaken(paidAlready, true);
+    if (afterRecord) return afterRecord.gate;
+    return this.stoppedAfterApproval(facts, signal);
+  }
+
+  /** A Stop while an approval was recorded: the call must not run, and a closing record says so. */
+  private async stoppedAfterApproval({ toolCallId, toolName, args }: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+    if (!signal?.aborted) return undefined;
+    await this.auditApproval({ decision: "denied", toolCallId, toolName, label: this.labelForTool(toolName), args, reason: STOPPED_APPROVAL_REASON });
+    return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
   }
 
   async afterToolCall(
@@ -376,47 +422,10 @@ export class AgentToolCallController {
     // so reload can rehydrate it. The live path already rendered via `onUpdate`.
     if (context.isError) {
       const pending = this.subagentRegistry.takePendingErrorDetails(context.toolCall.id);
-      if (pending) {
-        return { details: pending };
-      }
+      if (pending) return { details: pending };
     }
-    // Bounded persistence: strip live-only `transcript`/`stopId` from the
-    // success-path `toolResult.details` so JSONL stays small. Live
-    // `tool_execution_update` already showed the full transcript; the test
-    // path `tool.execute` bypasses this hook, so its `stopId` assertion keeps
-    // passing while persisted history is trimmed.
-    const details = context.result?.details as
-      | { kind?: string; children?: SubagentChildStatus[] }
-      | undefined;
-    if (details?.kind === "subagent" && Array.isArray(details.children)) {
-      const needsStrip = details.children.some(
-        (child) =>
-          (child as unknown as Record<string, unknown>).transcript !== undefined ||
-          (child as unknown as Record<string, unknown>).stopId !== undefined,
-      );
-      if (needsStrip) {
-        return { details: persistedSnapshot(details.children) };
-      }
-    }
-    return undefined;
-  }
-
-  /** Why a mutating call must fail (plugins folder, protected content below a folder), or null. */
-  private async refusedChange(toolName: string, args: unknown): Promise<string | null> {
-    if (!UNDOABLE_TOOLS.has(toolName)) return null;
-    const configured = this.getSettings().plugins?.folder;
-    for (const path of normalizedPathArgs(args)) {
-      const folder = pluginsFolderHit(path, configured);
-      if (folder) return pluginsFolderMessage(folder);
-      if (toolName !== "delete") continue;
-      try {
-        await assertDeletableTree(this.app, path, this.isPathIgnored ?? (() => false), configured);
-      } catch (error) {
-        // A folder the guard cannot inspect goes on: the tool checks again and fails closed.
-        if (error instanceof DeleteRefusedError) return error.message;
-      }
-    }
-    return null;
+    const details = withoutLiveFields(context.result?.details);
+    return details && { details };
   }
 
   private async confirmWithAudit(

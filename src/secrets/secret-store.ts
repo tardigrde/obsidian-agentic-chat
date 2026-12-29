@@ -16,7 +16,7 @@ import {
   profileSecretId,
 } from "./secret-ids";
 import { isModelProfile, type ModelProfile, type StartingProfileEntry } from "../profiles";
-import { splitUrlUserinfo } from "../utils/url";
+import { sameUrlOrigin, splitUrlUserinfo } from "../utils/url";
 import type { ObservabilitySettings } from "../observability/settings";
 import { type SecretSlot, restorePreservedSettingValues, secretSlotsFrom } from "../settings-engine";
 import { SETTINGS_SPEC } from "../settings-spec";
@@ -229,6 +229,90 @@ function takeUrlCredentials(settings: AgenticChatSettings): void {
     const { url, userinfo } = splitUrlUserinfo(profile.baseUrl.trim());
     profile.baseUrl = url;
     if (userinfo) profile.baseUrlCredentials = userinfo;
+    if (!url.trim()) profile.baseUrlCredentials = "";
+  }
+}
+
+interface OriginSecretBinding {
+  readonly urlPath: readonly string[];
+  readonly secretValuePaths: ReadonlyArray<{ readonly valuePath: readonly string[]; readonly secretIdPath: readonly string[] }>;
+}
+
+const ORIGIN_SECRET_BINDINGS: readonly OriginSecretBinding[] = [
+  {
+    urlPath: ["ollamaBaseUrl"],
+    secretValuePaths: [{ valuePath: ["ollamaBaseUrlCredentials"], secretIdPath: ["ollamaBaseUrlCredentialsSecretId"] }],
+  },
+  {
+    urlPath: ["openaiCompatibleBaseUrl"],
+    secretValuePaths: [
+      { valuePath: ["openaiCompatibleApiKey"], secretIdPath: ["openaiCompatibleApiKeySecretId"] },
+      { valuePath: ["openaiCompatibleBaseUrlCredentials"], secretIdPath: ["openaiCompatibleBaseUrlCredentialsSecretId"] },
+    ],
+  },
+  {
+    urlPath: ["network", "proxyUrl"],
+    secretValuePaths: [{ valuePath: ["network", "proxyCredentials"], secretIdPath: ["network", "proxyCredentialsSecretId"] }],
+  },
+  {
+    urlPath: ["mcp", "proxyUrl"],
+    secretValuePaths: [{ valuePath: ["mcp", "proxyCredentials"], secretIdPath: ["mcp", "proxyCredentialsSecretId"] }],
+  },
+  {
+    urlPath: ["observability", "proxyUrl"],
+    secretValuePaths: [{ valuePath: ["observability", "proxyCredentials"], secretIdPath: ["observability", "proxyCredentialsSecretId"] }],
+  },
+  {
+    urlPath: ["web", "searxngUrl"],
+    secretValuePaths: [{ valuePath: ["web", "searxngUrlCredentials"], secretIdPath: ["web", "searxngUrlCredentialsSecretId"] }],
+  },
+  {
+    urlPath: ["observability", "endpoint"],
+    secretValuePaths: [
+      { valuePath: ["observability", "endpointCredentials"], secretIdPath: ["observability", "endpointCredentialsSecretId"] },
+      { valuePath: ["observability", "authHeaderValue"], secretIdPath: ["observability", "authHeaderValueSecretId"] },
+      { valuePath: ["observability", "langfusePublicKey"], secretIdPath: ["observability", "langfusePublicKeySecretId"] },
+      { valuePath: ["observability", "langfuseSecretKey"], secretIdPath: ["observability", "langfuseSecretKeySecretId"] },
+    ],
+  },
+];
+
+/** A field that had no URL before has no server its credentials belong to. */
+function movedToOtherOrigin(previousUrl: string, nextUrl: string): boolean {
+  return previousUrl.trim() !== "" && !sameUrlOrigin(previousUrl.trim(), nextUrl.trim());
+}
+
+/** An OpenRouter profile has no URL of its own, but its key does belong to a server. */
+function serverOf(profile: ModelProfile): string {
+  return profile.provider === "openrouter" ? "https://openrouter.ai" : profile.baseUrl;
+}
+
+/**
+ * When an external data.json reload changes a server URL's origin, drop the
+ * credentials that belonged to the previous origin instead of attaching them
+ * to the new destination.
+ */
+export function clearChangedOriginSecrets(
+  previous: AgenticChatSettings,
+  next: AgenticChatSettings,
+  store: SecretStore,
+): void {
+  ensureSecretRefs(next);
+  for (const binding of ORIGIN_SECRET_BINDINGS) {
+    if (!movedToOtherOrigin(stringAt(previous, binding.urlPath), stringAt(next, binding.urlPath))) continue;
+    for (const pair of binding.secretValuePaths) {
+      writePath(next, pair.valuePath, "");
+      const secretId = stringAt(next, pair.secretIdPath).trim();
+      if (secretId) store.deleteSecret(secretId);
+    }
+  }
+  for (const [id, nextProfile] of Object.entries(next.profiles)) {
+    if (!isModelProfile(id, nextProfile)) continue;
+    const prevEntry = Object.prototype.hasOwnProperty.call(previous.profiles, id) ? previous.profiles[id] : undefined;
+    if (!isModelProfile(id, prevEntry) || !movedToOtherOrigin(serverOf(prevEntry), serverOf(nextProfile))) continue;
+    nextProfile.baseUrlCredentials = "";
+    nextProfile.apiKey = "";
+    clearProfileSecrets(id, store);
   }
 }
 

@@ -1,8 +1,9 @@
 import { browser } from "@wdio/globals";
 import { FakeGateway, listenGateway, type GatewayOptions, type GatewayTurn } from "../../support/fake-gateway";
 import { checkSession, checkSessionKeeps, checkVault, checkWire, diffVault, parseSession, type SessionExpectation, type VaultExpectation, type VaultSnapshot, type WireExpectation } from "../../support/scenario-oracles";
+import { createScreenCheckCounters, formatScreenCheckSummary, recordAndAssertScreenCheck } from "../../support/screen-check";
 import { openChat, transcriptText, waitForIdle } from "./chat";
-import { redrawFindings } from "../chaos/redraw-check";
+import { runRedrawCheck } from "../chaos/redraw-check";
 
 /**
  * The acceptance scenario runner (plan B3). One scenario is data plus one
@@ -224,18 +225,13 @@ export async function readSessionJsonl(): Promise<string> {
   }, CHAT_VIEW);
 }
 
-/** The screen checks of the fuzz run, after each scenario. They only report: a finding fails nothing. */
-export const screenChecks = { ran: 0, findings: 0 };
+/** Screen-check outcome counters across scenarios in the current spec run. */
+export const screenChecks = createScreenCheckCounters();
+export { formatScreenCheckSummary };
 
 async function checkScreen(id: string): Promise<void> {
-  try {
-    const found = await redrawFindings();
-    screenChecks.ran += 1;
-    screenChecks.findings += found.length;
-    for (const finding of found) console.warn(`[screen-check] ${id}: ${finding.message}`);
-  } catch (error) {
-    console.warn(`[screen-check] ${id}: could not run: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const result = await runRedrawCheck();
+  recordAndAssertScreenCheck(id, result, screenChecks);
 }
 
 export async function runScenario(scenario: Scenario): Promise<void> {

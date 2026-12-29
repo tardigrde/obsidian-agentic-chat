@@ -1,6 +1,7 @@
 import type { ThinkingChoice } from "../constants";
+import { deprecated } from "../deprecations";
 import type { ModelConfig, ProviderId } from "../llm/models";
-import { apiKeyForProfile, defaultProfileId, profileModelConfig, profileName, settingsForProfile } from "../profile-settings";
+import { apiKeyForProfile, defaultProfileId, profileModelConfig, resolveProfile } from "../profile-settings";
 import { isStartingProfileId } from "../profiles";
 import { activeModelConfig, activeModelId, type AgenticChatSettings } from "../settings-schema";
 import type { SessionDefaults } from "../session/session-manager";
@@ -31,8 +32,11 @@ export interface ActiveChatModelContext {
 /** What the default profile gives a new chat. */
 export function defaultChatModel(settings: AgenticChatSettings): ResolvedChatModel {
   const profileId = defaultProfileId(settings);
-  const view = settingsForProfile(settings, profileId) ?? settings;
-  return { profileId, provider: view.provider, modelId: activeModelId(view), thinkingLevel: view.thinkingLevel };
+  const profile = resolveProfile(settings, profileId);
+  if (profile) {
+    return { profileId, provider: profile.provider, modelId: profile.model, thinkingLevel: profile.thinkingLevel };
+  }
+  return { profileId, provider: settings.provider, modelId: activeModelId(settings), thinkingLevel: settings.thinkingLevel };
 }
 
 /** What a new session stores: the default profile's model and effort. */
@@ -61,14 +65,16 @@ export function resolveChatModel(
   const model = stored?.model;
   if (!model) return { ...fallback, thinkingLevel: stored?.thinkingLevel ?? fallback.thinkingLevel };
   const profileId = model.profile ?? model.provider;
-  const view = settingsForProfile(settings, profileId);
-  const thinkingLevel = stored.thinkingLevel ?? view?.thinkingLevel ?? fallback.thinkingLevel;
-  if (!view) {
+  const profile = resolveProfile(settings, profileId);
+  const thinkingLevel = stored.thinkingLevel ?? profile?.thinkingLevel ?? fallback.thinkingLevel;
+  if (!profile) {
+    deprecated("session-missing-profile-no-fallback");
     return { profileId, provider: fallback.provider, modelId: model.modelId, thinkingLevel, lost: { reason: "deleted" } };
   }
-  const selection = { profileId, provider: view.provider, modelId: model.modelId.trim() || activeModelId(view), thinkingLevel };
+  const selection = { profileId, provider: profile.provider, modelId: model.modelId.trim() || profile.model, thinkingLevel };
   if (profileId === fallback.profileId || apiKeyForProfile(settings, profileId)) return selection;
-  return { ...selection, lost: { reason: "no-key", name: profileName(settings, profileId) } };
+  deprecated("session-missing-profile-no-fallback");
+  return { ...selection, lost: { reason: "no-key", name: profile.name } };
 }
 
 /** What the user reads when a chat's profile is lost: what happened and what to do. */
@@ -92,7 +98,7 @@ export function chatModelConfig(settings: AgenticChatSettings, profileId: string
 
 /** How a session stores a pick. A starting profile is named by its provider alone, as before profiles existed. */
 export function storedModelFor(settings: AgenticChatSettings, profileId: string, modelId: string): { provider: ProviderId; modelId: string; profile?: string } {
-  const view = settingsForProfile(settings, profileId);
-  if (!view) throw new Error("That model profile no longer exists. Pick another one.");
-  return { provider: view.provider, modelId, ...(isStartingProfileId(profileId) ? {} : { profile: profileId }) };
+  const profile = resolveProfile(settings, profileId);
+  if (!profile) throw new Error("That model profile no longer exists. Pick another one.");
+  return { provider: profile.provider, modelId, ...(isStartingProfileId(profileId) ? {} : { profile: profileId }) };
 }

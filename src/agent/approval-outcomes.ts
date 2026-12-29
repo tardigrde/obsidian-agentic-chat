@@ -33,13 +33,15 @@ export function approvalRecordsFromEntries(entries: readonly SessionEntry[]): Ma
   const asked = new Set<string>();
   const records = new Map<string, ApprovalRecord>();
   for (const entry of entries) {
-    if (entry.type !== "action_audit" || entry.event.category !== "approval") continue;
+    if (entry.type !== "action_audit" || entry.event.category !== "approval" || entry.rewound) continue;
     const event = entry.event;
     const record = recordFor(event, asked.has(event.toolCallId));
     // A decision closes the request: a later call that reuses the id starts fresh.
     if (event.decision === "requested") asked.add(event.toolCallId);
     else asked.delete(event.toolCallId);
     if (record) records.set(event.toolCallId, record);
+    // An Auto approval with no badge replaces an older record; a decision this build does not know leaves it.
+    else if (event.decision === "auto-approved") records.delete(event.toolCallId);
   }
   return records;
 }

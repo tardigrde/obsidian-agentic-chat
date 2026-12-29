@@ -1,6 +1,6 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
 import { parseSubagentTimeline } from "./subagent-tree";
-import { ItemView, Platform, Scope, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Platform, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
 import { trackKeyboardOverlap } from "./keyboard-overlap";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
@@ -45,10 +45,10 @@ import {
 } from "./info-panel-renderer";
 import type { ActionRow } from "./workflow-renderer";
 import { TranscriptView } from "./transcript-view";
-import type { SlashContext } from "./slash/context";
+import { drawOnlyWhileOpen, type SlashContext } from "./slash/context";
 import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
-import { deletePreviousWord } from "./composer-keys";
+import { wireComposerKeyScope } from "./composer-key-scope";
 import { switchMode, syncModeControl } from "./mode-control";
 import { refreshTranscriptOnCompactionRecord, renderChatTranscript as renderChatTranscriptView } from "./chat-transcript-refresh";
 
@@ -95,45 +95,13 @@ export class ChatView extends ItemView {
   /** A pointer press in this view is being handled; its click decides focus. */
   private pointerActivation = false;
   closed = true;
+  private openGeneration = 0;
 
   constructor(
     leaf: WorkspaceLeaf,
     private readonly plugin: AgenticChatHost,
   ) {
     super(leaf);
-  }
-  /**
-   * Obsidian binds Ctrl+W to "close tab" before the textarea sees the key.
-   * While the composer has focus, Ctrl+W deletes the previous word, as in a
-   * terminal (U3 #7). The scope exists only while the composer is focused, so
-   * Elsewhere Ctrl+W is Obsidian's again; on macOS, Cmd+W still closes the tab.
-   */
-  private wireComposerKeyScope(input: HTMLTextAreaElement): void {
-    const scope = new Scope(this.app.scope);
-    scope.register(["Ctrl"], "w", (event) => {
-      // Mid-composition (IME) the key belongs to the IME: neither delete nor close.
-      if (!event.isComposing) deletePreviousWord(input);
-      return false;
-    });
-    let pushed = false;
-    const pop = () => {
-      if (!pushed) return;
-      pushed = false;
-      this.app.keymap?.popScope(scope);
-    };
-    this.registerDomEvent(input, "focus", () => {
-      if (pushed) return;
-      if (!this.app.keymap) return;
-      pushed = true;
-      this.app.keymap.pushScope(scope);
-    });
-    this.registerDomEvent(input, "blur", pop);
-    // A popout window that loses OS focus keeps its DOM focus (no blur), and
-    // the keymap is one stack for all windows: pop on window blur too. The
-    // composer's focus event fires again when its window comes back.
-    const win = input.ownerDocument.defaultView;
-    if (win) this.registerDomEvent(win, "blur", pop);
-    this.register(pop);
   }
 
   getViewType(): string {
@@ -278,6 +246,8 @@ export class ChatView extends ItemView {
       tabs: () => this.chatTabs,
       switchToTab: (index) => this.switchToTab(index),
       loadConversation: (load) => this.sessionActivation.loadConversation(load),
+      isClosed: () => this.closed,
+      openGeneration: () => this.openGeneration,
       clearQueuedPrompt: () => this.composer.clearQueuedPrompt(),
       clearEmptyState: () => this.clearEmptyState(),
       afterActiveSessionDeleted: () => {
@@ -425,7 +395,7 @@ export class ChatView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.closed = false; this.activationOwner = undefined; // a closed coordinator never draws again
+    this.closed = false; this.openGeneration += 1; this.activationOwner = undefined; // a closed coordinator never draws again
     this.buildLayout();
     trackKeyboardOverlap(this, this.contentEl);
     // First tab continues the most-recent session (initialize); later tabs each
@@ -503,7 +473,11 @@ export class ChatView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    this.closed = true; this.activationOwner?.close();
+    this.closed = true;
+    this.openGeneration += 1;
+    this.activationOwner?.close();
+    this.composerOwner?.endEditing(false);
+    this.savedTabsOwner?.reset();
     this.cancelAutocomplete();
     this.menu?.detach();
     this.transcript?.dispose();
@@ -696,7 +670,7 @@ export class ChatView extends ItemView {
     this.chipsEl = layout.chipsEl;
     this.fieldEl = layout.fieldEl;
     this.inputEl = layout.inputEl;
-    this.wireComposerKeyScope(this.inputEl);
+    wireComposerKeyScope(this, this.inputEl);
     this.modeToggleEl = layout.modeToggleEl;
     this.modeIconEl = layout.modeIconEl;
     this.modeLabelEl = layout.modeLabelEl;
@@ -847,16 +821,14 @@ export class ChatView extends ItemView {
     return this.actions.handleSlashCommand(raw);
   }
 
-  /** Narrow view of this view for the slash handler modules. */
-  private slashContext: SlashContext | undefined;
-
+  /** Per-dispatch view for slash handlers: reads live tab while open, falls back to bound service after close. */
   private get slashCtx(): SlashContext {
-    // A real object (not a cast of `this`), so the compiler checks every member.
-    // State members are accessors: handlers must see and set the live view state.
-    // eslint-disable-next-line @typescript-eslint/no-this-alias -- accessors below read live view state
-    const view = this;
-    return (this.slashContext ??= {
-      get service() { return view.service; },
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- callbacks read live view state
+    const view = this, boundService = this.service;
+    return drawOnlyWhileOpen({
+      get service() { return view.closed || view.tabs.length === 0 ? boundService : view.service; },
+      isViewClosed: () => view.closed,
+      openGeneration: () => view.openGeneration,
       get plugin() { return view.plugin; },
       get app() { return view.app; },
       get inputEl() { return view.inputEl; },

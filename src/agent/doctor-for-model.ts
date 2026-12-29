@@ -1,20 +1,18 @@
 import type { McpErrorCategory } from "../mcp/errors";
+import type { McpServerDiagnostic } from "../mcp/tools";
 import type { PluginReportItem } from "../plugins/manifest";
 import { REDACTED_VALUE, redactText } from "../privacy/redaction";
 import { MIN_SECRET_LENGTH } from "../settings-secrets";
 import type { IgnoreMatcher } from "../vault/ignore";
+import type { LoadedPlugin } from "../plugins/loader";
+import { projectPluginReport, type ReportSanitizer } from "./doctor-plugin-report";
 import { buildDoctorReport, type DoctorInput } from "./doctor-report";
 
 /**
- * The `/doctor` report as text for the model (the `diagnostics` tool). It goes
- * to the model provider, so it holds less than the panel: no secret, no URL
- * past the host (servers put keys in the path and the query), and no private
- * path. An error text from outside can hold all three in any spelling, so it
- * is never sent: only the kind of failure and a known code. A name that the user
- * or a server chose stays, but not when it is itself an ignored path (no rule can
- * find a path inside free text). A stored secret and what the name shares with a
- * server's settings are cut out, and an address in it ends at the host. The report
- * adds the names of the MCP tools the user's filter hides.
+ * The `/doctor` report as text for the model (the `diagnostics` tool). It goes to
+ * the model provider, so `forModel` first makes a clean copy of the input: it
+ * names each field it takes, and cleans every text from outside. A field it does
+ * not name is not sent. The report itself is the one the user sees.
  */
 export interface DoctorForModelOptions {
   /** Secret values the settings hold now. */
@@ -53,112 +51,265 @@ const ADDRESSES: readonly RegExp[] = [
 /** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
 const KEY_RUN_CHARS = 8;
 
+/** The name of a header, a URL parameter, or a cookie that holds a key. */
+const CREDENTIAL_NAME = /auth|token|key|secret|pass|pwd|cookie|session|cred|sig|jwt|bearer|csrf|private|api|(?:(?:^|[._-])sid$)/i;
+
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
 /** The session file is in the plugin folder, which no tool can read; its name or id says nothing about a problem. */
 const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
-export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
-  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
-  const visible = (name: string): string => (plain(name).split(/:\s+/).concat(plain(name)).some((part) => options.isIgnored(part)) ? PRIVATE_PATH : addressToHost(name));
-  // What is in an ignored folder is counted, not listed.
-  const plugins = input.plugins
-    .filter((plugin) => plugin.builtin || !options.isIgnored(plugin.rootPath))
-    .map((plugin) => {
-      const forModel = (item: PluginReportItem): PluginReportItem => skillReportForModel(item, plugin.rootPath, options.isIgnored);
-      return {
-        ...plugin,
-        name: plugin.builtin ? plugin.name : visible(plugin.name),
-        skills: plugin.skills.filter((skill) => !skill.filePath || !options.isIgnored(skill.filePath)),
-        skillReports: plugin.skillReports.map(forModel),
-        reports: plugin.reports.map(forModel),
-      };
-    });
-  const privatePlugins = input.plugins.length - plugins.length;
-  const { diagnostics, catalog } = input;
-  const servers = diagnostics.resources.mcpServers;
-  const report = buildDoctorReport({
-    ...input,
-    plugins,
-    // A profile name can hold a quote, and this sentence has only one name in it.
-    lostProfile: input.lostProfile?.replace(/"([\s\S]+)"/, (_all, name: string) => `"${visible(name)}"`),
-    pluginsFolder: visible(input.pluginsFolder),
-    catalog: { ...catalog, lastError: catalog.lastError === null ? null : failure(catalog.lastError) },
-    diagnostics: {
-      ...diagnostics,
-      model: visible(diagnostics.model),
-      resources: {
-        ...diagnostics.resources,
-        mcpServers: servers.map((server) => ({
-          ...server,
-          serverName: visible(server.serverName),
-          url: hostOnly(server.url),
-          ...(server.status === "error" ? { error: failure(server.error, server.errorCategory), errorCategory: undefined } : {}),
-          // The server writes the scope; that one is set is enough here.
-          ...(server.oauth ? { oauth: { ...server.oauth, scope: server.oauth.scope ? "(set)" : "", authorizationServer: server.oauth.authorizationServer && hostOnly(server.oauth.authorizationServer) } } : {}),
-        })),
-      },
-      // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
-      state: { ...diagnostics.state, lastError: null },
-    },
-  });
-  const sections = report.sections
-    .filter((section) => !SKIPPED_SECTIONS.has(section.title))
-    .map((section) => ({ ...section, rows: section.rows.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")) }));
+function collapseRelativeSegments(path: string): string {
+  const segments: string[] = [];
+  for (const raw of path.replaceAll("\\", "/").split("/")) {
+    if (!raw || raw === ".") continue;
+    if (raw === "..") segments.pop();
+    else segments.push(raw);
+  }
+  return segments.join("/");
+}
+
+function urlCredentialValues(address: string | undefined): string[] {
+  if (!address) return [];
+  try {
+    const parsed = new URL(address);
+    const out: string[] = [];
+    if (parsed.password) out.push(parsed.password);
+    for (const [param, value] of parsed.searchParams.entries()) {
+      if (value && CREDENTIAL_NAME.test(param)) out.push(value);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function headerCredentialValues(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const out = new Set<string>([trimmed]);
+  const withoutScheme = trimmed.replace(/^[a-z][a-z0-9._-]*\s+/i, "").replace(/^["']|["']$/g, "");
+  if (withoutScheme) out.add(withoutScheme);
+  for (const segment of trimmed.split(/[;,]+/)) {
+    const eq = segment.indexOf("=");
+    // A cookie also holds plain settings: `theme=dark` must not cut every "dark".
+    if (eq < 0 || !CREDENTIAL_NAME.test(segment.slice(0, eq).trim())) continue;
+    const value = segment.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+    if (value) out.add(value);
+  }
+  return [...out];
+}
+
+function credentialValuesFromServer(server: {
+  url?: string;
+  headers?: Record<string, string>;
+  oauth?: { authorizationServer?: string };
+}): string[] {
+  const out: string[] = [];
+  for (const address of [server.url, server.oauth?.authorizationServer]) {
+    out.push(...urlCredentialValues(address));
+  }
+  for (const [key, raw] of Object.entries(server.headers ?? {})) {
+    if (!CREDENTIAL_NAME.test(key.trim()) || !raw) continue;
+    out.push(...headerCredentialValues(raw));
+  }
+  return out;
+}
+
+interface ModelSanitizer extends ReportSanitizer {
+  /** Free text: secrets are cut, and each address ends at its host. */
+  scrub: (raw: string) => string;
+}
+
+function createSanitizer(input: DoctorInput, options: DoctorForModelOptions): ModelSanitizer {
+  const allServers = [
+    ...input.diagnostics.resources.mcpServers,
+    ...input.plugins.flatMap((plugin) => plugin.mcpServers),
+  ];
+  const serverCredentials = allServers.flatMap((server) => credentialValuesFromServer(server));
   // A secret that is almost nothing in plain form (`%20%20`) would only garble the text.
-  const secrets = options.secrets.map(plain).filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH).sort((left, right) => right.length - left.length);
-  const settingsRuns = keyRuns([...options.secrets, ...[...servers, ...input.plugins.flatMap((plugin) => plugin.mcpServers)].flatMap(serverTexts)]);
-  const value = (text: string): string => {
-    // Our own sentences put every name in quotes.
-    const named = text.replace(/"([^"]+)"/g, (_all, name: string) => `"${visible(name)}"`);
-    // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
-    // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
-    const readable = plain(named.replace(URL_PATTERN, "$1$2"));
+  const secrets = [...options.secrets, ...serverCredentials]
+    .map(plain)
+    .filter((secret) => secret.trim().length >= MIN_SECRET_LENGTH)
+    .sort((left, right) => right.length - left.length);
+  const settingsRuns = keyRuns([...options.secrets, ...allServers.flatMap(serverTexts)]);
+
+  // By value first: a pattern or the length limit could split a secret, and the rest would no longer match.
+  // An address goes before and after: a decoded space would end it early, and decoding can show a new one.
+  const scrub = (raw: string): string => {
+    const readable = plain(raw.replace(URL_PATTERN, "$1$2"));
     const known = secrets.reduce((rest, secret) => rest.replaceAll(secret, REDACTED_VALUE), readable).replace(URL_PATTERN, "$1$2");
     return redactText(withoutKeyRuns(known, settingsRuns), { maxLength: MAX_VALUE_CHARS, redactHighEntropy: true }).replace(/[\r\n\u2028\u2029]+/g, " ");
   };
-  // The label stays as it is: `MCP auth: <name>` would read as a secret. The name after it is free text.
-  const rowKey = (key: string): string => key.replace(/^(MCP \w+: )?([\s\S]*)$/, (_all, label: string | undefined, name: string) => (label ? label + value(visible(name)) : value(name)));
-  const rows = (entries: ReadonlyArray<[string, string]>): string[] => entries.map(([key, text]) => `- ${rowKey(key)}: ${value(text)}`);
+
+  // A server may name a tool after a note, and a package server is named `<package>: <name>`.
+  const visible = (name: string): string => {
+    const decoded = plain(name);
+    const parts = [...decoded.split(/:(?![\\/]{2})\s*/), decoded];
+    const ignored = parts.some((part) => options.isIgnored(part) || options.isIgnored(collapseRelativeSegments(part)));
+    return ignored ? PRIVATE_PATH : addressToHost(name);
+  };
+
+  return {
+    isIgnored: options.isIgnored,
+    scrub,
+    name: (raw: string): string => scrub(visible(raw)),
+  };
+}
+
+interface ProjectedPlugins {
+  plugins: LoadedPlugin[];
+  privateCount: number;
+  hiddenServerIds: ReadonlySet<string>;
+}
+
+/** What is in an ignored folder is counted, not listed. */
+function projectPlugins(input: DoctorInput, sanitize: ModelSanitizer): ProjectedPlugins {
+  const hiddenServerIds = new Set<string>();
+  const plugins: LoadedPlugin[] = [];
+  let privateCount = 0;
+  for (const plugin of input.plugins) {
+    if (!plugin.builtin && sanitize.isIgnored(plugin.rootPath)) {
+      privateCount += 1;
+      for (const server of plugin.mcpServers) hiddenServerIds.add(server.id);
+      continue;
+    }
+    const report = (item: PluginReportItem): PluginReportItem => ({ severity: item.severity, message: projectPluginReport(item, plugin.rootPath, sanitize) });
+    const name = plugin.builtin ? plugin.name : sanitize.name(plugin.name);
+    plugins.push({
+      name,
+      rootPath: "",
+      ...(plugin.builtin ? { builtin: true } : {}),
+      enabled: plugin.enabled,
+      auditStatus: plugin.auditStatus,
+      manifestProblem: null,
+      mcpValidation: null,
+      mcpServers: [],
+      skills: plugin.skills
+        .filter((skill) => !skill.filePath || !sanitize.isIgnored(skill.filePath))
+        .map((skill) => ({ name: sanitize.name(skill.name), description: "", content: "", filePath: "" })),
+      skillReports: (plugin.skillReports ?? []).map(report),
+      reports: (plugin.reports ?? []).map(report),
+    });
+  }
+  return { plugins, privateCount, hiddenServerIds };
+}
+
+function projectServers(
+  servers: readonly McpServerDiagnostic[],
+  hiddenServerIds: ReadonlySet<string>,
+  sanitize: ModelSanitizer,
+): McpServerDiagnostic[] {
+  return servers
+    .filter((server) => !hiddenServerIds.has(server.serverId))
+    .map((server) => ({
+      serverId: "",
+      serverName: sanitize.name(server.serverName),
+      url: sanitize.scrub(hostOnly(server.url)),
+      status: server.status,
+      ...(server.status === "error" ? { error: failure(server.error, server.errorCategory) } : {}),
+      authType: server.authType,
+      approval: server.approval,
+      checkedAt: server.checkedAt,
+      toolCount: server.toolCount,
+      remoteToolCount: server.remoteToolCount,
+      toolNames: [],
+      hiddenToolNames: (server.hiddenToolNames ?? []).map((tool) => sanitize.name(tool)),
+      ...(server.oauth
+        ? {
+            oauth: {
+              hasAccessToken: server.oauth.hasAccessToken,
+              hasRefreshToken: server.oauth.hasRefreshToken,
+              expiresAt: server.oauth.expiresAt,
+              // The server writes the scope; that one is set is enough here.
+              scope: server.oauth.scope ? "(set)" : "",
+              authorizationServer: server.oauth.authorizationServer && sanitize.scrub(hostOnly(server.oauth.authorizationServer)),
+            },
+          }
+        : {}),
+    }));
+}
+
+function projectLostProfile(raw: string | undefined, sanitize: ModelSanitizer): string | undefined {
+  // A profile name can hold a quote, and this sentence has only one name in it.
+  return raw && raw.replace(/"([\s\S]+)"/, (_all, name: string) => `"${sanitize.name(name)}"`);
+}
+
+/** The input with only what the model may read. It names each field, so a new one stays out until someone adds it here. */
+function forModel(input: DoctorInput, plugins: LoadedPlugin[], mcpServers: McpServerDiagnostic[], sanitize: ModelSanitizer): DoctorInput {
+  const { diagnostics: d, catalog } = input;
+  return {
+    plugins,
+    pluginsFolder: sanitize.name(input.pluginsFolder),
+    lostProfile: projectLostProfile(input.lostProfile, sanitize),
+    catalog: {
+      fetchedAt: catalog.fetchedAt,
+      outdated: catalog.outdated,
+      models: catalog.models,
+      failedAttempts: catalog.failedAttempts,
+      lastError: catalog.lastError === null ? null : failure(catalog.lastError),
+    },
+    sessionCostUsd: input.sessionCostUsd,
+    subagentCostUsd: input.subagentCostUsd,
+    priceUnknown: input.priceUnknown,
+    hasApiKey: input.hasApiKey,
+    builtinSkillNames: input.builtinSkillNames,
+    deprecations: input.deprecations?.map((entry) => ({
+      id: entry.id,
+      what: sanitize.scrub(entry.what),
+      replacement: entry.replacement && sanitize.scrub(entry.replacement),
+      removeIn: entry.removeIn,
+    })),
+    capabilities: input.capabilities,
+    experimentsOn: input.experimentsOn?.map((label) => sanitize.scrub(label)),
+    now: input.now,
+    diagnostics: {
+      session: { id: null, path: null, name: null, messageCount: d.session.messageCount },
+      provider: d.provider,
+      model: sanitize.name(d.model),
+      contextWindow: d.contextWindow,
+      thinkingLevel: d.thinkingLevel,
+      mode: d.mode,
+      approval: d.approval,
+      tools: [],
+      resources: { ...d.resources, mcpServers },
+      observability: d.observability,
+      // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
+      state: { ...d.state, lastError: null },
+      recentEvents: [],
+    },
+  };
+}
+
+export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
+  const sanitize = createSanitizer(input, options);
+  const { plugins, privateCount, hiddenServerIds } = projectPlugins(input, sanitize);
+  const servers = projectServers(input.diagnostics.resources.mcpServers, hiddenServerIds, sanitize);
+  const report = buildDoctorReport(forModel(input, plugins, servers, sanitize));
+  const rows = (entries: ReadonlyArray<[string, string]>): string[] =>
+    entries.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")).map(([key, text]) => `- ${key}: ${text}`);
 
   const lines = [
     report.problems.length === 0 ? "Status: no problems found." : `Status: ${report.problems.length} problem(s).`,
-    ...report.problems.map((problem) => `- ${problem.severity}: ${value(problem.text)} Fix: ${value(problem.fix)}`),
+    ...report.problems.map((problem) => `- ${problem.severity}: ${problem.text} Fix: ${problem.fix}`),
     "",
     `Plugins and MCP servers as loaded at ${options.loadedAt ?? "(not loaded yet)"}. They load again when the user sends the next message, so a fix shows then, not in this turn.`,
     "The error of an earlier message and the full error text of a server are not in this report. The chat and /doctor show them to the user, so ask for them if you need them.",
     "",
     "## Overview",
     ...rows(report.essentials),
-    ...report.notes.map((note) => `- Note: ${value(note)}`),
-    ...(privatePlugins > 0 ? [`- Note: ${privatePlugins} agent plugin(s) in an ignored folder are not shown.`] : []),
+    ...report.notes.map((note) => `- Note: ${note}`),
+    ...(privateCount > 0 ? [`- Note: ${privateCount} agent plugin(s) in an ignored folder are not shown.`] : []),
   ];
   // Before the details: the tool cuts a long report at its end.
   const hidden = servers.filter((server) => server.hiddenToolNames?.length);
   if (hidden.length > 0) {
-    // Each name on its own: one value is cut at a length that a large server's list passes.
-    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${value(visible(server.serverName))}: ${(server.hiddenToolNames ?? []).map((name) => value(visible(name))).join(", ")}`));
+    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${server.serverName}: ${server.hiddenToolNames?.join(", ")}`));
   }
-  for (const section of sections) lines.push("", `## ${section.title} (${value(section.summary)})`, ...rows(section.rows));
+  for (const section of report.sections) {
+    if (!SKIPPED_SECTIONS.has(section.title)) lines.push("", `## ${section.title} (${section.summary})`, ...rows(section.rows));
+  }
   return lines.join("\n");
-}
-
-/**
- * The loader names a skill it skipped as `skills/<name>/SKILL.md`; an ignored
- * one still counts, but has no name. A YAML error quotes lines of the file, so
- * only its position stays.
- */
-function skillReportForModel(item: PluginReportItem, rootPath: string, isIgnored: IgnoreMatcher): PluginReportItem {
-  const file = /^skills\/[^/]+\/SKILL\.md/.exec(item.message)?.[0];
-  if (file && isIgnored(`${rootPath}/${file}`)) return { ...item, message: "a skill with an ignored path did not load." };
-  // The text of withBuiltinPackage in src/plugins/builtin-package.ts.
-  const leftover = /^The folder (.+) is a leftover/.exec(item.message)?.[1];
-  if (leftover && isIgnored(leftover)) return { ...item, message: item.message.replace(leftover, PRIVATE_PATH) };
-  const problem = "frontmatter is not valid YAML";
-  const start = item.message.indexOf(`${problem} (`);
-  if (start < 0) return item;
-  const position = / at line \d+, column \d+/.exec(item.message.slice(start))?.[0] ?? "";
-  return { ...item, message: `${item.message.slice(0, start)}${problem}${position}. Skill skipped.` };
 }
 
 /** Enough for every spelling a person or a server writes; a hostile one must not loop for long. */

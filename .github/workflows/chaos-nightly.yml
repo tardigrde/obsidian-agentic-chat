@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       issues: read
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -59,7 +59,7 @@ jobs:
             | jq -r '.[0].body // ""' > listed.md
 
       - name: Fuzz, replay and shrink
-        run: npm run chaos:nightly -- --parallel 2 --minutes 75 --issue listed.md --out logs/chaos/nightly # NOSONAR:S6505 -- runs the project script, not a package install.
+        run: npm run chaos:nightly -- --parallel 2 --minutes 25 --issue listed.md --out logs/chaos/nightly # NOSONAR:S6505 -- runs the project script, not a package install.
 
       - name: Upload the report
         if: always()

@@ -346,6 +346,18 @@ describe("session-bound waiting queue (G7)", () => {
     expect(attempts).toBe(2);
     expect(paths).toEqual(["sessions/a.jsonl", "sessions/a.jsonl"]);
   });
+
+  it("does not fall back to the active session when markDelivered sees an unbound report", async () => {
+    const marked: Array<string | null | undefined> = [];
+    const h = harness({
+      activeSessionPath: () => "sessions/other.jsonl",
+      markDelivered: async (_message, sessionPath) => {
+        marked.push(sessionPath);
+      },
+    });
+    await h.delivery.markDelivered(subagentReportMessage(report("done", "sa-unbound")));
+    expect(marked).toEqual([]);
+  });
 });
 
 describe("subagent report format", () => {

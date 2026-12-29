@@ -15,7 +15,7 @@
     "config/**/*.{mjs,mts,ts}"
   ],
   "project": [
-    "src/**/*.{ts,svelte}",
+    "src/**/*.ts",
     "!src/vendor/**",
     "scripts/**/*.{ts,mjs}",
     "test/**/*.ts",

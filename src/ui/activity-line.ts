@@ -242,6 +242,11 @@ export class ActivityLine {
     this.refresh();
   }
 
+  /** Whether this segment holds a step that is still waiting for its result. */
+  isStepRunning(id: string): boolean {
+    return this.steps.get(id)?.status === "running";
+  }
+
   endStep(id: string, result: string, isError: boolean, resultObject?: unknown): void {
     const step = this.steps.get(id);
     if (!step) return;

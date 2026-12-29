@@ -301,7 +301,8 @@
         "src/privacy/**",
         "src/utils/**",
         "src/types/**",
-        "src/constants.ts"
+        "src/constants.ts",
+        "test/e2e/scenarios/**"
       ],
       "needs": {
         "display": false,
@@ -326,7 +327,9 @@
         "test/e2e/support/**",
         "config/wdio.conf.mts",
         "scripts/run-e2e.ts",
-        "scripts/build-e2e.mjs"
+        "scripts/build-e2e.mjs",
+        "scripts/e2e-ports.ts",
+        "scripts/lib/x-server.mjs"
       ],
       "needs": {
         "display": true,
@@ -356,9 +359,14 @@
         "src/settings*.ts",
         "styles.css",
         "test/e2e/specs/**",
+        "test/e2e/scenarios/**",
         "test/e2e/support/**",
+        "test/support/**",
         "config/wdio.conf.mts",
-        "scripts/run-e2e.ts"
+        "scripts/run-e2e.ts",
+        "scripts/build-e2e.mjs",
+        "scripts/e2e-ports.ts",
+        "scripts/lib/x-server.mjs"
       ],
       "needs": {
         "display": true,
@@ -380,7 +388,15 @@
         "src/ui/**",
         "styles.css",
         "test/e2e/specs/mobile-viewport.e2e.ts",
-        "scripts/run-e2e-mobile.mjs"
+        "test/e2e/specs/acceptance.e2e.ts",
+        "test/e2e/scenarios/**",
+        "test/e2e/support/**",
+        "test/support/**",
+        "config/wdio.conf.mts",
+        "scripts/run-e2e.ts",
+        "scripts/build-e2e.mjs",
+        "scripts/e2e-ports.ts",
+        "scripts/lib/x-server.mjs"
       ],
       "needs": {
         "display": true,
@@ -404,7 +420,13 @@
         "scripts/run-agentic-evals.ts",
         "scripts/run-dogfood-e2e.ts",
         "scripts/dogfood-core.ts",
-        "test/e2e/dogfood/**"
+        "scripts/run-e2e.ts",
+        "scripts/build-e2e.mjs",
+        "scripts/e2e-ports.ts",
+        "scripts/lib/x-server.mjs",
+        "config/wdio.dogfood.conf.mts",
+        "test/e2e/dogfood/**",
+        "test/e2e/support/**"
       ],
       "needs": {
         "display": true,
@@ -465,6 +487,8 @@
         "test/evals/decisions/*.eval.json"
       ],
       "triggers": [
+        "src/agent/auto-*.ts",
+        "src/privacy/redaction.ts",
         "test/evals/decisions/**",
         "scripts/run-decision-evals.ts",
         "scripts/eval/decision-core.ts"

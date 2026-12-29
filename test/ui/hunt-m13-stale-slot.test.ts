@@ -43,6 +43,7 @@ describe("M13 failed slash leaves a stale slot; next steered bubble vanishes", (
       renderInfoMessage: vi.fn(),
       showServiceError: vi.fn(),
       service: {
+        initialize: async () => {},
         getSkills: () => [{ name: "Review", description: "Review code" }],
         // Error plan (unknown skill): sets the service error, sends no prompt,
         // so no user message_end ever arrives for the bubble above.

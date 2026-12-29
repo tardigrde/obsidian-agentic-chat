@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
 import { assertChaosModel, decideStop, readsUsage, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
@@ -59,8 +59,6 @@ import {
   sentTwice,
 } from "../../../scripts/chaos/oracles";
 import { controlKey, fuzzDecision, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
-import { leastCovered, ranOffsets, readSourceCoverage, type SourceCoverage, type V8Coverage } from "../../../scripts/chaos/coverage";
-import { coverageStalled, percent, type RunMetrics } from "../../../scripts/chaos/metrics";
 import { SLASH_COMMANDS } from "../../../src/ui/commands";
 import { DriverHang, withHangTimeout } from "../../../scripts/chaos/hang-timeout";
 import { llmHeaders } from "../../../scripts/chaos/llm-provider";
@@ -102,7 +100,6 @@ export type ExplorerOutcome = {
     summary?: string;
   };
   plugin: { tokens: number; cost: number; assistantMessages: number; models: string[] };
-  metrics: RunMetrics;
 };
 
 export type ExplorerContext = {
@@ -140,10 +137,8 @@ const PROTECTED_KEY = /provider|model|baseurl|apikey/i;
 const AFTER_ACTION_MS = 60;
 /** The page counts as settled after this long without a change. */
 const QUIET_MS = 120;
-/** Steps between two coverage samples; each one costs about as much as one step. */
 /** A redraw undoes what only the first drawing got wrong, so it must not run on every step. */
 const REDRAW_EVERY = 3;
-const COVERAGE_EVERY = 20;
 /** A user edit can reach the vault this long after the step (the editor saves late). */
 const USER_EDIT_MS = 5_000;
 
@@ -676,44 +671,6 @@ export function resolveCharter(plan: ChaosPlan): string {
   return plan.charter?.trim() || BUILTIN_CHARTERS.broad;
 }
 
-// Coverage
-
-/** Which plugin functions ran, summed over the run. V8 gives only what is new since the last sample. */
-class CoverageProbe {
-  private readonly ran = new Set<number>();
-  private on = false;
-  readonly curve: Array<{ step: number; run: number }> = [];
-
-  async start(): Promise<void> {
-    try {
-      await browser.sendCommandAndGetResult("Profiler.enable", {});
-      await browser.sendCommandAndGetResult("Profiler.startPreciseCoverage", { callCount: false, detailed: false });
-      this.on = true;
-    } catch {
-      // Coverage is extra evidence; the run goes on without it.
-    }
-  }
-
-  async sample(step: number): Promise<void> {
-    if (!this.on) return;
-    try {
-      const taken = (await browser.sendCommandAndGetResult("Profiler.takePreciseCoverage", {})) as unknown as V8Coverage;
-      for (const offset of ranOffsets(taken)) this.ran.add(offset);
-      this.curve.push({ step, run: this.ran.size });
-    } catch {
-      this.on = false;
-    }
-  }
-
-  bySource(): SourceCoverage | undefined {
-    try {
-      return readSourceCoverage([...this.ran], "main.js", "main.js.map");
-    } catch {
-      return undefined;
-    }
-  }
-}
-
 // Loop
 
 /** Where the next action comes from. */
@@ -725,13 +682,11 @@ type Choice = { decision: ExplorerDecision; by: "model" | "plan" | "fuzz" | "rep
 class ExplorerRun {
   private readonly outcome: ExplorerOutcome;
   private readonly oracles = new OracleLog();
-  private readonly coverage = new CoverageProbe();
   private readonly rng: Rng;
   private readonly tickDraw: (at: number) => number;
   private readonly history: StepRecord[] = [];
   private readonly allSteps: StepRecord[] = [];
   private readonly tried = new Set<string>();
-  private readonly seen = new Set<string>();
   private readonly commandsUsed = new Set<string>();
   private readonly slashUsed = new Set<string>();
   private commands: string[] = [];
@@ -753,6 +708,7 @@ class ExplorerRun {
   private approvalWasOpen = false;
   private previous: { action: ExplorerAction; vault: VaultState } | undefined;
   private lastUserEdit = 0;
+  private lastActionStartedAt = Date.now();
   /** Every text put in the composer or sent: what a message of the user's may hold. */
   private readonly typed: string[] = [];
   private denied = new Map<string, number>();
@@ -761,8 +717,6 @@ class ExplorerRun {
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
   private inFlight: Array<{ text: string; key: string }> = [];
   private chatKey = "";
-  private hint = "";
-  private modelMs = 0;
 
   constructor(
     private readonly context: ExplorerContext,
@@ -779,7 +733,6 @@ class ExplorerRun {
       tokens: 0,
       explorer: { charter: resolveCharter(plan), model: plan.model, replay: Boolean(replay), calls: 0, tokens: 0, cost: 0, invalidReplies: 0 },
       plugin: { tokens: 0, cost: 0, assistantMessages: 0, models: [] },
-      metrics: {} as RunMetrics,
     };
   }
 
@@ -787,7 +740,6 @@ class ExplorerRun {
     this.commands = await pluginCommands().catch(() => []);
     this.system = explorerSystemPrompt(this.commands);
     this.expected = (await readApp()).guarded;
-    await this.coverage.start();
     for (let step = 1; !this.shouldStop(); step += 1) if (!(await this.step(step))) break;
     await this.finish();
     return this.outcome;
@@ -838,6 +790,7 @@ class ExplorerRun {
     await append(context.outDir, "explorer-decisions.jsonl", { step: at, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
 
     this.noteUse(decision, element);
+    this.lastActionStartedAt = Date.now();
     const done = await this.act(id, decision, summary, by);
     if (!done) return false;
     const record = { step, summary, outcome: done.text };
@@ -852,7 +805,6 @@ class ExplorerRun {
     if (at % 10 === 0) await this.checkSessions(id);
     if (at % REDRAW_EVERY === 0) await this.checkRedraw(id);
     await this.checkRequests(id);
-    if (at % COVERAGE_EVERY === 0) await this.steer(step);
     if (readsUsage({ live: context.plan.live, byModel: by === "model", step })) await this.refreshUsage();
     await append(context.outDir, "action-log.jsonl", {
       t: elapsed(context),
@@ -929,10 +881,11 @@ class ExplorerRun {
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
     await this.checkInFlight(id, observation.chat);
-    this.denied = new Map(Object.entries(app.perTool).flatMap(([tool, policy]) => (policy === "deny" ? [[tool, this.denied.get(tool) ?? Date.now()] as const] : [])));
+    const since = this.lastActionStartedAt;
+    this.denied = new Map(Object.entries(app.perTool).flatMap(([tool, policy]) => (policy === "deny" ? [[tool, this.denied.get(tool) ?? since] as const] : [])));
     if (this.denied.size > 0) found.push(...this.oracles.fresh(deniedRan(await sessionTexts(this.context), this.denied)));
     const rules = app.mode === "safe" ? JSON.stringify(app.perTool) : undefined;
-    if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since: Date.now() };
+    if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since };
     const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
     // Only a changed file makes the log worth reading.
     if (this.safe && this.previous && JSON.stringify(this.previous.vault.files) !== JSON.stringify(vault.files)) {
@@ -959,9 +912,6 @@ class ExplorerRun {
     const guard = await guardSettings(this.expected, app.guarded).catch(() => undefined);
     if (guard) observation.signals.push(guard);
     observation.notTried = this.notTried();
-    for (const window of observation.windows) {
-      for (const element of window.elements) if (OUR_REGIONS.has(element.region)) this.seen.add(controlKey(element));
-    }
     return found.length;
   }
 
@@ -971,7 +921,6 @@ class ExplorerRun {
     return [
       ...(commands.length > 0 ? [`commands ${commands.join(" ")}`] : []),
       ...(slash.length > 0 ? [`slash ${slash.map((name) => `/${name}`).join(" ")}`] : []),
-      ...(this.hint ? [this.hint] : []),
     ];
   }
 
@@ -1026,7 +975,6 @@ class ExplorerRun {
     const { explorer } = this.outcome;
     for (this.invalid = 0; this.invalid < MAX_INVALID_REPLIES; this.invalid += 1) {
       const thinking = this.invalid > 0 || needsThought({ call: explorer.calls, ...this.askModel });
-      const startedAt = Date.now();
       try {
         const reply = await chatComplete({
           baseUrl: plan.baseUrl,
@@ -1068,15 +1016,13 @@ class ExplorerRun {
       } catch (error) {
         this.outcome.stopReason = `explorer-error: ${this.redact(message(error))}`;
         return undefined;
-      } finally {
-        this.modelMs += Date.now() - startedAt;
       }
     }
     this.outcome.stopReason = "explorer-invalid-replies";
     return undefined;
   }
 
-  /** Remember what this run has used, for the prompt, the random user, and the scoreboard. */
+  /** Remember what this run has used, for the prompt and the random user. */
   private noteUse(decision: ExplorerDecision, element: UiElement | undefined): void {
     if (element && OUR_REGIONS.has(element.region)) this.tried.add(controlKey(element));
     if (decision.action === "command") this.commandsUsed.add(decision.id);
@@ -1263,20 +1209,6 @@ class ExplorerRun {
     for (const lost of (await this.context.lostKept?.()) ?? []) this.report(id, { severity: "S1", oracle: "session-data", message: lost });
   }
 
-  /** Sample the coverage, and point the explorer at code that has not run. */
-  private async steer(step: number): Promise<void> {
-    await focusMain();
-    await this.coverage.sample(step);
-    if (this.replay || this.context.plan.mode === "fuzz") return;
-    const source = this.coverage.bySource();
-    if (!source) return;
-    const cold = leastCovered({ ...source, files: source.files.filter((row) => row.file.startsWith("src/ui/") || row.file.startsWith("src/settings")) }, 8);
-    this.hint = `code not reached yet: ${cold.map((row) => `${row.file.replace(/^src\//, "")} (${percent(row.run, row.total)})`).join(", ")}`;
-    if (coverageStalled(this.coverage.curve)) {
-      this.signals.push("the last steps ran almost no new plugin code: leave this surface, and go to a control, command, or page you have not used");
-    }
-  }
-
   private async refreshUsage(): Promise<void> {
     const { outcome, context } = this;
     const usage = sumSessionUsage(await sessionTexts(context));
@@ -1296,36 +1228,13 @@ class ExplorerRun {
   }
 
   private async finish(): Promise<void> {
-    const { outcome, context } = this;
+    const { outcome } = this;
     await this.checkSessions("end");
     // A hung Obsidian would hang these WebDriver calls too.
     if (outcome.stopReason !== "obsidian-unresponsive") {
       await this.refreshUsage().catch(() => undefined);
       await focusMain().catch(() => undefined);
-      await this.coverage.sample(outcome.steps.length);
     }
-    const seconds = (Date.now() - context.startedAt) / 1000;
-    const source = this.coverage.bySource();
-    const findings: Record<string, number> = {};
-    for (const finding of outcome.findings) findings[finding.source] = (findings[finding.source] ?? 0) + 1;
-    const steps = outcome.steps.length;
-    outcome.metrics = {
-      steps,
-      failedSteps: outcome.steps.filter((step) => step.status === "failed").length,
-      seconds: Math.round(seconds * 10) / 10,
-      stepsPerMinute: Math.round((steps / Math.max(1, seconds)) * 600) / 10,
-      modelSeconds: Math.round(this.modelMs / 100) / 10,
-      appSeconds: Math.round(seconds * 10 - this.modelMs / 100) / 10,
-      modelCalls: outcome.explorer.calls,
-      stepsPerModelCall: outcome.explorer.calls > 0 ? Math.round((steps / outcome.explorer.calls) * 10) / 10 : 0,
-      controlsSeen: new Set([...this.seen, ...this.tried]).size,
-      controlsUsed: this.tried.size,
-      commandsUsed: [...this.commandsUsed].sort((a, b) => a.localeCompare(b)),
-      slashUsed: [...this.slashUsed].sort((a, b) => a.localeCompare(b)),
-      ...(source ? { code: { run: source.run, total: source.total, least: leastCovered(source), curve: this.coverage.curve } } : {}),
-      findings,
-    };
-    if (context.outDir && source) await writeFile(path.join(context.outDir, "coverage.json"), `${JSON.stringify(source, null, 2)}\n`);
   }
 }
 

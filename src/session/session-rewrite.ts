@@ -159,9 +159,11 @@ function buildRewoundEntries(input: RewriteInput, index: number): RewriteResult 
   return { rebuilt, parentId };
 }
 
-/** A compaction record of a cut turn stays for the audit log, but draws no card. */
+/** Compaction and approval audit records of cut turns stay for billing/audit, but no longer count as active transcript state. */
 function markRewound(entry: NonHeaderEntry): NonHeaderEntry {
-  return entry.type === "action_audit" && entry.event.category === "compaction" ? { ...entry, rewound: true } : entry;
+  return entry.type === "action_audit" && (entry.event.category === "compaction" || entry.event.category === "approval")
+    ? { ...entry, rewound: true }
+    : entry;
 }
 
 function appendPending(

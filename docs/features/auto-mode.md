@@ -50,17 +50,19 @@ endpoints with zero data retention.
 
 | Sent | Not sent |
 |---|---|
-| Your messages in this chat, and the replies you answered (a message you send while the agent works answers none) | The text of notes you attach: the file name only |
+| Your messages in this chat (including answers to questions and any reason you wrote when denying a card), and the replies you answered (a message you send while the agent works answers none) | The text of notes you attach: the vault path only |
 | The change that waits, with its full text | The text of notes the agent read |
-| Recent steps: tool names, file names, and arguments | Results of MCP tools |
+| Recent steps: tool names, vault file paths, and arguments | Results of MCP tools |
 | Text from web pages and web searches | The text of earlier changes, and the lines a vault search found |
 
 E-mail addresses are replaced by `<email 1>`, `<email 2>` before they are sent.
 Private text can still go out in the waiting change, in what you type or paste, and
 in a reply that quotes a note.
 
-Messages longer than 64,000 characters in total, or one change longer than that,
-are not checked. You get the card, and it says why.
+Only the 10 most recent steps (plus any denied steps and steps touching the same
+file) are included. Chats whose user messages exceed 64,000 characters, whose
+combined Auto payload exceeds 200,000 characters, or where one waiting change
+exceeds 64,000 characters, are not checked. You get the card, and it says why.
 
 ## Limits
 

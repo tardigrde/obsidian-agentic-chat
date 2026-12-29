@@ -19,7 +19,8 @@ import { apiKeyForModel, keyHeaders } from "../profile-settings";
 import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
-import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
+import { markRejectedField, rejectedFieldsOf, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
+import type { ProfiledModel } from "../llm/models";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -261,7 +262,7 @@ export class AgentStreamRuntime {
       streamOptions.onPayload = async (payload, payloadModel) => {
         const next = (await onPayload?.(payload, payloadModel)) ?? payload;
         if (typeof next === "object" && next !== null) seenPayload.keys = new Set(Object.keys(next));
-        return withoutRejectedFields(next, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api);
+        return withoutRejectedFields(next, rejectedFieldsOf(model), model.api);
       };
       // A configured proxy carries every remote model request (OpenRouter,
       // self-hosted gateways, and a remote Ollama URL); noProxy keeps a local
@@ -311,16 +312,16 @@ export class AgentStreamRuntime {
     let attempt = 0;
     for (;;) {
       // What was known when this attempt left: a parallel turn may learn the refused field while it flies.
-      const known = new Set(rejectedFields(model.provider, model.baseUrl, model.id, model.api));
+      const known = new Set(rejectedFieldsOf(model));
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer, report);
       const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, known, signal, seenPayload.keys);
       if (!plan) {
         if (attempt > 0 && !outcome.hadContent) report?.(undefined);
-        this.finishAttempt(outer, outcome, model, signal);
+        this.finishAttempt(outer, outcome, model, signal, streamOptions.apiKey);
         return;
       }
       if (!plan.free) report?.(`${retryReason(plan.classified)}, retry ${attempt + 1} of ${maxRetries}`);
-      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) {
+      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal, streamOptions.apiKey))) {
         report?.(undefined);
         return;
       }
@@ -379,7 +380,7 @@ export class AgentStreamRuntime {
         }
         const eventError = eventErrorMessage(event);
         // Nothing classifies an attempt that showed content, so its error is cut on the way out.
-        if (hadContent) for (const held of buffered.splice(0)) outer.push(shortenEventError(held) as never);
+        if (hadContent) for (const held of buffered.splice(0)) outer.push(shortenEventError(held, streamOptions.apiKey) as never);
         if (eventError !== undefined) errorMessage = eventError;
       }
       const result = await attemptTimer.bounded(inner.result());
@@ -394,7 +395,7 @@ export class AgentStreamRuntime {
         return { kind: "threw", buffered, hadContent, classified, errorMessage: error.message, retryAfterMs };
       }
       const classified = timeoutAbortAsTransient(classifyError(error), signal);
-      return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message), retryAfterMs };
+      return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message, streamOptions.apiKey), retryAfterMs };
     } finally {
       attemptTimer.clear();
     }
@@ -436,7 +437,7 @@ export class AgentStreamRuntime {
         : rejectedFieldIn(classified, known, model.api, payloadKeys);
     if (field) {
       // Retry at once without it, and leave it out for this model from now on.
-      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field);
+      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field, (model as ProfiledModel).profileId);
       if (first && field === RESPONSES_REASONING_TOKEN) this.onRejectedField?.(model, field);
       return { classified, delay: 0, free: true };
     }
@@ -451,16 +452,17 @@ export class AgentStreamRuntime {
     outcome: StreamAttemptOutcome,
     model: Model<Api>,
     signal?: AbortSignal,
+    apiKey?: string,
   ): void {
     // Only now: the retry decision reads the whole body (it can name a refused field late).
-    for (const event of outcome.buffered) outer.push(shortenEventError(event) as never);
+    for (const event of outcome.buffered) outer.push(shortenEventError(event, apiKey) as never);
     if (outcome.kind === "result") {
-      if (outcome.result.errorMessage) outcome.result.errorMessage = shortProviderError(outcome.result.errorMessage);
+      if (outcome.result.errorMessage) outcome.result.errorMessage = shortProviderError(outcome.result.errorMessage, apiKey);
       outer.end(outcome.result);
       return;
     }
     const reason = signal?.aborted || outcome.classified.class === "aborted" ? "aborted" : "error";
-    pushStreamError(outer, model, reason, outcome.errorMessage);
+    pushStreamError(outer, model, reason, shortProviderError(outcome.errorMessage, apiKey));
   }
 
   private async delayBeforeRetry(
@@ -471,8 +473,10 @@ export class AgentStreamRuntime {
     outer: AssistantMessageEventStream,
     model: Model<Api>,
     signal?: AbortSignal,
+    apiKey?: string,
   ): Promise<boolean> {
-    console.warn(`Agentic Chat: model stream ${plan.classified.class} (attempt ${attempt + 1}/${maxRetries}) retrying in ${plan.delay}ms: ${plan.classified.message.slice(0, 200)}`);
+    const safeMessage = shortProviderError(plan.classified.message, apiKey).slice(0, 200);
+    console.warn(`Agentic Chat: model stream ${plan.classified.class} (attempt ${attempt + 1}/${maxRetries}) retrying in ${plan.delay}ms: ${safeMessage}`);
     return this.sleepOrAbort(outcome.buffered, outer, model, plan.delay, signal);
   }
 

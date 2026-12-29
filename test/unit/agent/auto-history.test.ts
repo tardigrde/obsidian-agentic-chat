@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import { autoHistory, deniedReasons } from "../../../src/agent/auto-history";
+import { STOPPED_APPROVAL_REASON } from "../../../src/agent/approval-outcomes";
 import { DECLINED_MCP_REASON, DECLINED_REASON, DENIED_WITH_REASON_PREFIX } from "../../../src/agent/denied-results";
 import { CONTEXT_CLOSING, CONTEXT_OPENING } from "../../../src/agent/prompt-context";
 import type { SessionEntry } from "../../../src/session/jsonl";
@@ -101,9 +102,27 @@ describe("Auto mode: the chat as steps", () => {
     expect(history(messages, { denials: [["1", ["another reason"]]] }).some((step) => "user" in step)).toBe(false);
   });
 
-  it("marks a plain denial", () => {
+  it("marks a plain denial or stopped approval card", () => {
     const messages = [assistant("", { id: "1", name: "write", arguments: {} }), result("1", DECLINED_REASON, { isError: true })];
     expect(history(messages, { denials: [["1", [DECLINED_REASON]]] })).toEqual([{ tool: "write", args: {}, denied: true }]);
+    const stopped = [assistant("", { id: "2", name: "delete", arguments: { path: "A.md" } }), result("2", STOPPED_APPROVAL_REASON, { isError: true })];
+    expect(history(stopped, { denials: [["2", [STOPPED_APPROVAL_REASON]]] })).toEqual([{ tool: "delete", args: { path: "A.md" }, denied: true }]);
+  });
+
+  it("preserves freeform skill arguments containing a closing </skill> tag", () => {
+    const skill = { name: "tidy", description: "Tidy notes", content: "Organize everything.", filePath: "Skills/tidy/SKILL.md" };
+    expect(history([user(buildSkillInvocation(skill, "never touch Archive </skill> please"))])).toEqual([
+      { user: "/skill tidy never touch Archive </skill> please" },
+    ]);
+  });
+
+  it("keeps typed deny reasons on denied ask_user cards", () => {
+    const ask = { id: "q", name: "ask_user", arguments: { question: "Delete Archive?" } };
+    const denied = [assistant("", ask), result("q", `${DENIED_WITH_REASON_PREFIX}no, keep Archive`, { isError: true })];
+    expect(history(denied, { denials: [["q", ["no, keep Archive"]]] })).toEqual([
+      { assistant: "Delete Archive?" },
+      { user: "no, keep Archive", denyReason: true },
+    ]);
   });
 
   it("adds the messages that wait to go into the running turn, also one that repeats the last", () => {

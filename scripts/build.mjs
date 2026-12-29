@@ -3,7 +3,6 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { svelteEsbuild } from "./lib/svelte-plugin.mjs";
 
 const banner = `/*
 Bundled build of the Agentic Chat plugin.
@@ -161,7 +160,7 @@ const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ["src/main.ts"],
   bundle: true,
-  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate, codemodeWorkerSource, svelteEsbuild({ production })],
+  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate, codemodeWorkerSource],
   external: [
     "obsidian",
     "electron",

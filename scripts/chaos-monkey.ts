@@ -24,13 +24,11 @@ import {
   selectMode,
   type ChaosMode,
   type ChaosPlan,
+  evidenceMarks,
   runVerdict,
 } from "./chaos/monkey-core";
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
 import { holdSleepInhibit } from "./eval/run-loop";
-import { mineRun } from "./chaos/mine";
-import { evidenceMarks } from "./chaos/miner-core";
-import { scoreboard, type RunMetrics } from "./chaos/metrics";
 import { FAULT_WORDS, startFaultProxy } from "./chaos/fault-proxy";
 import { preflightProvider } from "./chaos/preflight";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
@@ -98,7 +96,6 @@ type Options = {
   untilFinding?: string[];
   noRecord: boolean;
   allowAnyModel: boolean;
-  noMine: boolean;
   faults: boolean;
   /** Decides every random choice of `--mode fuzz`. */
   seed: number;
@@ -130,7 +127,6 @@ type ReportDriver = {
   clock?: { startedAt: number; finishedAt: number };
   explorer?: { charter: string; model: string; replay: boolean; calls: number; tokens: number; cost: number; invalidReplies: number; summary?: string };
   plugin?: { tokens: number; cost: number; assistantMessages: number; models: string[] };
-  metrics?: RunMetrics;
 };
 
 const CHAOS_SPEC = "test/e2e/chaos/chaos-monkey.e2e.ts";
@@ -224,7 +220,7 @@ function parseOptions(): Options {
   if (live && !pluginApiKey) {
     fail(
       llm.name === "opencode"
-        ? "--live --llm opencode still needs AGENTIC_CHAT_API_KEY (or AGENTIC_CHAT_API_KEY_FILE) for the plugin under test; the explorer and miner use the opencode CLI."
+        ? "--live --llm opencode still needs AGENTIC_CHAT_API_KEY (or AGENTIC_CHAT_API_KEY_FILE) for the plugin under test; the explorer uses the opencode CLI."
         : "--live needs AGENTIC_CHAT_API_KEY or AGENTIC_CHAT_API_KEY_FILE for the plugin under test.",
     );
   }
@@ -290,7 +286,6 @@ function parseOptions(): Options {
     untilFinding: readKnownFindings(readArg("--until-finding")),
     noRecord: hasFlag("--no-record"),
     allowAnyModel,
-    noMine: hasFlag("--no-mine"),
     faults: hasFlag("--faults"),
     seed,
     llm: llm.name,
@@ -440,13 +435,11 @@ async function writeReport(input: {
   result: RunResult;
   driver?: ReportDriver;
   actions: Array<Record<string, unknown>>;
-  minedCount?: number;
-  minerCost?: number;
 }): Promise<void> {
   const { options, outDir, result, driver, actions } = input;
   // A non-zero child exit means the harness did not complete cleanly, even if a
   // stale driver result claims PASS.
-  const verdict = runVerdict(result, driver?.verdict, input.minedCount);
+  const verdict = runVerdict(result, driver?.verdict);
   const steps = driver?.steps ?? [];
   const findings = driver?.findings ?? [];
   const stepRows =
@@ -482,8 +475,9 @@ async function writeReport(input: {
   const text = `# Chaos monkey: ${options.mode}
 
 - verdict: **${verdict}**
-- miner findings: ${input.minedCount ?? "not mined"} (unchecked leads; check them with \`npm run chaos:check -- <run folder>\`)
 - mode: \`${options.mode}\`
+- steps: ${steps.length} (${steps.filter((step) => step.status === "failed").length} failed)
+- findings: ${findings.length}
 - model calls: ${driver?.calls ?? 0}
 - ${options.mode === "explore" ? "tokens (real usage)" : "estimated tokens"}: ${driver?.tokens ?? 0}
 - stop reason: \`${driver?.stopReason ?? (result.timedOut ? "max-wall-time" : result.canceled ? "canceled" : "unknown")}\`
@@ -492,10 +486,6 @@ async function writeReport(input: {
 - duration: ${(durationMs / 1000).toFixed(1)}s
 - display: \`${result.display}\` ${options.size.width}x${options.size.height} @ ${options.fps}fps
 - exit: ${result.code}${result.failure ? ` (${redactSecrets(result.failure, [options.apiKey, options.pluginApiKey])})` : ""}
-
-## Scoreboard
-
-${driver?.metrics ? scoreboard(driver.metrics) : "No step loop ran."}
 
 ## Hard caps
 
@@ -543,19 +533,18 @@ ${logRows}
 - \`shots/\` screenshots and keyframes
 - \`action-log.jsonl\`
 - \`driver-result.json\`
-- \`metrics.json\`, \`coverage.json\` which functions of \`src/\` ran, per file
 - \`plan.json\`
 - \`vault-info.json\`
 - \`sessions/\` copied session JSONL when the plugin wrote it${
     options.mode === "explore"
-      ? "\n- `observations.jsonl` what the explorer saw at each step\n- `explorer-decisions.jsonl` recorded decisions; replay with `--replay <run>`\n- `findings.md`, `miner-report.json`, `issues/` mining output"
+      ? "\n- `observations.jsonl` what the explorer saw at each step\n- `explorer-decisions.jsonl` recorded decisions; replay with `--replay <run>`"
       : ""
   }
 `;
 
   await writeFile(path.join(outDir, "report.md"), text);
   // Under `verify -- explore`, the run's spend and folder go into its run-result.json.
-  const usd = (driver?.explorer?.cost ?? 0) + (driver?.plugin?.cost ?? 0) + (input.minerCost ?? 0);
+  const usd = (driver?.explorer?.cost ?? 0) + (driver?.plugin?.cost ?? 0);
   writeRunReport({ tokens: driver?.tokens ?? 0, usd, artifacts: [path.relative(process.cwd(), outDir)] });
 }
 
@@ -567,7 +556,7 @@ function explorerSection(options: Options, driver: ReportDriver | undefined): st
 ## Explorer
 
 - plugin endpoint: \`${options.pluginModel}\` (\`${options.pluginBaseUrl}\`, key from ${options.pluginKeySource})
-- explorer/miner endpoint: \`${options.llm}\` (\`${options.baseUrl}\`, key from ${options.keySource})
+- explorer endpoint: \`${options.llm}\` (\`${options.baseUrl}\`, key from ${options.keySource})
 - explorer model: \`${options.model}\`${options.replayFile ? ` (replay of \`${options.replayFile}\`)` : ""}
 - cost: $${((explorer?.cost ?? 0) + (plugin?.cost ?? 0)).toFixed(4)} explorer and plugin
 - explorer calls: ${explorer?.calls ?? 0}, tokens: ${explorer?.tokens ?? 0}, cost: $${(explorer?.cost ?? 0).toFixed(4)}, invalid replies: ${explorer?.invalidReplies ?? 0}
@@ -652,9 +641,8 @@ async function main(): Promise<void> {
     try {
       if (!options.noBuild) {
         process.stdout.write(`[chaos] building ${options.live ? "production" : "e2e"} bundle\n`);
-        const env = { AGENTIC_CHAT_SOURCEMAP: "1" }; // for the coverage; main.js stays the same
-        if (options.live) await run(process.execPath, ["scripts/build.mjs", "production"], { env });
-        else await run(process.execPath, ["scripts/build-e2e.mjs"], { env });
+        if (options.live) await run(process.execPath, ["scripts/build.mjs", "production"]);
+        else await run(process.execPath, ["scripts/build-e2e.mjs"]);
       }
       await installPlugin(vault);
       if (proxy) options.charter = `${options.charter ?? ""}\n\nThe provider fails on request. Put one of these words in a prompt: ${FAULT_WORDS}. Check what the chat shows each time.`;
@@ -761,7 +749,7 @@ async function main(): Promise<void> {
       process.stdout.write(`[chaos] display left running: ${result.display}\n`);
     }
 
-    // `chaos:all` frees the run slot here: the rest needs no display (H13).
+    // The rest of the report and frame extraction needs no display.
     process.stdout.write("[chaos] drive finished\n");
     const driver = await readJson<ReportDriver>(path.join(options.outDir, "driver-result.json"));
     const actions = await readActionLog(options.outDir);
@@ -773,49 +761,10 @@ async function main(): Promise<void> {
       await extractFrames(ffmpegPath, result.mp4, options.outDir, wanted).catch(() => undefined);
     }
 
-    let minedCount: number | undefined;
-    let minerCost: number | undefined;
-    if (
-      options.mode === "explore" &&
-      options.live &&
-      !options.noMine &&
-      (options.backend === "opencode" || options.apiKey) &&
-      driver
-    ) {
-      process.stdout.write("[chaos] mining the run\n");
-      try {
-        const mined = await mineRun({
-          runDir: options.outDir,
-          apiKey: options.apiKey ?? "",
-          baseUrl: options.baseUrl,
-          model: options.model,
-          llm: options.llm,
-          backend: options.backend,
-          redact: [options.pluginApiKey],
-        });
-        process.stdout.write(
-          `[chaos] mined: ${mined.report.findings.length} findings, ${mined.drafts.length} issue drafts, cost ${
-            options.backend === "opencode" ? "subscription" : `$${mined.cost.toFixed(4)}`
-          }\n`,
-        );
-        process.stdout.write(`[chaos] findings: ${path.join(options.outDir, "findings.md")}\n`);
-        minedCount = mined.report.findings.length;
-        minerCost = mined.cost;
-      } catch (error) {
-        console.error(
-          `[chaos] mining failed: ${redactSecrets(error instanceof Error ? error.message : String(error), [
-            options.apiKey,
-            options.pluginApiKey,
-          ])}`,
-        );
-        console.error(`[chaos] retry: npm run chaos:mine -- ${options.outDir}`);
-      }
-    }
-    await writeReport({ options, outDir: options.outDir, result, driver, actions, minedCount, minerCost });
+    await writeReport({ options, outDir: options.outDir, result, driver, actions });
 
     if (result.failure) console.error(`[chaos] ${redactSecrets(result.failure, [options.apiKey, options.pluginApiKey])}`);
     process.stdout.write(`[chaos] report: ${path.join(options.outDir, "report.md")}\n`);
-    if (driver?.metrics) process.stdout.write(`\n${scoreboard(driver.metrics)}\n\n`);
     if (existsSync(result.mp4)) process.stdout.write(`[chaos] video: ${result.mp4}\n`);
 
     if (signalState.canceled) process.exitCode = 130;

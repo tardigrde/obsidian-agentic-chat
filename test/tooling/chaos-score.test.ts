@@ -77,11 +77,15 @@ describe("chaos score", () => {
     expect(cleanVerdict({ steps: 30, findings: [] }, "x030", key)).toBe("caught");
     expect(cleanVerdict({ steps: 30, findings: [same] }, "x030", key)).toBe("also-on-clean");
     expect(cleanVerdict({ steps: 12, findings: [] }, "x030", key)).toBe("flaky");
+    expect(cleanVerdict({ steps: 0, findings: [] }, "end", key, 30)).toBe("flaky");
+    expect(cleanVerdict({ steps: 30, findings: [] }, "end", key, 30)).toBe("caught");
   });
 
-  it("gives the same key to a finding that names the run's own temp folder", () => {
+  it("gives the same key to a finding that names the run's own temp folder or session file", () => {
     const at = (folder: string) => findingKey({ source: "oracle:error", message: `boom @ file:///tmp/${folder}/vault/main.js:10` });
     expect(at("chaos-monkey-BCg8YM")).toBe(at("chaos-monkey-Y9fnen"));
+    const session = (name: string) => findingKey({ source: "oracle:error", message: `corrupt sessions/${name}.jsonl` });
+    expect(session("2026-04-19T10-00-00_abc123")).toBe(session("2026-04-19T11-22-33_xyz999"));
   });
 
   it("refuses a flag that has no value", () => {
@@ -103,7 +107,7 @@ describe("chaos score", () => {
     expect(plantRan(source, plant("p", { old: "ok()" }), ran)).toBe(true);
     expect(plantRan(source, plant("p", { old: "later()" }), ran)).toBe(false);
     expect(plantRan("const x = ok();", plant("p"), ran)).toBeUndefined();
-    expect(plantRan(source, plant("p", { path: "src/a.svelte" }), ran)).toBeUndefined();
+    expect(plantRan(source, plant("p", { path: "src/a.css" }), ran)).toBeUndefined();
   });
 
   it("keeps the committed set planted on real code", () => {

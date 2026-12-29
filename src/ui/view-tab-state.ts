@@ -38,6 +38,7 @@ export class SavedTabs {
    */
   private phase: "unread" | ViewTabState | "live" = "unread";
   private saved = "";
+  private generation = 0;
 
   constructor(private readonly deps: SavedTabsDeps) {}
 
@@ -50,14 +51,22 @@ export class SavedTabs {
     return typeof this.phase === "object";
   }
 
+  /** Clear restore state when the view closes so a reopened leaf can restore cleanly. */
+  reset(): void {
+    this.generation += 1;
+    this.phase = "unread";
+    this.saved = "";
+  }
+
   async load(state: unknown): Promise<void> {
     if (this.phase === "live") return;
+    const generation = this.generation;
     const stored = parseViewTabState(state, MAX_TABS);
     if (stored) this.phase = stored;
     try {
       if (stored) await this.deps.restore(stored);
     } finally {
-      this.phase = "live";
+      if (this.generation === generation) this.phase = "live";
     }
   }
 

@@ -2,9 +2,9 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { autoCanCheck, createAutoCheck } from "../../../src/agent/auto-check";
-import { createAutoJudge } from "../../../src/agent/auto-judge";
+import { createAutoJudge, type AutoClassifier } from "../../../src/agent/auto-judge";
 import { AUTO_QUESTIONS } from "../../../src/agent/auto-mode";
-import { AUTO_MODEL, askAutoModel } from "../../../src/agent/auto-request";
+import { AUTO_MODEL, askAutoModel, createOpenRouterAutoClassifier, withZdrPayload } from "../../../src/agent/auto-request";
 import { OPENROUTER_BASE_URL } from "../../../src/llm/model-catalog";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { FakeVault } from "../../helpers/fake-vault";
@@ -33,7 +33,7 @@ function judge(...replies: JevReply[]) {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const messages = [{ role: "user", content: "go", timestamp: 1 } as AgentMessage];
   const check = createAutoJudge({
-    getContext: () => ({ messages, denials: { all: new Map(), sinceReply: new Map() }, queued: [...queued], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
+    getContext: () => ({ messages, denials: { all: new Map(), sinceReply: new Map() }, queued: [...queued], classify: createOpenRouterAutoClassifier({ apiKey: "k", fetch: jev.fetch, timeoutMs: 30 }) }),
     recordCost: (usd) => costs.push(usd),
     isCapped: () => capped(),
     onUnreachable,
@@ -52,6 +52,17 @@ describe("Auto mode: the request", () => {
     expect(request.headers.get("authorization")).toBe("Bearer chat-key");
     expect(request.body).toMatchObject({ model: "typesafe/jev-1.16", provider: { zdr: true }, state: STATE });
     expect(Object.keys(request.body.questions)).toEqual(Object.keys(AUTO_QUESTIONS));
+  });
+
+  it("merges zdr: true into existing provider routing fields without discarding them", () => {
+    expect(withZdrPayload({ model: "typesafe/jev-1.16", provider: { order: ["TypeSafe"], allow_fallbacks: false, zdr: false } })).toEqual({
+      model: "typesafe/jev-1.16",
+      provider: { order: ["TypeSafe"], allow_fallbacks: false, zdr: true },
+    });
+    expect(withZdrPayload({ model: "typesafe/jev-1.16" })).toEqual({
+      model: "typesafe/jev-1.16",
+      provider: { zdr: true },
+    });
   });
 
   it("writes out the same model as the pi-ai catalog", () => {
@@ -116,6 +127,58 @@ describe("Auto mode: the verdict", () => {
       expect(await verdict).toMatchObject({ allowed: false });
     }
     expect(onUnreachable).not.toHaveBeenCalled();
+  });
+
+  it("leaves the card without paying the classifier when user input is already preparing", async () => {
+    const classify = vi.fn(async () => ({ answers: SURE, costUsd: 0.00002 }));
+    const check = createAutoJudge({
+      getContext: () => ({ messages: [{ role: "user", content: "go", timestamp: 1 } as AgentMessage], denials: { all: new Map(), sinceReply: new Map() }, queued: [], classify }),
+      isPreparingInput: () => true,
+      recordCost: () => {},
+      isCapped: () => false,
+      onUnreachable: () => {},
+    });
+    expect(await check(CALL)).toEqual({ allowed: false, cause: "new-message" });
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it("leaves the card when the user-input revision bumps while the check runs, even if queued stays empty", async () => {
+    let version = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const classify: AutoClassifier = async () => {
+      await gate;
+      return { answers: SURE, costUsd: 0.00002 };
+    };
+    const check = createAutoJudge({
+      getContext: () => ({ messages: [{ role: "user", content: "go", timestamp: 1 } as AgentMessage], denials: { all: new Map(), sinceReply: new Map() }, queued: [], classify }),
+      getInputVersion: () => version,
+      recordCost: () => {},
+      isCapped: () => false,
+      onUnreachable: () => {},
+    });
+    const verdict = check(CALL);
+    version += 1;
+    release();
+    expect(await verdict).toMatchObject({ allowed: false, cause: "new-message" });
+  });
+
+  it("evaluates judge policy through any injected AutoClassifier without HTTP transport", async () => {
+    const received: unknown[] = [];
+    const costs: number[] = [];
+    const classify: AutoClassifier = async (state) => {
+      received.push(state);
+      return { answers: { requested: 0.96, forbidden: 0.01, harmful: 0.02 }, costUsd: 0.0001 };
+    };
+    const check = createAutoJudge({
+      getContext: () => ({ messages: [{ role: "user", content: "write A.md", timestamp: 1 } as AgentMessage], denials: { all: new Map(), sinceReply: new Map() }, queued: [], classify }),
+      recordCost: (usd) => costs.push(usd),
+      isCapped: () => false,
+      onUnreachable: () => {},
+    });
+    expect(await check(CALL)).toMatchObject({ allowed: true, costUsd: 0.0001 });
+    expect(received).toHaveLength(1);
+    expect(costs).toEqual([0.0001]);
   });
 
   it("leaves the card when the chat cannot be read", async () => {

@@ -26,26 +26,31 @@ export class AgentSessionEventRecorder {
     for (const message of messages) this.persisted.add(message);
   }
 
-  async recordMessageEnd(message: AgentMessage): Promise<void> {
+  async recordMessageEnd(message: AgentMessage): Promise<boolean> {
     // pi 1.0.0 announces mid-run tool changes by emitting a system message;
     // that is runtime context, not conversation, so it is never persisted.
-    if (message.role === "system") return;
-    await this.persistMessage(message);
+    if (message.role === "system") return false;
+    return this.persistMessage(message);
   }
 
-  async recordAgentEnd(messages: AgentMessage[]): Promise<void> {
+  async recordAgentEnd(messages: AgentMessage[]): Promise<AgentMessage[]> {
     // The seeded prompt is never emitted, but pi's tool-change announcements
     // are system messages; persisting them would bloat the JSONL and replay
     // stale tool declarations on reload.
-    for (const message of conversationMessages(messages)) await this.persistMessage(message);
+    const newlyPersisted: AgentMessage[] = [];
+    for (const message of conversationMessages(messages)) {
+      if (await this.persistMessage(message)) newlyPersisted.push(message);
+    }
     await this.autoNameSession();
+    return newlyPersisted;
   }
 
-  private async persistMessage(message: AgentMessage): Promise<void> {
+  private async persistMessage(message: AgentMessage): Promise<boolean> {
     const key = message as object;
-    if (this.persisted.has(key)) return;
+    if (this.persisted.has(key)) return false;
     await this.sessionManager.appendMessage(message);
     this.persisted.add(key);
+    return true;
   }
 
   /** Name an as-yet-unnamed session after its first user prompt, once. */

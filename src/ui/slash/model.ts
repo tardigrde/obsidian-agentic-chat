@@ -1,5 +1,5 @@
 import type { ThinkingChoice } from "../../constants";
-import { apiKeyForProfile, profileName, settingsForProfile } from "../../profile-settings";
+import { apiKeyForProfile, resolveProfile } from "../../profile-settings";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
 import { createProxiedFetcher } from "../../mcp/fetcher";
@@ -7,6 +7,7 @@ import { urlWithUserinfo } from "../../utils/url";
 import { errorMessage } from "../../utils/errors";
 import { modelProviderLabel } from "../chrome-state";
 import { ModelSuggestModal } from "../model-suggest-modal";
+import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 import { pickProfile } from "./profile";
 
@@ -16,14 +17,16 @@ import { pickProfile } from "./profile";
  * key, a server that does not answer), the profiles are the choice.
  */
 export async function switchModel(ctx: SlashContext): Promise<void> {
-  const profileId = ctx.service.getActiveProfile().id;
-  const settings = settingsForProfile(ctx.plugin.settings, profileId);
-  if (!settings || settings.provider === "ollama") {
+  const scope = bindChatContext(ctx);
+  const profileId = scope.service.getActiveProfile().id;
+  const settings = ctx.plugin.settings;
+  const profile = resolveProfile(settings, profileId);
+  if (!profile || profile.provider === "ollama") {
     pickProfile(ctx);
     return;
   }
-  const provider = settings.provider;
-  const name = profileName(settings, profileId) ?? modelProviderLabel(provider);
+  const provider = profile.provider;
+  const name = profile.name || modelProviderLabel(provider);
   const apiKey = apiKeyForProfile(settings, profileId);
   if (!apiKey) {
     ctx.renderErrorMessage(`Set your ${name} API key in settings first, or pick another profile.`);
@@ -31,7 +34,7 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     return;
   }
   // The pick is for the chat shown now; a swap during the fetch refuses it.
-  const binding = ctx.service.chatBinding();
+  const binding = scope.service.chatBinding();
   const controller = new AbortController();
   // A closed view cancels its fetch; the request timeout also bounds it.
   ctx.register(() => controller.abort());
@@ -52,28 +55,25 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
             .sort((a, b) => a.id.localeCompare(b.id))
         : (
             await listOpenAICompatibleModels(apiKey, {
-              baseUrl: urlWithUserinfo(
-                settings.openaiCompatibleBaseUrl,
-                settings.openaiCompatibleBaseUrlCredentials,
-              ),
-              apiFormat: settings.openaiCompatibleApiFormat,
+              baseUrl: urlWithUserinfo(profile.baseUrl, profile.baseUrlCredentials),
+              apiFormat: profile.apiFormat,
               fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
               signal: controller.signal,
             })
           ).sort((a, b) => a.id.localeCompare(b.id));
-    // The view closed while this list was loading: do not open a picker on it.
-    if (controller.signal.aborted) return;
+    // The view closed or moved to another chat while this list was loading: do not open a picker on it.
+    if (controller.signal.aborted || !scope.isCurrentView()) return;
     new ModelSuggestModal(ctx.app, models, (model) => {
       // The list was fetched for this profile; a later settings default change
       // must not move this chat to another profile's model.
-      void ctx.service.setActiveModel(profileId, model.id, binding).then(
-        () => ctx.syncChrome(),
-        (error) => ctx.renderErrorMessage(errorMessage(error)),
+      void scope.service.setActiveModel(profileId, model.id, binding).then(
+        () => scope.ifCurrent(() => ctx.syncChrome()),
+        (error) => scope.ifCurrent(() => ctx.renderErrorMessage(errorMessage(error))),
       );
     }, `${name} model`, { currentProfile: name, open: () => pickProfile(ctx, binding) }).open();
   } catch (error) {
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || !scope.isCurrentView()) return;
     ctx.renderErrorMessage(errorMessage(error));
     pickProfile(ctx, binding);
   }
@@ -122,21 +122,25 @@ export function showEffortList(ctx: SlashContext): void {
 
 /** Apply an effort level to this chat's saved session entries. */
 export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
-  if (ctx.service.isTurnInFlight()) {
+  const scope = bindChatContext(ctx);
+  if (scope.service.isTurnInFlight()) {
     ctx.renderErrorMessage("Can't change effort while the agent is responding.");
     return;
   }
   try {
-    await persistEffortLevel(ctx, level);
+    await scope.service.setActiveThinkingLevel(level);
+    scope.ifCurrent(() => ctx.syncChrome());
   } catch (error) {
-    ctx.renderErrorMessage(
-      `Could not save effort level: ${errorMessage(error)}`,
+    scope.ifCurrent(() =>
+      ctx.renderErrorMessage(`Could not save effort level: ${errorMessage(error)}`),
     );
     return;
   }
-  ctx.renderInfoMessage("Effort", [
-    [level, "Saved. Applies to your messages going forward; switching effort re-processes the prompt once (a cache miss) — affects cost."],
-  ]);
+  scope.ifCurrent(() =>
+    ctx.renderInfoMessage("Effort", [
+      [level, "Saved. Applies to your messages going forward; switching effort re-processes the prompt once (a cache miss) — affects cost."],
+    ]),
+  );
 }
 
 /**
@@ -144,6 +148,7 @@ export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Pr
  * Throws when the session cannot be written, so the caller can report it.
  */
 export async function persistEffortLevel(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
-  await ctx.service.setActiveThinkingLevel(level);
-  ctx.syncChrome();
+  const scope = bindChatContext(ctx);
+  await scope.service.setActiveThinkingLevel(level);
+  scope.ifCurrent(() => ctx.syncChrome());
 }

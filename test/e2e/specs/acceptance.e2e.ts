@@ -1,5 +1,5 @@
-import { describe, it } from "mocha";
-import { PHONE_PASS, runScenario, runsInThisPass, type Scenario } from "../support/scenario";
+import { after, describe, it } from "mocha";
+import { formatScreenCheckSummary, PHONE_PASS, runScenario, runsInThisPass, screenChecks, type Scenario } from "../support/scenario";
 import * as autoMode from "../scenarios/auto-mode.scenario";
 import * as commandLine from "../scenarios/command-line.scenario";
 import * as compose from "../scenarios/compose.scenario";
@@ -19,6 +19,10 @@ const ALL: Scenario[] = [settings, sessions, compose, turnControl, commandLine, 
 const SCENARIOS = ALL.filter(runsInThisPass);
 
 describe("acceptance scenarios, second set", function () {
+  after(function () {
+    console.warn(formatScreenCheckSummary(screenChecks, SCENARIOS.length));
+  });
+
   for (const scenario of SCENARIOS) {
     it(`${scenario.id} [${scenario.claims.join(", ")}]${PHONE_PASS ? " (phone)" : ""}`, async function () {
       await runScenario(scenario);

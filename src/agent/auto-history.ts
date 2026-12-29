@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getSessionPath, type SessionEntry } from "../session/jsonl";
 import type { AutoStep } from "./auto-mode";
 import { isSummaryMessage } from "./compaction";
-import { DECLINED_MCP_REASON, DECLINED_REASON, DENIED_OR_STOPPED_RESULTS, DENIED_WITH_REASON_PREFIX } from "./denied-results";
+import { DENIED_OR_STOPPED_RESULTS, DENIED_WITH_REASON_PREFIX } from "./denied-results";
 import { messageImages, messageText, resultsOfReply, toolCalls, type ToolCallLite, type ToolResultLite } from "./message-content";
 import { attachedPaths, CONTEXT_CLOSING, CONTEXT_OPENING, stripContextPreamble } from "./prompt-context";
 import { isSubagentReportMessage } from "./subagent-reports";
@@ -89,18 +89,24 @@ function activeNote(text: string): string | undefined {
   return ACTIVE_NOTE.exec(text.slice(CONTEXT_OPENING.length).trimStart())?.[1];
 }
 
-function callSteps(call: ToolCallLite, result: ToolResultLite | undefined, { all, sinceReply }: Denials): AutoStep[] {
-  if (call.name === ASK_USER_TOOL) return questionSteps(call, result);
+function callSteps(call: ToolCallLite, result: ToolResultLite | undefined, denialsMap: Denials): AutoStep[] {
+  if (call.name === ASK_USER_TOOL) return questionSteps(call, result, denialsMap);
   const step = { tool: call.name, args: call.arguments };
-  if (result === undefined) return pendingSteps(step, sinceReply.get(call.id));
-  const denials = all.get(call.id);
+  if (result === undefined) return pendingSteps(step, denialsMap.sinceReply.get(call.id));
+  const denials = denialsMap.all.get(call.id);
   const text = result.text.trim();
   if (!result.isError || !denials) return [{ ...step, result: text }];
-  if (text === DECLINED_REASON || text === DECLINED_MCP_REASON) return [{ ...step, denied: true }];
-  // Only a reason the user typed on this call's card counts as their words: a tool can write the same prefix.
-  const reason = text.startsWith(DENIED_WITH_REASON_PREFIX) ? text.slice(DENIED_WITH_REASON_PREFIX.length) : undefined;
-  if (reason === undefined || ![...denials].some((typed) => typed.trim() === reason.trim())) return [{ ...step, result: text }];
+  if (DENIED_OR_STOPPED_RESULTS.has(text)) return [{ ...step, denied: true }];
+  const reason = typedDenyReason(text, denials);
+  if (reason === undefined) return [{ ...step, result: text }];
   return [{ ...step, denied: true }, { user: reason, denyReason: true }];
+}
+
+/** Only a reason the user typed on this call's card counts as their words: a tool can write the same prefix. */
+function typedDenyReason(text: string, denials: ReadonlySet<string> | undefined): string | undefined {
+  if (!denials || !text.startsWith(DENIED_WITH_REASON_PREFIX)) return undefined;
+  const reason = text.slice(DENIED_WITH_REASON_PREFIX.length);
+  return [...denials].some((typed) => typed.trim() === reason.trim()) ? reason : undefined;
 }
 
 /** Calls that run together get their results together: a denied one is known from its card first. */
@@ -111,11 +117,17 @@ function pendingSteps(step: { tool: string; args: unknown }, denials: ReadonlySe
 }
 
 /** The agent's question and the user's answer read as two chat messages. */
-function questionSteps(call: ToolCallLite, result: ToolResultLite | undefined): AutoStep[] {
+function questionSteps(call: ToolCallLite, result: ToolResultLite | undefined, { all, sinceReply }: Denials): AutoStep[] {
   const question = typeof call.arguments.question === "string" ? call.arguments.question : "";
   const details = result?.details as { kind?: unknown; answer?: unknown } | undefined;
   const asked: AutoStep[] = question ? [{ assistant: question }] : [];
-  return details?.kind === "ask_user" && typeof details.answer === "string" ? [...asked, { user: details.answer }] : asked;
+  if (details?.kind === "ask_user" && typeof details.answer === "string") return [...asked, { user: details.answer }];
+  if (result === undefined) {
+    const typed = [...(sinceReply.get(call.id) ?? [])].filter((reason) => !DENIED_OR_STOPPED_RESULTS.has(reason));
+    return [...asked, ...typed.map((reason): AutoStep => ({ user: reason, denyReason: true }))];
+  }
+  const reason = result.isError ? typedDenyReason(result.text.trim(), all.get(call.id)) : undefined;
+  return reason !== undefined ? [...asked, { user: reason, denyReason: true }] : asked;
 }
 
 /** The reasons of the calls the user denied on a card, from the audit records of this branch. */
@@ -125,7 +137,7 @@ export function deniedReasons(entries: SessionEntry[], leafId: string | null): D
   const sinceReply = new Map<string, Set<string>>();
   for (const entry of getSessionPath(entries, leafId)) {
     if (entry.type === "message" && entry.message.role === "assistant") sinceReply.clear();
-    if (entry.type !== "action_audit" || entry.event.category !== "approval") continue;
+    if (entry.type !== "action_audit" || entry.event.category !== "approval" || entry.rewound) continue;
     const { decision, toolCallId, reason } = entry.event;
     if (decision === "requested") asked.add(toolCallId);
     else if (asked.delete(toolCallId) && decision === "denied" && reason) {

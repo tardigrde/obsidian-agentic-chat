@@ -4,6 +4,7 @@ import { collectDoctorInput } from "../../agent/doctor-input";
 import { errorMessage } from "../../utils/errors";
 import { formatDetailedUsage } from "../format";
 import { visibleCommands } from "../commands";
+import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 
 /**
@@ -13,23 +14,26 @@ import type { SlashContext } from "./context";
  */
 export async function runDoctor(ctx: SlashContext): Promise<void> {
   ctx.clearEmptyState();
+  const scope = bindChatContext(ctx);
   const service = ctx.plugin.pluginService;
   let plugins: LoadedPlugin[];
   try {
     plugins = await service.reload();
+    if (!scope.isSameConversation()) return;
     // Diagnostics come from the active session's runtime resources, which
     // only reload per turn; refresh them so the audit and the health rows
     // describe the same vault state.
-    await ctx.service.reloadRuntimeResources();
+    await scope.service.reloadRuntimeResources();
   } catch (error) {
-    ctx.renderErrorMessage(`Doctor audit failed: ${errorMessage(error)}`);
+    scope.ifCurrent(() => ctx.renderErrorMessage(`Doctor audit failed: ${errorMessage(error)}`));
     return;
   }
-  const input = collectDoctorInput(ctx.service, ctx.plugin.settings, plugins);
+  if (!scope.isSameConversation()) return;
+  const input = collectDoctorInput(scope.service, ctx.plugin.settings, plugins);
   const report = buildDoctorReport(input);
-  ctx.renderDoctorReport(report);
+  scope.ifCurrent(() => ctx.renderDoctorReport(report));
   try {
-    await ctx.service.recordDiagnostics({ ...doctorDiagnosticsSummary(report, input) });
+    await scope.service.recordDiagnostics({ ...doctorDiagnosticsSummary(report, input) });
   } catch (error) {
     console.warn("Agentic Chat: could not save the /doctor summary to the session.", error);
   }

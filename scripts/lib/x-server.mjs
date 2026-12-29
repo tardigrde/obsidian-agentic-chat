@@ -32,7 +32,7 @@ export function startXvfb() {
  * Start an X server and let it choose the display with `-displayfd 3`, so two
  * runs cannot both pick the same number. The caller stops `child`.
  */
-export function startXServer(binary, args) {
+export function startXServer(binary, args, timeoutMs = 15_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       binary, // NOSONAR:S4036 -- fixed developer binary resolved from PATH; local tooling, not a privileged service.
@@ -41,9 +41,15 @@ export function startXServer(binary, args) {
     );
     let settled = false;
     let buffer = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(reject, new Error(`${binary} did not report a display within ${timeoutMs}ms.`));
+    }, timeoutMs);
+    timer.unref?.();
     const finish = (callback, value) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       callback(value);
     };
     child.once("error", (error) => finish(reject, error));
@@ -56,6 +62,7 @@ export function startXServer(binary, args) {
       if (!line || !buffer.includes("\n")) return;
       const display = Number(line);
       if (!Number.isInteger(display) || display < 0) {
+        child.kill();
         finish(reject, new Error(`${binary} wrote an invalid display number: ${JSON.stringify(line)}`));
         return;
       }

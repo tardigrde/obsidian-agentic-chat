@@ -343,6 +343,62 @@ describe("ChatTurn: text restored after a blocked send", () => {
     expect(h.state.draft).toContain("parked text");
     expect(h.input.value).toBe("");
   });
+
+  it("renders outgoing message and records both retry snapshots when steer falls back to send", async () => {
+    const h = harness({ activeNote: "Notes/Plan.md" });
+    h.service.steerPrompt.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[3] as ((n?: number, kind?: "send" | "steer") => void) | undefined)?.(0, "send");
+    });
+    await h.turn.steerActiveTurn("fallback text");
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
+    expect(h.state.lastSentDisplay).toBe("fallback text");
+    expect(h.state.lastSentPrompt).toContain("fallback text");
+  });
+
+  it("acquires and releases beginPreparingUserInput around async send preparation", async () => {
+    let preparing = 0;
+    const h = harness({
+      initialize: async () => {
+        expect(preparing).toBe(1);
+      },
+    });
+    (h.service as Record<string, unknown>).beginPreparingUserInput = () => {
+      preparing += 1;
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        preparing -= 1;
+      };
+    };
+    await h.turn.sendPrompt("hello");
+    expect(preparing).toBe(0);
+  });
+
+  it("forwards editSessionToken from composer through submit to truncateMessages", async () => {
+    const h = harness({ inputValue: "rewritten" });
+    h.composer.editIndex = 2;
+    (h.composer as Record<string, unknown>).editSessionToken = 1;
+    await h.turn.submit("enter");
+    expect(h.service.truncateMessages).toHaveBeenCalledWith(2, 1);
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts send without re-entering stale edit mode when Stop lands during rewindForResend", async () => {
+    let releaseRewind!: (token: number) => void;
+    const rewindGate = new Promise<number>((resolve) => { releaseRewind = resolve; });
+    const h = harness({ inputValue: "edited" });
+    h.composer.editIndex = 1;
+    h.service.truncateMessages.mockImplementationOnce(() => rewindGate);
+    const pending = h.turn.submit("enter");
+    await tick();
+    h.turn.stopActiveTurn();
+    releaseRewind(1);
+    await pending;
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.composer.resumeEdit).not.toHaveBeenCalled();
+    expect(h.input.value).toBe("edited");
+  });
 });
 
 describe("ChatTurn: the queued prompt while a send prepares", () => {
@@ -675,5 +731,33 @@ describe("ChatTurn: a chat that lost its profile (#806 review)", () => {
     await sending;
     expect(h.input.value).toBe("hello");
     expect(h.pickProfile).not.toHaveBeenCalled();
+  });
+
+  it("refuses editAndResend before truncating when editSessionToken no longer matches", async () => {
+    const h = harness({ messages: [userMessage("old")] });
+    await h.turn.editAndResend(0, "rewritten", undefined, undefined, undefined, 999);
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.service.reportSessionChanged).toHaveBeenCalledTimes(1);
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("keeps lastSentPrompt unchanged when steering mid-turn", async () => {
+    const h = harness();
+    await h.turn.sendPrompt("original prompt");
+    expect(h.state.lastSentDisplay).toBe("original prompt");
+    (h.service as unknown as { steerPrompt: ReturnType<typeof vi.fn> }).steerPrompt = vi.fn(async (_p, _i, _t, onAccepted) => { onAccepted?.(); });
+    await h.turn.steerActiveTurn("mid-turn steer");
+    expect(h.state.lastSentDisplay).toBe("original prompt");
+  });
+
+  it("uses persisted branchMessageCount for outgoing editIndex when synthesized extras exist", async () => {
+    const h = harness({ messages: [userMessage("one"), { role: "toolResult", toolCallId: "c1", content: [], timestamp: 2 } as unknown as AgentMessage] });
+    (h.service as unknown as { getChatTranscript: () => unknown }).getChatTranscript = () => ({
+      items: [],
+      messages: h.service.getMessages(),
+      branchMessageCount: 1,
+    });
+    await h.turn.sendPrompt("two");
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("two", [], [], 1);
   });
 });

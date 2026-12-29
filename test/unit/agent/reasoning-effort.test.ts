@@ -362,6 +362,11 @@ describe("capability store isolation (shared per plugin instance, keyed per gate
     expect(rejectedFields("openai-compatible", "https://b.example/v1", "gpt-reasoner", "openai-completions").size).toBe(0);
     expect(rejectedFields("openai-compatible", "https://a.example/v1", "other", "openai-completions").size).toBe(0);
 
+    // Profile-scoped rejection: two custom profiles sharing a URL and model stay isolated.
+    markRejectedField("openai-compatible", "https://a.example/v1", "gpt-reasoner", "openai-responses", "reasoning", "p-one");
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner", "openai-responses", "p-one").has("reasoning")).toBe(true);
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner", "openai-responses", "p-two").size).toBe(0);
+
     closeB();
     tabA.mockClear();
     tabB.mockClear();

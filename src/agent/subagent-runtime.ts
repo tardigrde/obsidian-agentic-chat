@@ -6,8 +6,9 @@ import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
 import { resolveTurnModel } from "../llm/models";
+import { resolveProfile } from "../profile-settings";
 import { chatModelConfig, defaultChatModelContext, type ActiveChatModelContext } from "./chat-model";
-import { profileChildContext, resolveChildModel, type ChildModelRequest, type ResolvedChildModel } from "./child-model";
+import { childDestinationKey, profileChildContext, resolveChildModel, type ChildModelRequest, type ResolvedChildModel } from "./child-model";
 import { DO_NOT_FOLLOW_UNTRUSTED_RULE, PRIVATE_PATHS_RULE, UNTRUSTED_TOOL_OUTPUT_RULE } from "./safety-rules";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { createVaultTools } from "../tools/vault-tools";
@@ -101,6 +102,7 @@ export class AgentSubagentRuntime {
       getSubagents: () => this.getResources().subagents,
       createChildAgent: (subagent, selection) => this.createChildAgent(subagent, selection),
       resolveChildModel: (request) => this.resolveChildModel(request),
+      resolvePinnedProfile: (pinned) => this.onPinnedProfile(pinned) ?? pinned,
       recordUsage: this.recordUsage,
       getSessionPath: this.getSessionPath,
       recordLateUsage: this.recordLateUsage,
@@ -143,6 +145,8 @@ export class AgentSubagentRuntime {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
     const { tools, denied } = this.buildChildTools(subagent, settings);
+    const initialConfig = selection?.config ?? this.activeModelContext().modelConfig;
+    const initialDestination = childDestinationKey(initialConfig);
     const turn = this.childTurnModel(selection);
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
@@ -165,6 +169,7 @@ export class AgentSubagentRuntime {
       finishTurn: (turn) => guardForChild(child).finishTurn(turn),
       toolExecution: "sequential",
     });
+    this.registry.destinations.set(child, initialDestination);
     // Every run of the child (first, or continued after any ending) starts with a fresh streak.
     child.subscribe((event) => {
       if (event.type === "agent_start") guardForChild(child).reset();
@@ -175,10 +180,16 @@ export class AgentSubagentRuntime {
     let firstPrompt = true;
     child.prompt = (async (input: string, images?: ImageContent[]) => {
       child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
-      // A continued child follows the parent turn's model, as a new child does;
-      // a start's per-call model/effort applies to its first run. A named profile
-      // stays: what the child read there must not move to another provider.
-      const next = this.childTurnModel(firstPrompt ? selection : this.onPinnedProfile(selection));
+      // A continued child follows the parent turn's model within the same provider/server,
+      // and a named profile stays on its own server: retained child history must not move across destinations.
+      const nextSelection = firstPrompt ? selection : this.onPinnedProfile(selection);
+      const nextConfig = nextSelection?.config ?? this.activeModelContext().modelConfig;
+      if (!firstPrompt && childDestinationKey(nextConfig) !== initialDestination) {
+        throw new Error(
+          "subagent: cannot continue this child because its provider or server changed since it ran. Start a new subagent with {agent, task} instead.",
+        );
+      }
+      const next = this.childTurnModel(nextSelection);
       firstPrompt = false;
       child.state.model = next.model;
       child.state.thinkingLevel = next.level;
@@ -210,7 +221,13 @@ export class AgentSubagentRuntime {
   /** A start's selection, rebuilt from its named profile's current setup; undefined without one. */
   private onPinnedProfile(selection?: ResolvedChildModel): ResolvedChildModel | undefined {
     if (!selection?.pinnedProfile) return undefined;
-    return { ...selection, config: chatModelConfig(this.getSettings(), selection.pinnedProfile, selection.modelId) };
+    const settings = this.getSettings();
+    if (!resolveProfile(settings, selection.pinnedProfile)) {
+      throw new Error(
+        "subagent: cannot continue this child because its saved profile was deleted. Start a new subagent with {agent, task} instead.",
+      );
+    }
+    return { ...selection, config: chatModelConfig(settings, selection.pinnedProfile, selection.modelId) };
   }
 
   private nextChildNamespace(): string {

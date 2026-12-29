@@ -29,6 +29,7 @@ describe("verify plan", () => {
     expect(planned).toContain("npm run verify -- app");
     expect(planned).toContain("npm run verify -- app --mobile");
     expect(planned.indexOf("npm run verify -- check")).toBeLessThan(planned.indexOf("npm run verify -- app"));
+    expect(relatedUnitTests("src/ui/session-list-modal.ts", ["test/ui/session-list-modal.test.ts"])).toEqual(["test/ui/session-list-modal.test.ts"]);
   });
 
   it("src/agent prompt: scripted dogfood and the live eval, marked live", () => {
@@ -96,6 +97,32 @@ describe("verify plan", () => {
       "test/unit/chat-ui/chat-view-tabs.test.ts",
     ]);
   });
+
+  it("schedules eval-decisions for Auto-mode and decision-eval changes, and app for .scenario.ts files", () => {
+    expect(commands(["src/agent/auto-judge.ts"])).toContain("npm run eval:decisions -- --env-file .env");
+    expect(commands(["scripts/eval/decision-core.ts"])).toContain("npm run eval:decisions -- --env-file .env");
+    expect(commands(["test/e2e/scenarios/auto-mode.scenario.ts"])).toContain("npm run verify -- app");
+  });
+
+  it("plans every actionable triggered group in test/manifest.json", () => {
+    const samplePathFor = (glob: string): string =>
+      glob
+        .replace(/\/\*\*$/, "/sample.ts")
+        .replace(/\*\*\/\*/g, "sample")
+        .replace(/\*\*/g, "sample")
+        .replace(/\*/g, "sample");
+    const nonCheckGroups = manifest.groups.filter(
+      (group: { id: string; tier: string; triggers: string[] }) =>
+        group.triggers.length > 0 && !group.id.startsWith("unit-") && group.id !== "acceptance",
+    );
+    for (const group of nonCheckGroups) {
+      const sample = samplePathFor(group.triggers[0]);
+      const planned = commands([sample]);
+      const expectedPrefix = group.command.split(" <")[0].trim();
+      const matched = planned.some((cmd) => cmd === expectedPrefix || cmd.startsWith(`${expectedPrefix} `) || (group.id === "app-smoke" && cmd === "npm run verify -- app"));
+      expect(matched, `group ${group.id} (trigger ${group.triggers[0]} -> ${sample}) not planned in ${JSON.stringify(planned)}`).toBe(true);
+    }
+  }, 15_000);
 });
 
 describe("appNeeded (CI skips the real-Obsidian jobs only for a docs-only diff)", () => {

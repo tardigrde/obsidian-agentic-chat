@@ -42,7 +42,8 @@ OpenRouter side by side, and to switch without typing a URL or key again.
   OpenAI-compatible. After an update they hold the settings you had.
 - **Manage.** In **Settings → Models**, **Edit profile** chooses the profile that
   the fields below it belong to, and **Add profile** makes a new one. You can
-  rename, duplicate, and delete a profile. A copy does not include the API key.
+  rename, duplicate, and delete a profile. A copy does not include the API key
+  or credentials in the URL.
 - **Default.** New chats start with the **Default profile**. Changing it does not
   change existing chats. The default profile cannot be deleted.
 - **Switch a chat.** Click the model pill or run `/model`, then **Switch
@@ -51,13 +52,25 @@ OpenRouter side by side, and to switch without typing a URL or key again.
   change.
 - **Subagents and `/compact`** use the chat's profile. If you ask for it in the
   chat ("use my Work profile for this subagent"), the agent can start a subagent
-  on another saved profile. A follow-up to that subagent stays on it.
+  on another saved profile after you approve the call. A follow-up to that
+  subagent stays on it.
 - **A profile is gone or has no key.** The chat stays readable, but it sends
   nothing until you pick another profile. Your text stays in the composer.
   The default profile without a key is different: the chat asks you to add it.
+- **Upgrading from 1.6.x.** Chats whose saved provider or profile is missing or
+  has no API key no longer fall back silently to the default provider — pick a
+  profile with `/model` or restore its key in **Settings → Models**. On Ollama,
+  `/model` now opens the shared profile and model picker instead of the old
+  Ollama-only model list.
+- **Downgrading to an older release.** Custom profiles are forward-only: opening
+  a custom-profile chat on 1.6.1 or earlier ignores the unknown profile field
+  and falls back to that older build's default OpenAI-compatible or provider
+  setup.
 
-An API key goes only to the server of its own profile. The OpenRouter privacy
-switches, the proxy, and the spend caps are shared by all profiles.
+An API key goes only to the server of its own profile; changing a profile's
+server URL or preset to a different origin clears its stored API key. The
+OpenRouter privacy switches, the proxy, and the spend caps are shared by all
+profiles.
 
 ## Privacy and model choice
 
