@@ -46,8 +46,8 @@ const URL_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s"'<>/?#\\]*@)?([^\s"'<>/?#
 /** Where an address starts in a name. A web address connects without `//` and with `\\` too. */
 const ADDRESSES: readonly RegExp[] = [
   /(?:http|ws)s?:(?=\S)/i,
-  // A space around the colon.
-  /(?:http|ws)s?\s*:\s*(?=[^\s\\/(])/i,
+  // A space around the colon. "(" starts the text put in an address's place.
+  /(?:http|ws)s?\s*:\s*(?![\\/]{2})(?=[^\s(])/i,
   /(?:[a-z][a-z0-9+.-]{0,30}:)?[\\/]{2}/i,
 ];
 /** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */

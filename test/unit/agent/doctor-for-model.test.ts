@@ -358,6 +358,8 @@ describe("doctorReportForModel", () => {
     ['custom://mcp.example/a"b/path-key-1', "custom://mcp.example"],
     ["//mcp.example/path-key-1", "(not a valid URL)"],
     ["https: //mcp.example/path-key-1", "https: (not a valid URL)"],
+    ["https: /mcp.example/path-key-1", "(not a valid URL)"],
+    ["https : \\mcp.example\\path-key-1", "(not a valid URL)"],
     ["https:mcp.example:99999/path-key-1", "(not a valid URL)"],
   ])("ends a name where an odd address starts: %s", (name, shown) => {
     const value = input({ plugins: [plugin(name, "failed")] });
