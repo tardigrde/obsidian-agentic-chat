@@ -1,0 +1,6 @@
+{
+  "bundle_kb": { "label": "Bundle size (KB)", "limit": 3000 },
+  "plugin_load_ms": { "label": "Plugin load (ms)", "limit": 200 },
+  "long_chat_ms": { "label": "Draw a 200-turn chat (ms)", "limit": 800 },
+  "vault_search_ms": { "label": "Search 5,000 notes (ms)", "limit": 800 }
+}
