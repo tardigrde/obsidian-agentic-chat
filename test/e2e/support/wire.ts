@@ -1,6 +1,7 @@
 import { browser } from "@wdio/globals";
 import { FakeGateway, listenGateway, type GatewayTurn } from "../../support/fake-gateway";
 import { openChat } from "./chat";
+import { waitForComposerReady } from "./layout";
 
 /**
  * The wire seam for specs: a `FakeGateway` on 127.0.0.1 behind the production request path, with the
@@ -25,6 +26,14 @@ export interface UseGatewayOptions {
   awaitPrice?: boolean;
   /** Start a new chat after the setup. Default true. */
   newConversation?: boolean;
+}
+
+async function startNewConversation(): Promise<void> {
+  await browser.executeObsidian(async ({ app }) => {
+    const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { startNewConversation: () => Promise<void> };
+    await view.startNewConversation();
+  });
+  await waitForComposerReady();
 }
 
 export async function useGateway(turns: GatewayTurn[], options: UseGatewayOptions = {}): Promise<FakeGateway> {
@@ -52,8 +61,9 @@ export async function useGateway(turns: GatewayTurn[], options: UseGatewayOption
   await browser.execute(() => {
     delete (window as { __AGENTIC_CHAT_E2E_TURNS__?: unknown }).__AGENTIC_CHAT_E2E_TURNS__;
   });
-  if (options.newConversation !== false) await browser.executeObsidianCommand("agentic-chat:new-conversation");
   await openChat();
+  // Awaited, not the command: it returns at once, and a new chat landing later drops what the test attached.
+  if (options.newConversation !== false) await startNewConversation();
   if (options.awaitPrice) await waitForGatewayPrice(served.origin);
   return gateway;
 }

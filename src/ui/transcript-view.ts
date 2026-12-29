@@ -178,10 +178,7 @@ export class TranscriptView {
     if (!card.el.isConnected) (this.activity?.approvalSlot ?? this.messagesEl).appendChild(card.el);
   }
 
-  /**
-   * A call settled with no card (a rule blocked it): show the record on its
-   * live row, as replay will.
-   */
+  /** A call settled with no card (a rule blocked it): show the record on its live row, as replay will. */
   recordApprovalOutcome(id: string, outcome: ApprovalRecord): void {
     this.rememberApprovalOutcome(id, outcome);
     this.applyApprovalRecord(id);
@@ -257,6 +254,9 @@ export class TranscriptView {
     if (this.renderSubagentReport(messageText(message), false)) return;
     if (this.pendingUserSlots.take()) { this.collectAttached(message); return; }
     // The running turn took it: as in a redraw, the steps so far stay above it.
+    this.waitingBubble?.discard(); // a redraw mounted it above this message: the answer gets its own
+    this.turnBubbles = this.turnBubbles.filter((bubble) => bubble !== this.waitingBubble);
+    this.waitingBubble = this.bubble = null;
     this.finishTurn();
     this.turnClock = this.runStartedAt ?? undefined;
     this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), undefined, {

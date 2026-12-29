@@ -34,6 +34,7 @@ const CLEAN_CONVERSATION_RESET: SessionUiResetOptions = {
 export class SessionActivationCoordinator {
   /** Bumped when a newer activation starts or the active tab changes. */
   private generation = 0;
+  private closed = false;
 
   constructor(private readonly options: SessionActivationCoordinatorOptions) {}
 
@@ -44,13 +45,18 @@ export class SessionActivationCoordinator {
   }
 
   isCurrent(token: number): boolean {
-    return token === this.generation;
+    return !this.closed && token === this.generation;
   }
 
   /** Run `fn` only while `token` is still the current activation. */
   async runFor<T>(token: number, fn: () => T | Promise<T>): Promise<T | undefined> {
     if (!this.isCurrent(token)) return undefined;
     return await fn();
+  }
+
+  /** The view is gone: no activation, late or new, draws into it. */
+  close(): void {
+    this.closed = true;
   }
 
   /** A tab switch or close makes every late completion of the old tab stale. */
@@ -151,6 +157,7 @@ export class SessionActivationCoordinator {
   }
 
   afterSessionsCleared(): void {
+    if (this.closed) return;
     this.options.resetUiState(CLEAN_CONVERSATION_RESET);
     this.options.resetUsageNotifications(false);
     this.options.renderTranscript(this.options.messages());

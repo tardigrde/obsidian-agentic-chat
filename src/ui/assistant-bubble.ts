@@ -191,6 +191,18 @@ export class AssistantBubble {
     }
   }
 
+  /** Take back a bubble whose message never started. */
+  discard(): void {
+    this.dispose();
+    // A thought a redraw restored goes too: the message it belongs to shows it again, below.
+    if ("entry" in this.reasoning) {
+      this.reasoning.entry.remove();
+      this.reasoning.segment.touch();
+      this.reasoning = { phase: "dropped" };
+    }
+    this.el.remove();
+  }
+
   /** Free live timers without touching the rendered DOM. */
   dispose(): void {
     if (this.flushHandle !== null) {
