@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { approvalRecordsFromEntries, STOPPED_APPROVAL_REASON } from "../../../src/agent/approval-outcomes";
+import { deniedReasons } from "../../../src/agent/auto-history";
 import type { SessionEntry } from "../../../src/session/jsonl";
+import { sideUsageOnBranch } from "../../../src/session/session-entry-log";
+import { buildRewrittenEntries } from "../../../src/session/session-rewrite";
 
 function audit(toolCallId: string, decision: string, extra: Record<string, unknown> = {}): SessionEntry {
   return {
@@ -58,8 +61,47 @@ describe("approvalRecordsFromEntries", () => {
     expect(records.get("call-1")).toBe("blocked");
   });
 
+  it("clears a stale record when a reused call id later settles without a badge, and skips rewound entries", () => {
+    const rewound = { ...audit("rewound-call", "denied", { reason: "nope" }), rewound: true } as SessionEntry;
+    const records = approvalRecordsFromEntries([
+      rewound,
+      audit("call-1", "auto-approved", { auto: { model: "m" } }),
+      audit("call-1", "auto-approved"),
+    ]);
+    expect(records.has("rewound-call")).toBe(false);
+    expect(records.has("call-1")).toBe(false);
+  });
+
   it("ignores other entries", () => {
     const other = { type: "action_audit", id: "t", parentId: null, timestamp: "x", event: { category: "turn", action: "agent_start", timestamp: "x" } } as SessionEntry;
     expect(approvalRecordsFromEntries([other]).size).toBe(0);
+  });
+
+  it("rewinding marks cut approval audit entries rewound while preserving Auto spend", () => {
+    const header = { type: "session", version: 1, id: "sess-1", timestamp: "2026-12-02T00:00:00.000Z", cwd: "/vault" } as Extract<SessionEntry, { type: "session" }>;
+    const u1 = { type: "message", id: "u1", parentId: null, timestamp: "2026-12-02T00:00:01.000Z", message: { role: "user", content: "first", timestamp: 1 } } as Extract<SessionEntry, { type: "message" }>;
+    const u2 = { type: "message", id: "u2", parentId: "u1", timestamp: "2026-12-02T00:00:02.000Z", message: { role: "user", content: "second", timestamp: 2 } } as Extract<SessionEntry, { type: "message" }>;
+    const req = { ...audit("call-cut", "requested"), id: "a1", parentId: "u2" } as SessionEntry;
+    const den = { ...audit("call-cut", "denied", { reason: "not now", auto: { model: "m", costUsd: 0.04 } }), id: "a2", parentId: "a1" } as SessionEntry;
+    const entries: SessionEntry[] = [header, u1, u2, req, den];
+
+    const { rebuilt, parentId } = buildRewrittenEntries({
+      header,
+      entries,
+      leafId: "a2",
+      context: { messages: [u1.message, u2.message], thinkingLevel: "off", model: null },
+      lastCompaction: undefined,
+      preserved: [],
+      sessionName: undefined,
+      tabLabel: undefined,
+      messages: [u1.message],
+      rewindTo: 1,
+      pendingToKeep: () => [],
+    });
+
+    expect(approvalRecordsFromEntries(rebuilt).has("call-cut")).toBe(false);
+    expect(deniedReasons(rebuilt, parentId).all.has("call-cut")).toBe(false);
+    const sideCost = sideUsageOnBranch(rebuilt, parentId).reduce((sum, u) => sum + u.cost.total, 0);
+    expect(sideCost).toBeCloseTo(0.04, 6);
   });
 });

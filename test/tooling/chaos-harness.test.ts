@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { normalizeOpenAICompatibleApiBaseUrl } from "../../src/llm/models";
-import { splitBatchArgs } from "../../scripts/chaos/batch-args";
-import { checkQuestion } from "../../scripts/chaos/check-question";
 import { explorerUserPrompt, loopVerdict, parseExplorerDecision, type Observation } from "../../scripts/chaos/explorer-core";
 import { faultFor, forwardPath, startFaultProxy } from "../../scripts/chaos/fault-proxy";
-import { monkeyVerdict, runVerdict } from "../../scripts/chaos/monkey-core";
+import { evidenceMarks, monkeyVerdict, runVerdict } from "../../scripts/chaos/monkey-core";
 import { preflightProvider, preflightRequest } from "../../scripts/chaos/preflight";
 
 const chat = (text: string): string => JSON.stringify({ messages: [{ role: "user", content: text }] });
@@ -114,22 +112,37 @@ describe("explorer (H3, H11, H15, H16)", () => {
   });
 });
 
-describe("batch and findings (H1, H7, H18)", () => {
-  it("splits its own flags from the run flags", () => {
-    expect(splitBatchArgs(["--faults", "--charters", "a,b", "--parallel", "2"], ["x"])).toEqual({ charters: ["a", "b"], parallel: 2, rest: ["--faults"] });
-    expect(splitBatchArgs([], ["x"])).toEqual({ charters: ["x"], parallel: 3, rest: [] });
+describe("run verdict and evidence frames", () => {
+  it("fails closed when the runner exited non-zero or failed", () => {
+    expect(runVerdict({ code: 0 }, "PASS")).toBe("PASS");
+    expect(runVerdict({ code: 0 }, "FINDINGS")).toBe("FINDINGS");
+    expect(runVerdict({ code: 1 }, "PASS")).toBe("INCONCLUSIVE");
+    expect(runVerdict({ code: 0, failure: "crashed" }, "PASS")).toBe("INCONCLUSIVE");
   });
 
-  it("does not pass a run whose miner found something", () => {
-    expect(runVerdict({ code: 0 }, "PASS", 8)).toBe("FINDINGS");
-    expect(runVerdict({ code: 0 }, "PASS", 0)).toBe("PASS");
-    expect(runVerdict({ code: 1 }, "PASS", 0)).toBe("INCONCLUSIVE");
-  });
-
-  it("lists every finding for the check, and asks nothing without one", () => {
-    expect(checkQuestion([{ dir: "r1", driver: { findings: [] } }])).toBeUndefined();
-    const question = checkQuestion([{ dir: "r1", driver: { findings: [{ severity: "S2", message: "stuck", step: "x001" }] }, miner: { findings: [{ title: "lost text" }] } }]);
-    expect(question).toContain("[S2]  stuck (run r1, step x001)");
-    expect(question).toContain("lost text");
+  it("keeps frames for findings, failures, surprises, and their leading context frame", () => {
+    const timeline = [
+      { label: "boot" },
+      { label: "x001 click" },
+      { label: "x002 type" },
+      { label: "x003 send" },
+      { label: "x004 wait" },
+      { label: "x005 edit" },
+      { label: "x006 save" },
+      { label: "x007 idle" },
+    ];
+    const actions = [
+      { step: "x003", status: "failed" },
+      { step: "x006", status: "ok", previous: "surprising" },
+    ];
+    const findings = [{ step: "x001" }];
+    expect(evidenceMarks(timeline, actions, findings).map((entry) => entry.label)).toEqual([
+      "boot",
+      "x001 click",
+      "x002 type",
+      "x003 send",
+      "x005 edit",
+      "x006 save",
+    ]);
   });
 });

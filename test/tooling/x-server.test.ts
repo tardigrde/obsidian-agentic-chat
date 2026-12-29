@@ -44,6 +44,8 @@ describe("the display of an Obsidian run", () => {
     child.kill();
     expect(display).toBe(57);
     await expect(startXServer(fakeServer("exit 3"), [])).rejects.toThrow("exited before choosing a display (3)");
+    await expect(startXServer(fakeServer("echo nope >&3; exec sleep 30"), [])).rejects.toThrow("invalid display number");
+    await expect(startXServer(fakeServer("exec sleep 30"), [], 100)).rejects.toThrow("did not report a display within 100ms");
     await expect(startXServer("/no/such/x-server", [])).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

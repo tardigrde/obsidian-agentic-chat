@@ -1,3 +1,4 @@
+import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 
 /** Run a skill by name: render a loaded-signal, then invoke it as a prompt. */
@@ -12,19 +13,20 @@ export async function runSkill(
     return;
   }
   ctx.clearEmptyState();
+  const scope = bindChatContext(ctx);
   const extraPart = extra ? ` ${extra}` : "";
   const release = ctx.renderOutgoingUserMessage(display ?? `/skill ${name}${extraPart}`, []);
   try {
-    const skill = ctx.service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
+    const skill = scope.service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
     // Visible success signal: /skill otherwise injects silently and the
     // transcript jumps straight to the first thought/tool step.
     if (skill) ctx.renderInfoMessage("Skill", [[skill.name, skill.description]]);
-    await ctx.service.invokeSkill(name, extra || undefined);
+    await scope.service.invokeSkill(name, extra || undefined, scope.sessionToken);
   } finally {
     // An unknown skill sends no prompt (or the call throws), so no message_end claims the bubble's slot.
     release?.();
   }
-  ctx.showServiceError();
+  scope.ifCurrent(() => ctx.showServiceError());
 }
 
 /** `/skill` with no argument: a clickable picker, not a static list. */
@@ -55,14 +57,15 @@ export async function runAgent(ctx: SlashContext, name: string | undefined, task
     return;
   }
   ctx.clearEmptyState();
+  const scope = bindChatContext(ctx);
   const taskPart = task ? ` ${task}` : "";
   const release = ctx.renderOutgoingUserMessage(`/agent ${name}${taskPart}`, []);
   try {
-    await ctx.service.invokeAgent(name, task);
+    await scope.service.invokeAgent(name, task, scope.sessionToken);
   } finally {
     release?.();
   }
-  ctx.showServiceError();
+  scope.ifCurrent(() => ctx.showServiceError());
 }
 
 /** `/agent` with no argument: a clickable picker that prefills the composer. */
@@ -99,13 +102,14 @@ function prefillComposer(ctx: SlashContext, text: string): void {
 /** `/init`: drive the agent to curate the vault's AGENTS.md standing-instructions file. */
 export async function runInit(ctx: SlashContext, instructions = ""): Promise<void> {
   ctx.clearEmptyState();
+  const scope = bindChatContext(ctx);
   const initPart = instructions.trim() ? ` ${instructions.trim()}` : "";
   const display = `/init${initPart}`;
   const release = ctx.renderOutgoingUserMessage(display, []);
   try {
-    await ctx.service.invokeInit(instructions);
+    await scope.service.invokeInit(instructions, scope.sessionToken);
   } finally {
     release?.();
   }
-  ctx.showServiceError();
+  scope.ifCurrent(() => ctx.showServiceError());
 }

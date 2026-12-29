@@ -18,6 +18,9 @@ export interface SlashContext {
   service: AgentService;
   plugin: AgenticChatHost;
   app: App;
+  /** Lifetime hooks so async slash work stops once the owning chat view closes or reopens. */
+  isViewClosed?: () => boolean;
+  openGeneration?: () => number;
   /** Run when the chat view closes (a plugin reload closes it). */
   register(cleanup: () => void): void;
   clearEmptyState(): void;

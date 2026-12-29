@@ -194,4 +194,37 @@ describe("decide: one decision per tool call", () => {
     settings.approval = { perTool: { vault_inspect: "ask" } };
     expect(decideDeclaredTool("vault_inspect", undefined, { ...state, mode: "yolo" })).toEqual({ kind: "ask" });
   });
+
+  it("subagent start on a named profile asks in Safe, Auto, and YOLO and ignores chat grants unless explicitly allowed", () => {
+    const profileCall = callFor({
+      name: "",
+      call: { toolName: "subagent", args: { agent: "explorer", task: "read", profile: "Work" } },
+      expected: { kind: "allow", audit: "auto-approved", labeled: false },
+    });
+    const sameProfileCall = callFor({
+      name: "",
+      call: { toolName: "subagent", args: { agent: "explorer", task: "read" } },
+      expected: { kind: "allow", audit: "auto-approved", labeled: false },
+    });
+    for (const mode of ["safe", "auto", "yolo"] as const) {
+      expect(decide(profileCall, stateFor({ name: "", mode, grants: ["subagent"], expected: { kind: "allow", audit: "auto-approved", labeled: false } }))).toEqual({
+        kind: "ask",
+        declined: DECLINED_REASON,
+      });
+      expect(decide(sameProfileCall, stateFor({ name: "", mode, expected: { kind: "allow", audit: "auto-approved", labeled: false } }))).toEqual({
+        kind: "allow",
+        audit: "auto-approved",
+        labeled: false,
+      });
+    }
+    expect(decide(profileCall, stateFor({ name: "", perTool: { subagent: "allow" }, expected: { kind: "allow", audit: "auto-approved", labeled: false } }))).toEqual({
+      kind: "allow",
+      audit: "auto-approved",
+      labeled: false,
+    });
+    expect(decide(profileCall, stateFor({ name: "", perTool: { subagent: "deny" }, expected: { kind: "allow", audit: "auto-approved", labeled: false } }))).toMatchObject({
+      kind: "block",
+      cause: "policy",
+    });
+  });
 });

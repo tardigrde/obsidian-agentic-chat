@@ -1,5 +1,5 @@
 import { after, describe, it } from "mocha";
-import { PHONE_PASS, runScenario, runsInThisPass, screenChecks, type Scenario } from "../support/scenario";
+import { formatScreenCheckSummary, PHONE_PASS, runScenario, runsInThisPass, screenChecks, type Scenario } from "../support/scenario";
 import * as approval from "../scenarios/approval.scenario";
 import * as approvalCards from "../scenarios/approval-cards.scenario";
 import * as limits from "../scenarios/limits.scenario";
@@ -31,8 +31,7 @@ const SCENARIOS = ALL.filter(runsInThisPass);
 
 describe("acceptance scenarios", function () {
   after(function () {
-    // The count shows a check that stopped running; findings do not fail the run.
-    console.warn(`[screen-check] ran after ${screenChecks.ran} of ${SCENARIOS.length} scenarios, ${screenChecks.findings} finding(s)`);
+    console.warn(formatScreenCheckSummary(screenChecks, SCENARIOS.length));
   });
 
   for (const scenario of SCENARIOS) {

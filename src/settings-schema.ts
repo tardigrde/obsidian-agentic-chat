@@ -16,7 +16,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
 import { isRecord } from "./utils/records";
 import { noticeSafeUrl } from "./utils/url";
 import type { PluginSettings } from "./plugins/settings";
-import type { StoredProfiles } from "./profiles";
+import { DEFAULT_STARTING_PROFILE_NAMES, type StoredProfiles } from "./profiles";
 import type { McpSettings } from "./mcp/settings";
 import type { WebSearchProvider } from "./tools/web-search";
 import type { StoredProxySettings } from "./network/proxy";
@@ -493,8 +493,4 @@ export function apiKeyForProvider(settings: AgenticChatSettings, provider: strin
 export { PROVIDERS } from "./llm/models";
 export { NO_API_KEY_PLACEHOLDER };
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  openrouter: "OpenRouter",
-  ollama: "Ollama (local)",
-  "openai-compatible": "OpenAI-compatible",
-};
+export const PROVIDER_LABELS: Record<ProviderId, string> = { ...DEFAULT_STARTING_PROFILE_NAMES };

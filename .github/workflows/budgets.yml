@@ -19,6 +19,7 @@ on:
       - config/wdio.budgets.conf.mts
       - scripts/budgets*
       - scripts/build.mjs
+      - scripts/e2e-ports.ts
       - scripts/run-e2e.ts
       - scripts/lib/**
       - test/e2e/budgets/**

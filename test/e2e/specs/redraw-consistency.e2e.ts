@@ -92,11 +92,16 @@ describe("the chat as it happens and as it is drawn again", () => {
     await waitForTranscript("Read.", 30_000);
     await waitForIdle(30_000);
     await browser.executeObsidian(async ({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as {
+        activeTab?: { service: { getSessionInfo(): { path?: string } | undefined } };
+      };
+      const sessionFile = view?.activeTab?.service.getSessionInfo()?.path;
       const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
       await plugins.disablePlugin("agentic-chat");
-      // As after a crash: the call is saved and no result is.
+      // As after a crash: only this test's active session file is cut off before its toolResult.
       const dir = `${app.vault.configDir}/plugins/agentic-chat/sessions`;
-      for (const file of (await app.vault.adapter.list(dir)).files) {
+      const targets = sessionFile ? [sessionFile] : (await app.vault.adapter.list(dir)).files;
+      for (const file of targets) {
         const lines = (await app.vault.adapter.read(file)).split("\n");
         const cut = lines.findIndex((line) => line.includes('"role":"toolResult"'));
         if (cut >= 0) await app.vault.adapter.write(file, `${lines.slice(0, cut).join("\n")}\n`);

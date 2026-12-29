@@ -7,7 +7,7 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState } from "./chat-tab-state";
 import { attachmentsNamedIn, type ContextAttachment } from "./context-attachments";
-import { chatMessages } from "./chat-history";
+import { chatMessages, nextUserMessageIndex } from "./chat-history";
 
 interface RetryTurnDeps {
   activeTab(): ChatTab;
@@ -52,7 +52,7 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   deps.scrollToBottom({ force: true });
   await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
     // The re-sent prompt still names its notes: label them as the sent message and a reload do.
-    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, attachmentsNamedIn(prompt), images, chatMessages(service).length + waitingReports);
+    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, attachmentsNamedIn(prompt), images, nextUserMessageIndex(service) + waitingReports);
   });
   if (deps.isLiveTab(tab)) deps.showServiceError();
 }
@@ -75,7 +75,7 @@ async function retryFailedTurn(
   deps.clearEmptyState();
   let token = sessionToken;
   if (failedIndex < messages.length) {
-    const rewound = await rewindFailedTurn(deps, tab, service, failedIndex);
+    const rewound = await rewindFailedTurn(deps, tab, service, failedIndex, sessionToken);
     if (rewound === null) return;
     token = rewound;
   }
@@ -89,18 +89,19 @@ async function rewindFailedTurn(
   tab: ChatTab,
   service: AgentService,
   failedIndex: number,
+  expectedToken: number,
 ): Promise<number | null> {
   try {
-    const nextToken = await service.truncateMessages(failedIndex);
+    const nextToken = await service.truncateMessages(failedIndex, expectedToken);
     if (service.getSessionToken() !== nextToken) {
       service.reportSessionChanged();
-      deps.showServiceError();
+      if (deps.isLiveTab(tab)) deps.showServiceError();
       return null;
     }
     if (deps.isLiveTab(tab)) deps.renderTranscript(service.getMessages());
     return nextToken;
   } catch (error) {
-    deps.renderErrorMessage(errorMessage(error));
+    if (deps.isLiveTab(tab)) deps.renderErrorMessage(errorMessage(error));
     return null;
   }
 }

@@ -41,7 +41,12 @@ import { createImportBytesFetcher } from "./plugins/import/url-source";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
 import { selectedLines, type LineRange } from "./ui/context-attachments";
-import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
+import {
+  ObsidianSecretStore,
+  clearChangedOriginSecrets,
+  hydrateSettingsSecrets,
+  settingsForStorage,
+} from "./secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { retainedBackupNotice } from "./plugins/import-sweep";
 import { PluginService } from "./plugins/service";
@@ -81,7 +86,11 @@ export default class AgenticChatPlugin extends Plugin {
   readonly unloading = new AbortController();
   private readonly sessionWriteRegistry = new SessionWriteRegistry();
   private readonly mcpOAuthCallbacks = new McpOAuthObsidianCallbackBridge();
-  readonly settingsStore = new SettingsStore(DEFAULT_SETTINGS, (settings) => this.persistSettings(settings));
+  readonly settingsStore = new SettingsStore(
+    DEFAULT_SETTINGS,
+    (settings) => this.persistSettings(settings),
+    () => this.runtimeMode.settingsChanged(),
+  );
   readonly pluginService = new PluginService(
     this.app,
     () => this.settings,
@@ -380,23 +389,26 @@ export default class AgenticChatPlugin extends Plugin {
   async onExternalSettingsChange(): Promise<void> {
     try {
       const stored = (await this.loadData()) as Partial<AgenticChatSettings> | null;
-      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
       let next: AgenticChatSettings;
       try {
         next = mergeSettings(stored);
       } catch (error) {
         if (!(error instanceof SettingsVersionError)) throw error;
         this.settings = structuredClone(DEFAULT_SETTINGS);
-        this.settingsStore.replace(this.settings);
+        this.settingsStore.replace(this.settings, { notify: true });
         this.settingsWritable = false;
+        this.settingTab?.update();
+        this.runtimeMode.settingsChanged();
         showErrorNotice(error.message);
         console.warn(`Agentic chat: ${error.message}`);
         return;
       }
+      clearChangedOriginSecrets(this.settings, next, this.secretStore);
+      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
+      hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
       this.settingsWritable = true;
       this.settings = next;
-      this.settingsStore.replace(next);
-      hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
+      this.settingsStore.replace(next, { notify: true });
       // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).
       this.settingTab?.update();
       this.runtimeMode.settingsChanged();
@@ -426,8 +438,6 @@ export default class AgenticChatPlugin extends Plugin {
   }
 
   private async persistSettings(settings: AgenticChatSettings): Promise<void> {
-    // Before the save: a failed save does not put the setting back, so Auto must not go on without its experiment.
-    this.runtimeMode.settingsChanged();
     if (!this.settingsWritable) {
       throw new Error("Settings were written by a newer version of Agentic Chat; update the plugin to change them.");
     }

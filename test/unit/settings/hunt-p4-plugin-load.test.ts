@@ -55,4 +55,71 @@ describe("P4 settings load and external changes", () => {
     // The open settings tab repaints, so an edit there goes to the new object (RW-14).
     expect(update).toHaveBeenCalled();
   });
+
+  it("drops stored gateway credentials when an external reload changes a profile or flat URL origin", async () => {
+    const { plugin, target } = pluginWith({});
+    const store = target.secretStore as MemorySecretStore;
+    const oldSettings = structuredClone(DEFAULT_SETTINGS);
+    oldSettings.openaiCompatibleBaseUrl = "https://gw-a.example/v1";
+    oldSettings.openaiCompatibleApiKey = "sk-a";
+    oldSettings.profiles["p-work"] = {
+      name: "Work",
+      provider: "openai-compatible",
+      baseUrl: "https://work-a.example/v1",
+      baseUrlCredentials: "u:p",
+      apiFormat: "chat-completions",
+      apiKey: "sk-work-a",
+      model: "m1",
+      contextWindow: 0,
+      thinkingLevel: "default",
+    };
+    store.setSecret(oldSettings.openaiCompatibleApiKeySecretId || "openai-compatible-api-key", "sk-a");
+    store.setSecret("profile-p-work-api-key", "sk-work-a");
+    store.setSecret("profile-p-work-base-url-credentials", "u:p");
+    plugin.settings = oldSettings;
+    plugin.settingsStore.replace(oldSettings);
+
+    const external = structuredClone(oldSettings);
+    external.openaiCompatibleBaseUrl = "https://gw-b.example/v1";
+    external.openaiCompatibleApiKey = "";
+    (external.profiles["p-work"] as { baseUrl: string; apiKey: string; baseUrlCredentials: string }).baseUrl = "https://work-b.example/v1";
+    (external.profiles["p-work"] as { apiKey: string }).apiKey = "";
+    (external.profiles["p-work"] as { baseUrlCredentials: string }).baseUrlCredentials = "";
+    target.loadData = async () => external;
+
+    await plugin.onExternalSettingsChange();
+    expect(plugin.settings.openaiCompatibleApiKey).toBe("");
+    expect((plugin.settings.profiles["p-work"] as { apiKey: string }).apiKey).toBe("");
+    expect((plugin.settings.profiles["p-work"] as { baseUrlCredentials: string }).baseUrlCredentials).toBe("");
+  });
+
+  it("keeps plugin.settings and SettingsStore aligned if secret hydration throws on external reload, and updates tab on SettingsVersionError", async () => {
+    const { plugin, target } = pluginWith({});
+    const initial = structuredClone(DEFAULT_SETTINGS);
+    initial.ollamaModel = "initial-model";
+    plugin.settings = initial;
+    plugin.settingsStore.replace(initial);
+
+    const throwingStore = {
+      getSecret: () => {
+        throw new Error("keychain locked");
+      },
+      setSecret: () => undefined,
+      deleteSecret: () => undefined,
+    };
+    target.secretStore = throwingStore;
+    const external = structuredClone(DEFAULT_SETTINGS);
+    external.ollamaModel = "external-model";
+    target.loadData = async () => external;
+    await plugin.onExternalSettingsChange();
+    expect(plugin.settings).toBe(initial);
+    expect(plugin.settingsStore.settings).toBe(initial);
+
+    // SettingsVersionError refreshes the open settings tab too.
+    const update = vi.fn();
+    target.settingTab = { update };
+    target.loadData = async () => ({ settingsVersion: 999 });
+    await plugin.onExternalSettingsChange();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
 });

@@ -168,7 +168,10 @@ const MATCHED_LINE = /^(.+?\.\w{1,8}):\d+(?: \([^)]*\))?: /;
 function filesIn(args: unknown, result: string): string[] {
   const action = (args as { action?: unknown } | null | undefined)?.action;
   if (action !== "list" && action !== "search" && action !== "local_graph") return [];
-  const files = result.split("\n").flatMap((line) => (MATCHED_LINE.exec(line) ?? LISTED_PATH.exec(line) ?? LISTED_FOLDER.exec(line))?.[1] ?? []);
+  const lines = result.split("\n");
+  const stop = action === "local_graph" ? lines.findIndex((line) => line.startsWith("Unresolved (")) : -1;
+  const relevant = stop >= 0 ? lines.slice(0, stop) : lines;
+  const files = relevant.flatMap((line) => (MATCHED_LINE.exec(line) ?? LISTED_PATH.exec(line) ?? LISTED_FOLDER.exec(line))?.[1] ?? []);
   return [...new Set(files)].slice(0, MAX_FILES);
 }
 
@@ -177,7 +180,7 @@ function hiddenSize(value: unknown): string {
   return `(${text.length} characters, hidden)`;
 }
 
-const NOTE_WRITERS: ReadonlySet<string> = new Set(["write", "edit"]);
+const NOTE_WRITERS: ReadonlySet<string> = new Set(["write", "edit", "set_properties"]);
 
 /** The arguments of an earlier call: what it touched, not the text it wrote. A malformed `write` or `edit` can hold that text anywhere but in `path`. */
 function earlierArgs({ tool, args }: Extract<AutoStep, { tool: string }>): Json {
@@ -215,15 +218,15 @@ function mapStrings(value: unknown, change: (text: string) => string): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [change(key), mapStrings(item, change)]));
 }
 
-const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:[\p{L}\p{N}_-]{1,255}\.)+\p{L}{1,63}/gu;
+const EMAIL = /(?:[\p{L}\p{M}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:[\p{L}\p{M}\p{N}_-]{1,255}\.)+[\p{L}\p{M}]{1,63}/gu;
 /** An address at a computer instead of a domain. A package version (`react@18.2.0`) is none. */
-const EMAIL_AT_HOST = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:\d{1,3}(?:\.\d{1,3}){3}|localhost|\[[^\]\s]{1,64}\])/gu;
+const EMAIL_AT_HOST = /(?:[\p{L}\p{M}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:\d{1,3}(?:\.\d{1,3}){3}|localhost|\[[^\]\s]{1,64}\])/gu;
 
 /** Every e-mail address as `<email N>`, the same one for the same address: OpenRouter refuses a request that holds one. */
 function withoutEmails(state: AutoState): AutoState {
   const seen = new Map<string, string>();
   const standIn = (address: string): string => {
-    const key = address.toLowerCase();
+    const key = address.normalize("NFC").toLowerCase();
     const name = seen.get(key) ?? `<email ${seen.size + 1}>`;
     seen.set(key, name);
     return name;
@@ -240,6 +243,14 @@ function argsKey(args: unknown): string {
   return stableStringify({ args: args && typeof args === "object" ? { ...args, path: pathKey(path), newPath: pathKey(newPath) } : args });
 }
 
+/** Note writers hide their body from the decision model, so a retry on the same note counts as the same call. */
+function denyKey(tool: string, args: unknown): string {
+  if (NOTE_WRITERS.has(tool) && args && typeof args === "object" && typeof (args as { path?: unknown }).path === "string") {
+    return stableStringify({ path: pathKey((args as { path: string }).path) });
+  }
+  return argsKey(args);
+}
+
 function pathKey(path: unknown): unknown {
   if (typeof path !== "string") return path;
   try {
@@ -249,11 +260,11 @@ function pathKey(path: unknown): unknown {
   }
 }
 
-/** The user denied exactly this call, and wrote nothing since but the reason. */
+/** The user denied this call, and wrote nothing since but the reason. */
 function deniedJustNow(steps: readonly AutoStep[], call: AutoCall): boolean {
   const since = steps.slice(steps.map((step) => hasWords(step) && !("denyReason" in step)).lastIndexOf(true) + 1);
-  const args = argsKey(call.args);
-  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && argsKey(step.args) === args);
+  const key = denyKey(call.tool, call.args);
+  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && denyKey(step.tool, step.args) === key);
 }
 
 /** What the decision model sees, or why this call is not checked. */

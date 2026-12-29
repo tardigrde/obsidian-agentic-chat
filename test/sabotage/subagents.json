@@ -70,8 +70,8 @@
     "fix": "7c0ac95 (#593)",
     "bug": "a dispatch to an unknown agent reaches the approval gate: with an Ask row the user sees a card for a call that must fail",
     "path": "src/tools/subagent-tool.ts",
-    "old": "      return action === \"start\" || action === \"continue\" ? refusal(() => startable(params)) : null;",
-    "new": "      return action === \"never\" ? refusal(() => startable(params)) : null;"
+    "old": "      if (action !== \"start\" && action !== \"continue\") return null;",
+    "new": "      if (action !== \"never\") return null;"
   },
   {
     "id": "SUB-id-restarts-n11",

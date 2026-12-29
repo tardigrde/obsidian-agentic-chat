@@ -12,4 +12,21 @@ describe("C-failure-paths-7 provider JSON errors", () => {
     const auth = shortProviderError('openai-compatible API error (401): {"message":"Invalid API key"}');
     expect(auth).toBe("openai-compatible API error (401): Invalid API key");
   });
+
+  it("redacts echoed credentials and custom API keys from provider errors", () => {
+    const raw =
+      "401 Unauthorized: Bearer my-bearer-secret-9999 failed against https://user:pw-secret@gateway.example/v1 with key custom-gw-secret-key";
+    const text = shortProviderError(raw, "custom-gw-secret-key");
+    expect(text).not.toContain("my-bearer-secret-9999");
+    expect(text).not.toContain("pw-secret");
+    expect(text).not.toContain("custom-gw-secret-key");
+    expect(text).toContain("[redacted]");
+  });
+
+  it("redacts high-entropy opaque tokens in provider errors", () => {
+    const opaqueToken = "a9F4kL2mN8pQ1rS6tV3wX7yZ0bC5dE9gH2jK";
+    const text = shortProviderError(`502 Bad Gateway: upstream rejected https://proxy.example/cb?sig=${opaqueToken}`);
+    expect(text).not.toContain(opaqueToken);
+    expect(text).toContain("[redacted]");
+  });
 });

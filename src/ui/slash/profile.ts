@@ -3,6 +3,7 @@ import { apiKeyForProfile, listProfiles, profileModelConfig, profileName } from 
 import { errorMessage } from "../../utils/errors";
 import { ChoiceModal } from "../choice-modal";
 import { modelProviderLabel } from "../chrome-state";
+import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 
 /** Let the user move this chat, and only this chat, to another saved profile (#673). */
@@ -24,6 +25,7 @@ export function pickProfile(ctx: SlashContext, binding: ChatBinding = ctx.servic
 
 /** Move the chat to the profile's own model. The chat keeps its effort. */
 export async function useProfile(ctx: SlashContext, id: string, binding?: ChatBinding): Promise<void> {
+  const scope = bindChatContext(ctx);
   const settings = ctx.plugin.settings;
   const name = profileName(settings, id) ?? "This profile";
   const modelId = profileModelConfig(settings, id)?.modelId.trim();
@@ -36,11 +38,13 @@ export async function useProfile(ctx: SlashContext, id: string, binding?: ChatBi
     return;
   }
   try {
-    await ctx.service.setActiveModel(id, modelId, binding);
+    await scope.service.setActiveModel(id, modelId, binding);
   } catch (error) {
-    ctx.renderErrorMessage(errorMessage(error));
+    scope.ifCurrent(() => ctx.renderErrorMessage(errorMessage(error)));
     return;
   }
-  ctx.syncChrome();
-  ctx.renderInfoMessage("Model profile", [["This chat", `${name} · ${modelId}`]]);
+  scope.ifCurrent(() => {
+    ctx.syncChrome();
+    ctx.renderInfoMessage("Model profile", [["This chat", `${name} · ${modelId}`]]);
+  });
 }

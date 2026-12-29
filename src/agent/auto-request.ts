@@ -1,7 +1,16 @@
 import type { ClassifierContext, ClassifierModel, ClassifierResult } from "@earendil-works/pi-ai";
-import { AUTO_MODEL_ID, AUTO_QUESTIONS, type AutoAnswers, type AutoState } from "./auto-mode";
+import { isRecord } from "../utils/records";
+import type { AutoClassification, AutoClassifier } from "./auto-judge";
+import { AUTO_MODEL_ID, AUTO_QUESTIONS, type AutoState } from "./auto-mode";
 
 export const AUTO_REQUEST_TIMEOUT_MS = 2_000;
+
+/** Merge `zdr: true` into any existing `provider` routing object on the classifier payload. */
+export function withZdrPayload(payload: unknown): Record<string, unknown> {
+  const body = isRecord(payload) ? payload : {};
+  const provider = isRecord(body.provider) ? body.provider : {};
+  return { ...body, provider: { ...provider, zdr: true } };
+}
 
 /** From the `pi-ai` catalog (a test compares them). Written out, so the eval script needs nothing from Obsidian. */
 export const AUTO_MODEL: ClassifierModel<"typesafe-system-one"> = {
@@ -27,8 +36,13 @@ export interface AutoRequestOptions {
   model?: string;
 }
 
+/** Bind OpenRouter credentials, headers, proxy, and ZDR into an `AutoClassifier`. */
+export function createOpenRouterAutoClassifier(options: Omit<AutoRequestOptions, "signal">): AutoClassifier {
+  return (state, signal) => askAutoModel(state, { ...options, ...(signal ? { signal } : {}) });
+}
+
 /** One request to the decision model, always with zero data retention. Never throws. */
-export async function askAutoModel(state: AutoState, options: AutoRequestOptions): Promise<{ answers?: AutoAnswers; costUsd: number; error?: string }> {
+export async function askAutoModel(state: AutoState, options: AutoRequestOptions): Promise<AutoClassification> {
   const context: ClassifierContext = { state, questions: AUTO_QUESTIONS };
   // One signal for Stop and the timeout: `AbortSignal.any`, which `timeoutMs` uses, is missing on older phones.
   const timeoutMs = options.timeoutMs ?? AUTO_REQUEST_TIMEOUT_MS;
@@ -49,7 +63,7 @@ export async function askAutoModel(state: AutoState, options: AutoRequestOptions
       apiKey: options.apiKey,
       signal: controller.signal,
       maxRetries: 0,
-      onPayload: (payload) => ({ ...(payload as Record<string, unknown>), provider: { zdr: true } }),
+      onPayload: withZdrPayload,
       headers: { "User-Agent": null, ...options.headers },
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });

@@ -95,6 +95,7 @@ export class ChatView extends ItemView {
   /** A pointer press in this view is being handled; its click decides focus. */
   private pointerActivation = false;
   closed = true;
+  private openGeneration = 0;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -278,6 +279,8 @@ export class ChatView extends ItemView {
       tabs: () => this.chatTabs,
       switchToTab: (index) => this.switchToTab(index),
       loadConversation: (load) => this.sessionActivation.loadConversation(load),
+      isClosed: () => this.closed,
+      openGeneration: () => this.openGeneration,
       clearQueuedPrompt: () => this.composer.clearQueuedPrompt(),
       clearEmptyState: () => this.clearEmptyState(),
       afterActiveSessionDeleted: () => {
@@ -425,7 +428,7 @@ export class ChatView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.closed = false; this.activationOwner = undefined; // a closed coordinator never draws again
+    this.closed = false; this.openGeneration += 1; this.activationOwner = undefined; // a closed coordinator never draws again
     this.buildLayout();
     trackKeyboardOverlap(this, this.contentEl);
     // First tab continues the most-recent session (initialize); later tabs each
@@ -503,7 +506,11 @@ export class ChatView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    this.closed = true; this.activationOwner?.close();
+    this.closed = true;
+    this.openGeneration += 1;
+    this.activationOwner?.close();
+    this.composerOwner?.endEditing(false);
+    this.savedTabsOwner?.reset();
     this.cancelAutocomplete();
     this.menu?.detach();
     this.transcript?.dispose();
@@ -847,44 +854,39 @@ export class ChatView extends ItemView {
     return this.actions.handleSlashCommand(raw);
   }
 
-  /** Narrow view of this view for the slash handler modules. */
-  private slashContext: SlashContext | undefined;
-
+  /** Per-dispatch view for slash handlers: reads live tab while open, falls back to bound service after close. */
   private get slashCtx(): SlashContext {
-    // A real object (not a cast of `this`), so the compiler checks every member.
-    // State members are accessors: handlers must see and set the live view state.
-    // eslint-disable-next-line @typescript-eslint/no-this-alias -- accessors below read live view state
-    const view = this;
-    return (this.slashContext ??= {
-      get service() { return view.service; },
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- callbacks read live view state
+    const view = this, boundService = this.service;
+    return {
+      get service() { return view.closed || view.tabs.length === 0 ? boundService : view.service; },
+      isViewClosed: () => view.closed,
+      openGeneration: () => view.openGeneration,
       get plugin() { return view.plugin; },
       get app() { return view.app; },
       get inputEl() { return view.inputEl; },
       get activeNotePath() { return view.activeNotePath; },
       register: (cleanup) => view.register(cleanup),
-      clearEmptyState: () => view.clearEmptyState(),
-      renderInfoMessage: (title, entries) => view.renderInfoMessage(title, entries),
-      renderDoctorReport: (report) => {
-        renderDoctorPanel(view.messagesEl, report);
-        view.scrollToBottom({ force: true });
-      },
-      renderActionList: (title, subtitle, items) => view.renderActionList(title, subtitle, items),
-      renderErrorMessage: (message) => view.renderErrorMessage(message),
-      showServiceError: () => view.showServiceError(),
+      clearEmptyState: () => { if (!view.closed) view.clearEmptyState(); },
+      renderInfoMessage: (title, entries) => { if (!view.closed) view.renderInfoMessage(title, entries); },
+      renderDoctorReport: (report) => { if (!view.closed) { renderDoctorPanel(view.messagesEl, report); view.scrollToBottom({ force: true }); } },
+      renderActionList: (title, subtitle, items) => { if (!view.closed) view.renderActionList(title, subtitle, items); },
+      renderErrorMessage: (message) => { if (!view.closed) view.renderErrorMessage(message); },
+      showServiceError: () => { if (!view.closed) view.showServiceError(); },
       renderOutgoingUserMessage: (text, attachments, images, pendingMessageEnd) =>
-        view.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd),
-      renderTranscript: () => renderChatTranscriptView(view),
-      showCompactionResult: (result) => view.transcript.showCompactionResult(result),
-      placeCompactionCard: () => view.transcript.placeLastCompactionCardAtEnd(),
-      syncChrome: () => view.syncChrome(),
-      setComposerValue: (text) => view.setComposerValue(text),
+        view.closed ? () => {} : view.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd),
+      renderTranscript: () => { if (!view.closed) renderChatTranscriptView(view); },
+      showCompactionResult: (result) => (view.closed ? false : view.transcript.showCompactionResult(result)),
+      placeCompactionCard: () => (view.closed ? false : view.transcript.placeLastCompactionCardAtEnd()),
+      syncChrome: () => { if (!view.closed) view.syncChrome(); },
+      setComposerValue: (text) => { if (!view.closed) view.setComposerValue(text); },
       createSessionWorkflow: () => view.actions.createSessionWorkflow(),
       createSessionActivationCoordinator: () => view.sessionActivation,
       workflowRenderer: () => view.actions.workflowRenderer(),
       clearAllSessions: () => view.actions.clearAllSessions(),
       loadSession: (path) => view.actions.loadSession(path),
       deleteSessionFromList: (path) => view.actions.deleteSessionFromList(path),
-    });
+    };
   }
 
   private get sessionActivation(): SessionActivationCoordinator {

@@ -12,7 +12,7 @@ import {
   messageText,
   textAroundToolCalls,
   thinkingText,
-  toolCalls,
+  toolCalls, toolResultText,
   type MessageImageLite,
   type ToolResultLite,
 } from "../agent/message-content";
@@ -222,7 +222,7 @@ export class TranscriptView {
 
   /** A background child changed: update its row, wherever its turn is (U5 #1). */
   updateSubagent(toolCallId: string, details: unknown): void {
-    for (const segment of this.allSegments) if (segment.updateSubagent(toolCallId, details)) return;
+    for (const segment of [...this.allSegments].reverse()) if (segment.updateSubagent(toolCallId, details)) return;
   }
 
   /**
@@ -246,7 +246,7 @@ export class TranscriptView {
   }
 
   /** message_end for a user message: skip the one this view already rendered. */
-  endUserMessage(message: AgentMessage): void {
+  endUserMessage(message: AgentMessage, editIndex?: number): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
     if (this.pendingUserSlots.take()) { this.collectAttached(message); return; }
     // The running turn took it: as in a redraw, the steps so far stay above it.
@@ -255,9 +255,17 @@ export class TranscriptView {
     this.waitingBubble = this.bubble = null;
     this.finishTurn();
     this.turnClock = this.runStartedAt ?? undefined;
-    this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), undefined, {
+    this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), editIndex, {
       historyImages: messageImages(message),
     });
+  }
+
+  /** Settle a still-running step after a mid-turn redraw missed its earlier tool_execution_end. */
+  reconcileToolResult(message: AgentMessage, approval?: ApprovalRecord): void {
+    const id = (message as { toolCallId?: string }).toolCallId, segment = id ? this.turnSegments.find((candidate) => candidate.isStepRunning(id)) : undefined;
+    if (!id || !segment) return;
+    if (approval === "blocked" || approval === "auto") segment.recordApproval(id, approval);
+    segment.endStep(id, toolResultText(message), Boolean((message as { isError?: boolean }).isError), message);
   }
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
@@ -320,12 +328,7 @@ export class TranscriptView {
     this.mountedBubbles.clear();
   }
 
-  /**
-   * Rebuild the pane. `approvals` are the session's recorded approval outcomes
-   * (from its audit events), so a replayed row shows the same "Denied by you"
-   * or "Blocked by your settings" line, and failed count, as the live row did.
-   * The session holds every record, so it replaces the live cache, uncapped.
-   */
+  /** Rebuild the pane from history messages, recorded approval outcomes, and problems. */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
     const items = messages.map((message, index) => ({ kind: "message" as const, message, index }));
     renderChatTranscriptHistory(this, { items, messages }, approvals, problems);
@@ -532,8 +535,5 @@ export class TranscriptView {
   updateScrollPinning(): void {
     this.pin.update();
   }
-
-  scrollToBottom(options: { force?: boolean } = {}): void {
-    this.pin.scrollToBottom(options);
-  }
+  scrollToBottom(options: { force?: boolean } = {}): void { this.pin.scrollToBottom(options); }
 }

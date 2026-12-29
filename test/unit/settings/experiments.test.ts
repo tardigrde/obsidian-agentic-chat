@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { experimentalToolNames, healExperiments, isExperimentStoredOn, type ExperimentDefinition } from "../../../src/experiments";
+import { AUTO_MODE_CONFIRMED, experimentalToolNames, healExperiments, isExperimentStoredOn, setExperimentEnabled, type ExperimentDefinition } from "../../../src/experiments";
 import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-report";
 import { DEFAULT_SETTINGS, mergeSettings } from "../../../src/settings-schema";
 
@@ -38,6 +38,21 @@ describe("experiments: the stored value", () => {
   it("names the tools the experiments add", () => {
     expect([...experimentalToolNames([FIXTURE])]).toEqual(["run_script"]);
     expect(experimentalToolNames([]).size).toBe(0);
+  });
+
+  it("strips stale auto-mode-confirmed on load when auto-mode is not enabled", () => {
+    expect(healExperiments({ "auto-mode": false, [AUTO_MODE_CONFIRMED]: true })).toEqual({ "auto-mode": false });
+    expect(healExperiments({ [AUTO_MODE_CONFIRMED]: true })).toEqual({});
+    expect(healExperiments({ "auto-mode": true, [AUTO_MODE_CONFIRMED]: true })).toEqual({ "auto-mode": true, [AUTO_MODE_CONFIRMED]: true });
+  });
+
+  it("resets the Auto consent confirmation when turning the Auto experiment off", () => {
+    const settings = { experiments: { "auto-mode": true, [AUTO_MODE_CONFIRMED]: true, codemode: true } };
+    setExperimentEnabled(settings, "codemode", false);
+    expect(settings.experiments[AUTO_MODE_CONFIRMED]).toBe(true);
+    setExperimentEnabled(settings, "auto-mode", false);
+    expect(settings.experiments["auto-mode"]).toBe(false);
+    expect(settings.experiments[AUTO_MODE_CONFIRMED]).toBeUndefined();
   });
 });
 

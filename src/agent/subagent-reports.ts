@@ -420,6 +420,7 @@ export class SubagentReportDelivery {
   async markDelivered(message: AgentMessage): Promise<void> {
     const key = pendingReportKey(message);
     if (!key) return;
+    if (this.options.activeSessionPath && !this.reportSessions.has(key)) return;
     const sessionPath = this.reportSessions.get(key);
     try {
       await this.options.markDelivered?.(message, sessionPath);

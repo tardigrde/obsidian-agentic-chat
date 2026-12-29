@@ -76,6 +76,7 @@ export class CompactionNotLiveError extends Error {
 export interface AgentSessionActionsOptions {
   sessions: AgentSessionActionsRuntime;
   activation: AgentSessionActivationRuntime;
+  isTurnInFlight?: () => boolean;
   notifyChange: () => void;
   afterDelete?: () => void | Promise<void>;
 }
@@ -335,17 +336,20 @@ export class AgentSessionActions {
    * the session token of the rewound conversation, so the caller can bind its
    * resend to it.
    */
-  async truncateMessages(index: number): Promise<number> {
+  async truncateMessages(index: number, expectedToken?: number): Promise<number> {
     // Captured at click time: a queued swap or a concurrent rewrite must fail
     // this rewind instead of applying it to a different transcript.
+    if (expectedToken !== undefined && expectedToken !== this.getSessionToken()) throw new Error("The session changed before the transcript could be rewound.");
     const { expectedPath, expectedGeneration } = this.getBinding();
     const stale = (): boolean => this.options.sessions.activePath !== expectedPath || this.options.sessions.generation !== expectedGeneration;
+    const busy = (): boolean => (this.options.isTurnInFlight?.() ?? false) || (this.options.activation.currentAgent?.state.isStreaming ?? false);
     return this.sessionSwaps.enqueue(async (setPhase) => {
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
-      const agent = this.options.activation.currentAgent;
-      if (!agent || agent.state.isStreaming) return this.getSessionToken();
+      if (!this.options.activation.currentAgent) return this.getSessionToken();
+      if (busy()) throw new Error("Wait for the current turn to finish before editing a message.");
       await this.options.activation.prepareResources();
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
+      if (busy()) throw new Error("Wait for the current turn to finish before editing a message.");
       const committed = this.commitSessionChange();
       setPhase("loading");
       const snapshot = await this.options.sessions.rewindMessages(index, { expectedPath, expectedGeneration: committed });

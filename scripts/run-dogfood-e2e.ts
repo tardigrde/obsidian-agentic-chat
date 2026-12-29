@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
 import process from "node:process";
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import {
   assertDogfoodInvariants,
   generateDogfoodVault,
@@ -12,14 +13,16 @@ import {
 const DEFAULT_SPEC = "./test/e2e/dogfood/next-level.dogfood.ts";
 const DEFAULT_REPORT_DIR = "logs/dogfood-runs";
 
-void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  void main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+}
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
-    process.stdout.write("Usage: npm run verify -- app --dogfood   (or: node --import tsx scripts/run-dogfood-e2e.ts [--run-id <id>] [--run-dir <dir>])\n");
+    process.stdout.write("Usage: npm run verify -- app --dogfood   (or: node --import tsx scripts/run-dogfood-e2e.ts [--run-id <id>] [--run-dir <dir>] [--reuse-bundle])\n");
     return;
   }
   const args = parseArgs(process.argv.slice(2));
@@ -47,6 +50,7 @@ async function main(): Promise<void> {
     spec,
     timeoutMs: args["timeout-ms"],
     turnTimeoutMs: args["turn-timeout-ms"],
+    reuseBundle: args["reuse-bundle"] === "true" || process.env.AGENTIC_CHAT_E2E_REUSE_BUNDLE === "1",
   });
 
   if (e2eExitCode !== 0) process.exit(e2eExitCode);
@@ -63,16 +67,30 @@ async function main(): Promise<void> {
   if (!result.ok) process.exit(1);
 }
 
+/**
+ * When a parent lane already built the e2e bundle, invoke `scripts/run-e2e.ts`
+ * directly instead of `npm run test:e2e`, whose `pretest:e2e` hook would run a
+ * duplicate rebuild.
+ */
+export function dogfoodE2eSpawn(reuseBundle: boolean): { command: string; args: string[] } {
+  return reuseBundle
+    ? { command: process.execPath, args: ["--import", "tsx", "scripts/run-e2e.ts"] }
+    : { command: npmCommand(), args: ["run", "test:e2e"] };
+}
+
 function runE2e(options: {
   manifestPath: string;
   vaultPath: string;
   spec: string;
   timeoutMs?: string;
   turnTimeoutMs?: string;
+  reuseBundle: boolean;
 }): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(npmCommand(), ["run", "test:e2e"], {
+    const launch = dogfoodE2eSpawn(options.reuseBundle);
+    const child = spawn(launch.command, launch.args, {
       stdio: "inherit",
+      detached: process.platform !== "win32",
       env: {
         ...process.env,
         WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
@@ -85,7 +103,26 @@ function runE2e(options: {
         NO_PROXY: mergeNoProxy(process.env.NO_PROXY),
       },
     });
-    child.on("exit", (code) => resolve(code ?? 1));
+    const forward = (signal: NodeJS.Signals): void => {
+      if (child.pid && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, signal);
+          return;
+        } catch {
+          // Process group already exited.
+        }
+      }
+      child.kill(signal);
+    };
+    const onSigint = (): void => forward("SIGINT");
+    const onSigterm = (): void => forward("SIGTERM");
+    process.once("SIGINT", onSigint);
+    process.once("SIGTERM", onSigterm);
+    child.on("exit", (code) => {
+      process.off("SIGINT", onSigint);
+      process.off("SIGTERM", onSigterm);
+      resolve(code ?? 1);
+    });
   });
 }
 
@@ -95,7 +132,7 @@ function parseArgs(argv: string[]): Record<string, string> {
     const raw = argv[index];
     if (!raw.startsWith("--")) throw new Error(`Unexpected argument: ${raw}`);
     const key = raw.slice(2);
-    if (key === "skip-post-invariants") {
+    if (key === "skip-post-invariants" || key === "reuse-bundle") {
       parsed[key] = "true";
       continue;
     }

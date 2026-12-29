@@ -26,7 +26,6 @@ import {
   type UiElement,
 } from "../../scripts/chaos/explorer-core";
 import { chatComplete, parseChatResponse } from "../../scripts/chaos/explorer-llm";
-import { minerSystemPrompt } from "../../scripts/chaos/miner-core";
 import {
   CHAOS_MODEL,
   ChaosGuardError,
@@ -183,10 +182,9 @@ describe("explorer view and prompt", () => {
     expect(system).toMatch(/surface/i);
   });
 
-  it("gives the explorer and the miner one severity scale", () => {
+  it("gives the explorer one severity scale", () => {
     expect(SEVERITY_SCALE).toMatch(/S1 .*data loss/);
     expect(explorerSystemPrompt([])).toContain(SEVERITY_SCALE);
-    expect(minerSystemPrompt()).toContain(SEVERITY_SCALE);
     // One definition only: the old inline scale on the report action is gone.
     expect(explorerSystemPrompt([]).split("S4 cosmetic").length).toBe(2);
   });

@@ -455,6 +455,112 @@ describe("ChatView async lifecycle", () => {
     await expect(view.sendPrompt("hello")).resolves.toBeUndefined();
     expect(view.showServiceError).not.toHaveBeenCalled();
   });
+
+  it("SavedTabs.reset restores unread phase and ChatActions deduplicates concurrent loadSession and cancels restoreTabs on close", async () => {
+    const { SavedTabs } = await import("../../../src/ui/view-tab-state");
+    const { ChatActions } = await import("../../../src/ui/chat-actions");
+    const restore = vi.fn(async () => {});
+    const saved = new SavedTabs({ tabs: () => ({ allTabs: () => [], activeIndexValue: 0 } as never), restore, save: vi.fn() });
+    await saved.load({ openTabs: ["a.jsonl"], activeTab: 0 });
+    await saved.load({ openTabs: ["b.jsonl"], activeTab: 0 });
+    expect(restore).toHaveBeenCalledTimes(1);
+    saved.reset();
+    await saved.load({ openTabs: ["b.jsonl"], activeTab: 0 });
+    expect(restore).toHaveBeenCalledTimes(2);
+
+    let releaseLoad!: () => void;
+    const loadGate = new Promise<void>((resolve) => { releaseLoad = resolve; });
+    const loadSession = vi.fn(async () => { await loadGate; });
+    let closed = false;
+    const listSessions = vi.fn(async () => {
+      closed = true;
+      return [{ path: "a.jsonl", messageCount: 2 }];
+    });
+    const fakeService = {
+      getSessionInfo: () => ({ path: "other.jsonl", messageCount: 0 }),
+      getMessages: () => [],
+      isStreaming: () => false,
+      loadSession,
+      listSessions,
+    };
+    const tabs = { allTabs: () => [{ service: fakeService }], activeIndexValue: 0, findIndex: () => -1, addTabWith: vi.fn() };
+    const actions = new ChatActions({
+      slashCtx: () => ({} as never),
+      service: () => fakeService as never,
+      tabs: () => tabs as never,
+      switchToTab: vi.fn(async () => {}),
+      loadConversation: async (fn) => { await fn(); },
+      clearQueuedPrompt: vi.fn(),
+      clearEmptyState: vi.fn(),
+      isClosed: () => closed,
+      openGeneration: () => 1,
+      renderErrorMessage: vi.fn(),
+      renderInfoMessage: vi.fn(),
+    });
+
+    const first = actions.loadSession("a.jsonl");
+    const second = actions.loadSession("a.jsonl");
+    releaseLoad();
+    await Promise.all([first, second]);
+    expect(loadSession).toHaveBeenCalledTimes(1);
+
+    await actions.restoreTabs({ openTabs: ["a.jsonl"], activeTab: 0 });
+    expect(loadSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("SavedTabs.reset during an in-flight load prevents stale finally from marking phase live", async () => {
+    const { SavedTabs } = await import("../../../src/ui/view-tab-state");
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let calls = 0;
+    const restore = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) await firstGate;
+    });
+    const saved = new SavedTabs({ tabs: () => ({ allTabs: () => [], activeIndexValue: 0 } as never), restore, save: vi.fn() });
+    const first = saved.load({ openTabs: ["a.jsonl"], activeTab: 0 });
+    saved.reset();
+    releaseFirst();
+    await first;
+    await saved.load({ openTabs: ["b.jsonl"], activeTab: 0 });
+    expect(restore).toHaveBeenCalledTimes(2);
+  });
+
+  it("ChatActions deduplicates overlapping restoreTabs and shares loadingPaths with loadSession", async () => {
+    const { ChatActions } = await import("../../../src/ui/chat-actions");
+    let releaseList!: () => void;
+    const listGate = new Promise<void>((resolve) => { releaseList = resolve; });
+    const loaded: string[] = [];
+    const fakeService = {
+      getSessionInfo: () => ({ path: "empty.jsonl", messageCount: 0 }),
+      getMessages: () => [],
+      isStreaming: () => false,
+      loadSession: vi.fn(async (path: string) => { loaded.push(path); }),
+      listSessions: vi.fn(async () => {
+        await listGate;
+        return [{ path: "a.jsonl", messageCount: 2 }];
+      }),
+    };
+    const tabs = { allTabs: () => [{ service: fakeService }], activeIndexValue: 0, findIndex: () => -1, addTabWith: vi.fn() };
+    const actions = new ChatActions({
+      slashCtx: () => ({} as never),
+      service: () => fakeService as never,
+      tabs: () => tabs as never,
+      switchToTab: vi.fn(async () => {}),
+      loadConversation: async (fn) => { await fn(); },
+      clearQueuedPrompt: vi.fn(),
+      clearEmptyState: vi.fn(),
+      isClosed: () => false,
+      openGeneration: () => 1,
+      renderErrorMessage: vi.fn(),
+      renderInfoMessage: vi.fn(),
+    });
+    const r1 = actions.restoreTabs({ openTabs: ["a.jsonl"], activeTab: 0 });
+    const r2 = actions.restoreTabs({ openTabs: ["a.jsonl"], activeTab: 0 });
+    releaseList();
+    await Promise.all([r1, r2]);
+    expect(loaded).toEqual(["a.jsonl"]);
+  });
 });
 
 interface FakeService {

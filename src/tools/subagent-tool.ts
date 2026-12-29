@@ -4,7 +4,7 @@ export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
-import { resolveContinuedChildModel, type ChildModelRequest, type ResolvedChildModel } from "../agent/child-model";
+import { childDestinationKey, resolveContinuedChildModel, type ChildModelRequest, type ResolvedChildModel } from "../agent/child-model";
 import { sumAssistantUsage, toChildUsage } from "../agent/usage";
 import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
@@ -15,7 +15,7 @@ import { MAX_CHILD_SOURCES, persistedSnapshot } from "./subagent-persist";
 import type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
 export type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
 export { persistedSnapshot, toPersistedChild } from "./subagent-persist";
-import { discardPrecheckForCall, refusal, type ToolPrecheck } from "./precheck";
+import { discardPrecheckForCall, refusal, type ToolPrecheck, type ToolPrecheckDiscard } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
@@ -48,6 +48,7 @@ export interface RetainedChild {
  */
 export class SubagentRegistry {
   readonly pinned = new WeakMap<Agent, ResolvedChildModel>(); // starts on a named profile, for `continue`
+  readonly destinations = new WeakMap<Agent, string>(); // provider+origin when the child first ran
   private readonly activeStops = new Map<string, () => void>();
   /** Why a child was stopped, when it was not the user (the spend cap, a session change). */
   private readonly stopReasons = new Map<string, string>();
@@ -206,6 +207,8 @@ export interface SubagentToolDeps {
   createChildAgent: (subagent: Subagent, selection?: ResolvedChildModel) => Agent;
   /** Resolve and validate a start's optional profile/model/effort (S6, #673). */
   resolveChildModel?: (request: ChildModelRequest) => ResolvedChildModel;
+  /** Re-resolve a pinned profile's current config for `continue` (throws if deleted/invalid). */
+  resolvePinnedProfile?: (pinned: ResolvedChildModel) => ResolvedChildModel;
   /**
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
@@ -278,8 +281,9 @@ const SubagentParameters = Type.Object({
  */
 export function createSubagentTool(
   deps: SubagentToolDeps,
-): AgentTool<typeof SubagentParameters, SubagentDetails> & { precheck: ToolPrecheck } {
+): AgentTool<typeof SubagentParameters, SubagentDetails> & { precheck: ToolPrecheck; discardPrecheck: ToolPrecheckDiscard } {
   const registry = deps.registry ?? new SubagentRegistry();
+  const pendingProfileStarts = new Map<string, { profileId: string; destination: string }>();
   const limit = (): number =>
     Math.max(1, Math.trunc(deps.maxParallel?.() ?? DEFAULT_PARALLEL_SUBAGENTS) || DEFAULT_PARALLEL_SUBAGENTS);
   /** Every check before a start or continue; the precheck runs it before any card, `execute` again before the child starts. */
@@ -314,7 +318,18 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      selection = resolveContinuedChildModel(deps.resolveChildModel, params, retained && registry.pinned.get(retained.child));
+      const pinned = retained ? registry.pinned.get(retained.child) : undefined;
+      selection = resolveContinuedChildModel(
+        deps.resolveChildModel,
+        params,
+        pinned ? (deps.resolvePinnedProfile ? deps.resolvePinnedProfile(pinned) : pinned) : undefined,
+      );
+      const expectedDestination = retained ? registry.destinations.get(retained.child) : undefined;
+      if (expectedDestination && selection && childDestinationKey(selection.config) !== expectedDestination) {
+        throw new Error(
+          `subagent: cannot continue child "${retained?.id ?? ""}" because its provider or server changed since it ran. Start a new subagent with {agent, task} instead.`,
+        );
+      }
     } else {
       if (!deps.resolveChildModel && (params.profile?.trim() || params.model?.trim() || params.effort?.trim())) {
         throw new Error("subagent: profile, model and effort are not available for this dispatch.");
@@ -341,16 +356,39 @@ export function createSubagentTool(
       "Keep the default model/effort/profile; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
-    precheck: (args) => {
+    precheck: (args, callId) => {
       const params = (args ?? {}) as SubagentParams;
       const action = params.action ?? "start";
-      return action === "start" || action === "continue" ? refusal(() => startable(params)) : null;
+      if (action !== "start" && action !== "continue") return null;
+      return refusal(() => {
+        const result = startable(params);
+        if (action === "start" && callId && result.selection?.pinnedProfile) {
+          pendingProfileStarts.set(callId, {
+            profileId: result.selection.pinnedProfile,
+            destination: childDestinationKey(result.selection.config),
+          });
+        }
+      });
+    },
+    discardPrecheck: (_args, callId) => {
+      if (callId) pendingProfileStarts.delete(callId);
     },
     execute: async (toolCallId, params) => {
       const action = params.action ?? "start";
+      const approvedStart = pendingProfileStarts.get(toolCallId);
+      pendingProfileStarts.delete(toolCallId);
       if (action === "status") return statusResult(registry);
       if (action === "stop") return stopResult(registry, params.id);
       const { agent, task, retained, subagent, selection } = startable(params);
+      if (approvedStart) {
+        const sameProfile = selection?.pinnedProfile === approvedStart.profileId;
+        const sameDestination = selection ? childDestinationKey(selection.config) === approvedStart.destination : false;
+        if (!sameProfile || !sameDestination) {
+          throw new Error(
+            `subagent: profile "${params.profile?.trim() ?? ""}" changed while waiting for approval. Ask again to run on the updated profile.`,
+          );
+        }
+      }
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent, selection);

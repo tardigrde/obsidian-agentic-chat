@@ -9,8 +9,9 @@ import {
   listProfiles,
   profileNameProblem,
   renameProfile,
+  resolveProfile,
   setDefaultProfile,
-  settingsForProfile,
+  setProfileThinkingLevel,
 } from "./profile-settings";
 import { cleanProfileName, isStartingProfileId } from "./profiles";
 import { clearProfileSecrets, ObsidianSecretStore } from "./secrets/secret-store";
@@ -71,7 +72,7 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
     }),
     row("Manage profile", (setting) => {
       setting
-        .setDesc(`A copy does not include the API key.${edited.isDefault ? " To delete this profile, make another one the default first." : ""}`)
+        .setDesc(`A copy does not include the API key or credentials in the URL.${edited.isDefault ? " To delete this profile, make another one the default first." : ""}`)
         .addButton((button) =>
           button.setButtonText("Duplicate").onClick(async () => {
             let copy: string | undefined;
@@ -94,7 +95,7 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         );
     }),
   ];
-  if (!isStartingProfileId(edited.id)) items.push(effortDefinition(host, edited.id));
+  items.push(effortDefinition(host, edited.id));
   return items;
 }
 
@@ -102,10 +103,8 @@ function effortDefinition(host: SettingsTabHost, id: string): SettingDefinitionI
   return row("Effort", (setting) => {
     setting.setDesc("Reasoning effort of new chats with this profile. \"default\" lets the provider decide.").addDropdown((dropdown) => {
       for (const level of THINKING_CHOICE_ORDER) dropdown.addOption(level, level);
-      dropdown.setValue(settingsForProfile(host.plugin.settings, id)?.thinkingLevel ?? "default").onChange(async (level) => {
-        await host.editProfile((target) => {
-          target.thinkingLevel = level as ThinkingChoice;
-        });
+      dropdown.setValue(resolveProfile(host.plugin.settings, id)?.thinkingLevel ?? "default").onChange(async (level) => {
+        await host.plugin.settingsStore.update((live) => setProfileThinkingLevel(live, id, level as ThinkingChoice));
       });
     });
   });

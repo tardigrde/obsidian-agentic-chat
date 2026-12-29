@@ -898,28 +898,32 @@ describe("agentic-chat mobile viewport", function () {
         plugin.settings.provider = enabled ? "openrouter" : "openai-compatible";
         plugin.settings.experiments = enabled ? { "auto-mode": true } : {};
         await plugin.saveSettings();
+        const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { startNewConversation?: () => Promise<void> };
+        await view?.startNewConversation?.();
       }, on);
-      await browser.executeObsidianCommand("agentic-chat:new-conversation");
     };
     await setup(true);
-    await $('[data-ac="mode-toggle"]').click();
-    await expectUserSees(".menu .menu-item:nth-of-type(2)");
-    await expectWithinWindow([".menu"]);
-    mkdirSync("logs/e2e-auto-mode", { recursive: true });
-    await browser.saveScreenshot("logs/e2e-auto-mode/phone-menu.png");
-    await browser.execute(() => {
-      const items = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item"));
-      items.find((item) => item.textContent?.trim() === "Auto")?.click();
-    });
-    await expectUserSees(".modal .mod-cta");
-    await expectWithinWindow([".modal", ".modal ul"]);
-    await browser.saveScreenshot("logs/e2e-auto-mode/phone-dialog.png");
-    await $(".modal .mod-cta").click();
-    await browser.waitUntil(async () => (await $('[data-ac="mode-toggle"]').getAttribute("aria-label")) === "Permission mode: Auto", {
-      timeout: 5_000,
-      timeoutMsg: "the phone did not switch to Auto",
-    });
-    await setup(false);
+    try {
+      await $('[data-ac="mode-toggle"]').click();
+      await expectUserSees(".menu .menu-item:nth-of-type(2)");
+      await expectWithinWindow([".menu"]);
+      mkdirSync("logs/e2e-auto-mode", { recursive: true });
+      await browser.saveScreenshot("logs/e2e-auto-mode/phone-menu.png");
+      await browser.execute(() => {
+        const items = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item"));
+        items.find((item) => item.textContent?.trim() === "Auto")?.click();
+      });
+      await expectUserSees(".modal .mod-cta");
+      await expectWithinWindow([".modal", ".modal ul"]);
+      await browser.saveScreenshot("logs/e2e-auto-mode/phone-dialog.png");
+      await $(".modal .mod-cta").click();
+      await browser.waitUntil(async () => (await $('[data-ac="mode-toggle"]').getAttribute("aria-label")) === "Permission mode: Auto", {
+        timeout: 5_000,
+        timeoutMsg: "the phone did not switch to Auto",
+      });
+    } finally {
+      await setup(false);
+    }
   });
 
   it("keeps the tab rename input at 16px on a phone so iOS does not zoom", async function () {

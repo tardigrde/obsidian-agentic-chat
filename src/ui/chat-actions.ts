@@ -1,6 +1,7 @@
 import type { AgentService } from "../agent/agent-service";
 import { MAX_TABS, type ChatTabs } from "./chat-tabs";
 import { showNotice } from "./notifications";
+import { createViewLifetime } from "./ownership";
 import type { ViewTabState } from "./view-tab-state";
 import {
   parseSlashInput,
@@ -31,6 +32,8 @@ export interface ChatActionsDeps {
   clearEmptyState: () => void;
   /** The active conversation was deleted and the service sits on a fresh session. */
   afterActiveSessionDeleted?: () => void;
+  isClosed?: () => boolean;
+  openGeneration?: () => number;
   renderErrorMessage: (message: string) => void;
   renderInfoMessage: (title: string, entries: Array<[string, string]>) => void;
 }
@@ -42,6 +45,8 @@ export interface ChatActionsDeps {
  */
 export class ChatActions {
   private workflowOwner?: SessionWorkflowController;
+  private readonly loadingPaths = new Set<string>();
+  private restoring = false;
 
   constructor(private readonly deps: ChatActionsDeps) {}
 
@@ -184,6 +189,7 @@ export class ChatActions {
    * current tab when that is empty, else in a new tab (SESS-11).
    */
   async loadSession(path: string): Promise<void> {
+    if (this.loadingPaths.has(path)) return;
     const tabs = this.deps.tabs();
     // A session must not be open in two tabs at once (both would write the same
     // file). If another tab already has it, just switch there.
@@ -196,6 +202,7 @@ export class ChatActions {
     }
     // Already on screen: loading it again would stop its turn and deny a waiting approval.
     if (this.deps.service().getSessionInfo()?.path === path) return;
+    this.loadingPaths.add(path);
     try {
       const current = this.deps.service();
       const swapState = current.getSessionSwapState?.() ?? "live";
@@ -213,6 +220,8 @@ export class ChatActions {
       }
     } catch (error) {
       this.deps.renderErrorMessage(errorMessage(error));
+    } finally {
+      this.loadingPaths.delete(path);
     }
   }
 
@@ -225,31 +234,57 @@ export class ChatActions {
    * first conversation; a conversation that no longer loads is left out.
    */
   async restoreTabs(state: ViewTabState): Promise<void> {
+    if (this.restoring) return;
+    const lifetime = createViewLifetime(this.deps.isClosed, this.deps.openGeneration);
     const tabs = this.deps.tabs();
-    if (tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
-    // Only files of the history list: the layout must not make any file a conversation.
-    const listed = await this.deps.service().listSessions();
-    // A clean empty session is not restored (A03-M23); a broken saved tab is
-    // still attempted so its failure gets a notice (A03-M26).
-    const known = new Set(
-      listed
-        .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
-        .map((session) => session.path),
-    );
-    let opened = 0;
-    for (const path of state.openTabs.filter((candidate) => known.has(candidate))) {
-      try {
-        if (opened === 0) await this.loadHere(path);
-        else await tabs.addTabWith(() => this.loadHere(path));
-        opened += 1;
-      } catch (error) {
-        console.warn("Agentic Chat: a conversation of an earlier tab did not load", path, error);
-        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);
+    if (!lifetime.isLive() || tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
+    this.restoring = true;
+    try {
+      // Only files of the history list: the layout must not make any file a conversation.
+      const listed = await this.deps.service().listSessions();
+      if (!lifetime.isLive()) return;
+      // A clean empty session is not restored (A03-M23); a broken saved tab is
+      // still attempted so its failure gets a notice (A03-M26).
+      const known = new Set(
+        listed
+          .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
+          .map((session) => session.path),
+      );
+      let opened = 0;
+      for (const path of state.openTabs.filter((candidate) => known.has(candidate))) {
+        if (!lifetime.isLive()) return;
+        if (await this.restoreOneTab(tabs, path, opened, lifetime)) opened += 1;
       }
+      if (!lifetime.isLive()) return;
+      const index = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === state.openTabs[state.activeTab]);
+      if (index >= 0) await this.deps.switchToTab(index);
+    } finally {
+      this.restoring = false;
     }
-    const wanted = state.openTabs[state.activeTab];
-    const index = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === wanted);
-    if (index >= 0) await this.deps.switchToTab(index);
+  }
+
+  private async restoreOneTab(
+    tabs: ChatTabs,
+    path: string,
+    opened: number,
+    lifetime: ReturnType<typeof createViewLifetime>,
+  ): Promise<boolean> {
+    if (this.loadingPaths.has(path)) return false;
+    const existing = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === path);
+    if (existing >= 0) return opened === 0 && existing === 0;
+    this.loadingPaths.add(path);
+    try {
+      if (opened === 0) await this.loadHere(path);
+      else await tabs.addTabWith(() => this.loadHere(path));
+      return lifetime.isLive();
+    } catch (error) {
+      if (!lifetime.isLive()) return false;
+      console.warn("Agentic Chat: a conversation of an earlier tab did not load", path, error);
+      showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);
+      return false;
+    } finally {
+      this.loadingPaths.delete(path);
+    }
   }
 
   /**

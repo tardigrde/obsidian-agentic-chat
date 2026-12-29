@@ -237,7 +237,7 @@ describe("which key a request gets (#806 review)", () => {
     expect(apiKeyForGateway(settings, "openai-compatible", url, "openai-compatible")).toBe("old-key");
     expect(apiKeyForGateway(settings, "openai-compatible", "https://other.example/v1", id)).toBeUndefined();
     custom(settings, id).apiKey = "";
-    expect(apiKeyForGateway(settings, "openai-compatible", url, id)).toBe("old-key");
+    expect(apiKeyForGateway(settings, "openai-compatible", url, id)).toBeUndefined();
   });
 });
 
@@ -260,5 +260,38 @@ describe("profile URLs (#806 review)", () => {
     custom(settings, id).baseUrl = "https://user:pass@gw.example/v1";
     const copy = duplicateProfile(settings, id) as string;
     expect(custom(settings, copy).baseUrl).toBe("https://gw.example/v1");
+  });
+
+  it("preserves unknown newer-build thinkingLevel on custom profiles across load and save", () => {
+    const stored = {
+      profiles: {
+        "p-future": {
+          name: "Future",
+          provider: "openai-compatible",
+          baseUrl: "https://gw.example/v1",
+          apiFormat: "chat-completions",
+          model: "future-model",
+          contextWindow: 0,
+          thinkingLevel: "ultra-future",
+        },
+      },
+    };
+    const loaded = mergeSettings(stored as never);
+    expect((loaded.profiles["p-future"] as { thinkingLevel: string }).thinkingLevel).toBe("default");
+    const saved = settingsForStorage(loaded, new MemorySecrets());
+    expect((saved.profiles["p-future"] as { thinkingLevel: string }).thinkingLevel).toBe("ultra-future");
+  });
+
+  it("deduplicates colliding custom profile names in healProfiles so profileByName resolves each", () => {
+    const loaded = mergeSettings({
+      profiles: {
+        "p-one": { name: "Work", provider: "openai-compatible", baseUrl: "https://a.example/v1", model: "m1" },
+        "p-two": { name: "work", provider: "openai-compatible", baseUrl: "https://b.example/v1", model: "m2" },
+      },
+    } as never);
+    const first = profileByName(loaded, "Work");
+    const second = profileByName(loaded, "work 2");
+    expect(first?.id).toBe("p-one");
+    expect(second?.id).toBe("p-two");
   });
 });

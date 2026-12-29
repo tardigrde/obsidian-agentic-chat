@@ -172,13 +172,9 @@ export class ChatComposer {
   }
 
   /** Attachments restored from the edited turn that are still staged. */
-  get editAttachments(): ContextAttachment[] {
-    return this.deps.state().attachments.filter((entry) => this.editChips.keys.has(contextAttachmentKey(entry)));
-  }
-
-  private editCancelEl(): HTMLElement | null {
-    return this.deps.statusEl().parentElement?.querySelector<HTMLElement>(".agentic-chat-edit-cancel") ?? null;
-  }
+  get editAttachments(): ContextAttachment[] { return this.deps.state().attachments.filter((entry) => this.editChips.keys.has(contextAttachmentKey(entry))); }
+  get editSessionToken(): number | null { return this.promptEdit.sessionToken; }
+  private editCancelEl(): HTMLElement | null { return this.deps.statusEl().parentElement?.querySelector<HTMLElement>(".agentic-chat-edit-cancel") ?? null; }
 
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
@@ -190,7 +186,7 @@ export class ChatComposer {
     const input = this.deps.inputEl();
     // Re-clicking the turn already being edited must not reset the composer and
     // discard the user's in-progress changes.
-    const edit = this.promptEdit.begin(index, input.value);
+    const edit = this.promptEdit.begin(index, input.value, service.getSessionToken());
     if (!edit.started) return;
     const state = this.deps.state();
     // A second click on another bubble drops the chips added by the first edit.
@@ -224,14 +220,15 @@ export class ChatComposer {
 
   /** The open edit as a function that reopens it, for a resend that did not start (A01-M6a). */
   snapshotEdit(): (() => void) | null {
-    const { index, draft } = this.promptEdit;
+    const { index, draft, sessionToken } = this.promptEdit;
     if (index === null) return null;
     const el = this.editingEl, chips = this.editChips;
     return () => {
-      if (!this.promptEdit.begin(index, draft).started) return;
+      if (sessionToken !== null && this.deps.service().getSessionToken() !== sessionToken) return;
+      if (!this.promptEdit.begin(index, draft, sessionToken).started) return;
       this.editChips = chips;
-      this.editingEl = el;
-      el?.addClass("is-editing");
+      const liveEl = el?.isConnected ? el : (this.deps.statusEl().closest('[data-ac="view"]')?.querySelector<HTMLElement>(`.agentic-chat-user[data-edit-index="${index}"]`) ?? null);
+      this.editingEl = liveEl; liveEl?.addClass("is-editing");
       this.showEditHint();
     };
   }
@@ -293,6 +290,7 @@ export class ChatComposer {
 
   private clearEditingHighlight(): void {
     // A redraw moves the mark to a new bubble, so clear it wherever it is.
+    this.editingEl?.removeClass("is-editing");
     this.deps.statusEl().closest('[data-ac="view"]')?.querySelector(".agentic-chat-user.is-editing")?.removeClass("is-editing");
     this.editingEl = null;
   }

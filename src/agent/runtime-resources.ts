@@ -100,6 +100,7 @@ export async function loadAgentRuntimeResources(
   loadedPlugins?: LoadedPlugin[],
   retainedImportBackup = false,
   signal?: AbortSignal,
+  getSettings: () => AgenticChatSettings = () => settings,
 ): Promise<AgentRuntimeResources> {
   // S5: FileSystemSandboxPolicy deny-globs — user ignoredGlobs + protected metadata globs
   // (`.obsidian/**`, `.git/**`, `.trash/**` plus the vault's actual configDir) merged via one engine (`glob-pattern.ts`).
@@ -108,10 +109,10 @@ export async function loadAgentRuntimeResources(
   // live from the metadata cache so a newly tagged note is private at once.
   // The rules are read at each check, not once per turn: a rule saved in
   // Settings hides the file from the prompt that is built next (A04-M2).
-  const ignoreMatcher = liveMatcher(() => settings.ignoredGlobs, (rules) => createPrivateMatcher(rules, vaultConfigDir, (path) => {
+  const ignoreMatcher = liveMatcher(() => getSettings().ignoredGlobs, (rules) => createPrivateMatcher(rules, vaultConfigDir, (path) => {
     // NFC-tolerant: a decomposed name on disk must not slip past a composed request.
     const file = findVaultFile(app, path);
-    if (!file) return isUnindexablePath(path, settings.plugins.folder) ? "unknown" : null;
+    if (!file) return isUnindexablePath(path, getSettings().plugins.folder) ? "unknown" : null;
     const cache = (app as { metadataCache?: { getFileCache?: (file: TFile) => unknown } }).metadataCache?.getFileCache?.(file);
     // The cache has no entry yet (new note, or a vault still indexing): the
     // tags are unknown, and the matcher is synchronous so it cannot read the

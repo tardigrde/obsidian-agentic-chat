@@ -40,3 +40,70 @@ it("a rename that finishes saving does not close the rename field of another row
   expect(second.isConnected).toBe(true);
   expect(second.value).toBe("Typing B");
 });
+
+it("blocks re-entering rename on a row while its previous rename write is still in flight", async () => {
+  let saved = (): void => {};
+  const calls: string[] = [];
+  modal = new SessionListModal({} as App, [session("a")], null, {
+    load: () => {},
+    delete: async () => {},
+    rename: async (_s, name) => {
+      calls.push(name);
+      await new Promise<void>((resolve) => (saved = resolve));
+    },
+  });
+  modal.open();
+  document.querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();
+  const input = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input")!;
+  input.value = "First Save";
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await settle();
+
+  // Clicking rename again before the first write settles must not open a stale-draft input.
+  document.querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();
+  expect(document.querySelector(".agentic-chat-session-rename-input")).toBeNull();
+  saved();
+  await settle();
+  expect(calls).toEqual(["First Save"]);
+  expect(document.querySelector(".agentic-chat-session-title")?.textContent).toBe("First Save");
+});
+
+it("reconciles rows by path without tearing down surviving rows or active renames and flushes deferred search filters", async () => {
+  let savedA = (): void => {};
+  const alpha = { ...session("alpha"), name: "Shared Alpha", firstMessage: "note" };
+  const beta = { ...session("beta"), name: "Shared Beta", firstMessage: "note" };
+  modal = new SessionListModal({} as App, [alpha, beta], null, {
+    load: () => {},
+    delete: async () => {},
+    rename: () => new Promise<void>((resolve) => (savedA = resolve)),
+  });
+  modal.open();
+  const search = document.querySelector<HTMLInputElement>(".agentic-chat-session-search")!;
+  search.value = "Shared";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  const betaRowBefore = document.querySelectorAll<HTMLElement>(".agentic-chat-session-row")[1]!;
+  // Start rename on alpha -> "Renamed" (no longer matches "first message"), and open rename on beta.
+  document.querySelectorAll<HTMLButtonElement>(".agentic-chat-session-rename")[0]?.click();
+  const inputA = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input")!;
+  inputA.value = "Renamed";
+  inputA.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+  document.querySelectorAll<HTMLButtonElement>(".agentic-chat-session-rename")[1]?.click();
+  const inputB = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input")!;
+  inputB.value = "Typing beta";
+
+  // Alpha finishes while beta is still renaming: beta's DOM row & input stay intact.
+  savedA();
+  await settle();
+  expect(inputB.isConnected).toBe(true);
+  expect(document.querySelectorAll<HTMLElement>(".agentic-chat-session-row")[1]).toBe(betaRowBefore);
+
+  // Cancelling beta's rename flushes the deferred search filter, removing alpha while keeping beta's DOM node.
+  inputB.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle();
+  const survivingRows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-session-row"));
+  expect(survivingRows).toHaveLength(1);
+  expect(survivingRows[0]).toBe(betaRowBefore);
+});

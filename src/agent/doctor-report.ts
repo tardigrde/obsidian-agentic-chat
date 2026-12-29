@@ -75,7 +75,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   if (input.lostProfile) {
     problems.push({ code: "lost_profile", severity: "error", text: input.lostProfile, fix: "Run /model and pick a profile, or add its key in Settings → Models." });
   } else if (!input.hasApiKey && d.provider !== "ollama") {
-    problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Provider: add the key." });
+    problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Models: add the key." });
   }
   if (!d.model.trim()) {
     problems.push({ code: "no_model", severity: "error", text: `No model is selected for ${d.provider}.`, fix: "Settings → Models: choose a model." });
@@ -204,7 +204,12 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const mcp = d.resources.mcpServers;
   const mcpFailing = (server: (typeof mcp)[number]) =>
     server.status === "error" || (server.status === "ok" && server.toolCount === 0);
+  const mcpOk = mcp.filter((server) => server.status === "ok" && server.toolCount > 0).length;
+  const mcpDisabled = mcp.filter((server) => server.status === "disabled").length;
   const mcpFailed = mcp.filter(mcpFailing).length;
+  const mcpSummaryParts = [`${mcpOk} ok`];
+  if (mcpDisabled > 0) mcpSummaryParts.push(`${mcpDisabled} disabled`);
+  if (mcpFailed > 0) mcpSummaryParts.push(`${mcpFailed} failing`);
   const sections: DoctorSection[] = [
     {
       title: "Session and cost",
@@ -233,7 +238,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     },
     {
       title: "MCP",
-      summary: mcp.length === 0 ? "none" : `${mcp.length - mcpFailed} ok${mcpFailed > 0 ? `, ${mcpFailed} failing` : ""}`,
+      summary: mcp.length === 0 ? "none" : mcpSummaryParts.join(", "),
       rows: mcp.length === 0 ? [["MCP", "(none)"]] : formatMcpDiagnosticRows(mcp),
     },
     {
@@ -251,7 +256,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   return { status, problems, essentials, notes, sections };
 }
 
-function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
+export function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
   const from = (field: CapabilityField): string => (caps.sources[field] ? ` · ${caps.sources[field]}` : "");
   const unknown = "unknown";
   const levels = caps.levels

@@ -224,7 +224,7 @@ export const SETTINGS_SPEC = {
   openaiCompatibleApiFormat: { kind: "enum", values: OPENAI_COMPATIBLE_API_FORMATS, default: "chat-completions", doc: true },
   openaiCompatibleApiKeySecretId: { kind: "secretId", default: OPENAI_COMPATIBLE_API_KEY_SECRET_ID },
   openaiCompatibleApiKey: { kind: "secret", idKey: "openaiCompatibleApiKeySecretId" },
-  openaiCompatibleModel: { kind: "text", default: "" },
+  openaiCompatibleModel: { kind: "text", default: "", doc: true },
   openaiCompatibleContextWindow: { kind: "number", min: 0, max: MAX_CONTEXT_WINDOW_TOKENS, integer: true, default: 0, doc: true },
   thinkingLevel: { kind: "enum", values: THINKING_CHOICE_ORDER, default: "default", fromStored: thinkingLevelFromStored },
   thinkingDefaultMigrated: { kind: "fixed", value: true },

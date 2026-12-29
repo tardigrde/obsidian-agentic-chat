@@ -33,6 +33,19 @@ function childEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
+function killChildTree(child) {
+  if (!child.pid) return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // Process group already exited.
+    }
+  }
+  child.kill("SIGKILL");
+}
+
 /** `quiet` holds the output (a concurrent step prints it when done); `signal` stops the child. */
 function runStep(s, { quiet = false, signal } = {}) {
   return new Promise((resolve) => {
@@ -44,19 +57,31 @@ function runStep(s, { quiet = false, signal } = {}) {
     const reportDir = mkdtempSync(path.join(os.tmpdir(), "verify-report-"));
     const reportFile = path.join(reportDir, "report.json");
 
+    if (signal?.aborted) {
+      rmSync(reportDir, { recursive: true, force: true });
+      resolve({ ...s, report: null, code: 1, output, durationMs: 0, timedOut: false });
+      return;
+    }
+
     const child = spawn(s.command, s.args, {
       env: childEnv({ ...s.env, [RUN_REPORT_ENV]: reportFile }),
       shell: process.platform === "win32",
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
-      signal,
-      // Vitest finishes its run before it honors SIGTERM; a stopped step must stop now.
-      killSignal: "SIGKILL",
     });
+
+    const onAbort = () => {
+      // Vitest finishes its run before it honors SIGTERM; a stopped step must stop now,
+      // along with any nested WDIO/chromedriver/Xvfb children in its process group.
+      killChildTree(child);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     const finish = (code) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       const report = readRunReport(reportFile);
       rmSync(reportDir, { recursive: true, force: true });
       resolve({
@@ -72,7 +97,7 @@ function runStep(s, { quiet = false, signal } = {}) {
     const timer = s.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGKILL");
+          killChildTree(child);
         }, s.timeoutMs)
       : undefined;
 
@@ -101,9 +126,9 @@ function runStep(s, { quiet = false, signal } = {}) {
     });
     child.on("error", (error) => {
       flush();
-      const text = `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`;
-      output += REDACTOR.redact(text);
-      process.stderr.write(output);
+      const text = REDACTOR.redact(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+      output += text;
+      process.stderr.write(text);
       finish(1);
     });
     child.on("close", (code) => {
@@ -149,14 +174,15 @@ export function parseVitest(output) {
 }
 
 export function parseMocha(output) {
-  // WDIO prints one summary per spec file. Sum every summary so the lane
-  // reports the whole suite, not just the first spec.
+  // WDIO prints one summary per spec file, optionally prefixed with a worker tag
+  // such as `[0-0]`. Sum every summary so the lane reports the whole suite.
   let passed = 0;
   let failed = 0;
   let skipped = 0;
   let sawSummary = false;
   for (const line of stripAnsi(output).split("\n")) {
-    const parts = line.trim().split(/\s+/);
+    const cleaned = line.trim().replace(/^\[[^\]]+\]\s*/, "");
+    const parts = cleaned.split(/\s+/);
     if (parts.length < 2 || !/^\d+$/.test(parts[0])) continue;
     const count = Number(parts[0]);
     if (parts[1] === "passing") {
@@ -173,69 +199,59 @@ export function parseMocha(output) {
   return sawSummary ? { passed, failed, skipped, total: passed + failed + skipped, kind: "mocha" } : null;
 }
 
-function parseWdioSpecs(output) {
-  for (const line of stripAnsi(output).split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("Spec Files:")) continue;
-    const tokens = trimmed.split(/\s+/);
-    const passed = countBeforeToken(tokens, "passed");
-    const total = countBeforeToken(tokens, "total");
-    if (passed === undefined || total === undefined) continue;
-    return {
-      passed,
-      failed: total - passed,
-      skipped: 0,
-      total,
-      kind: "wdio-specs",
-    };
-  }
-  return null;
-}
-
-function countBeforeToken(tokens, suffix) {
-  const index = tokens.findIndex((token) => token.startsWith(suffix));
-  if (index <= 0) return undefined;
-  const value = Number(tokens[index - 1].replace(",", ""));
-  return Number.isFinite(value) ? value : undefined;
-}
-
 export function parseCounts(output) {
-  return parseVitest(output) ?? parseMocha(output) ?? parseWdioSpecs(output);
+  return parseVitest(output) ?? parseMocha(output);
 }
 
-function stepStatus(result) {
+export function stepStatus(result) {
   if (result.timedOut) return "TIMEOUT";
   if (result.code !== 0) return "FAIL";
   const counts = parseCounts(result.output);
-  if (result.expectTests && counts) {
+  if (result.expectTests) {
+    if (!counts) return "FAIL";
     if (counts.total === 0) return "FAIL";
-    if (counts.passed === 0 && counts.skipped > 0) return "FAIL";
+    if (counts.failed > 0) return "FAIL";
+    if (counts.passed === 0) return "FAIL";
   }
   return "PASS";
 }
 
-function detailFor(result, status) {
+export function detailFor(result, status) {
   const counts = parseCounts(result.output);
   if (status === "TIMEOUT") return `no exit within ${Math.round((result.timeoutMs ?? 0) / 1000)}s`;
   if (counts) {
     const skipped = counts.skipped > 0 ? `, ${counts.skipped} skipped` : "";
     return `${counts.passed} passed, ${counts.failed} failed${skipped} (${counts.kind})`;
   }
-  if (result.expectTests && status === "PASS") return "exit 0, no test count found";
+  if (result.expectTests && result.code === 0) return "exit 0, no test count found";
   return `exit ${result.code}`;
 }
 
 function explainStatus(result, status) {
+  if (status !== "FAIL" || !result.expectTests || result.code !== 0) return;
   const counts = parseCounts(result.output);
-  if (status !== "FAIL" || !result.expectTests || !counts) return;
+  if (!counts) {
+    process.stderr.write(
+      `\n[verify] ${result.label} exited 0 without printing a test count. Treat that as a failure, not a pass.\n`,
+    );
+    return;
+  }
   if (counts.total === 0) {
     process.stderr.write(
       `\n[verify] ${result.label} exited 0 but ran no tests. Treat that as a failure, not a pass.\n`,
+    );
+  } else if (counts.failed > 0) {
+    process.stderr.write(
+      `\n[verify] ${result.label} exited 0 with ${counts.failed} failed test(s). Treat that as a failure, not a pass.\n`,
     );
   } else if (counts.passed === 0 && counts.skipped > 0) {
     process.stderr.write(
       `\n[verify] ${result.label} exited 0 because every test skipped (${counts.skipped}). ` +
         "Set the credentials or environment it needs, or run a lane that can actually execute.\n",
+    );
+  } else if (counts.passed === 0) {
+    process.stderr.write(
+      `\n[verify] ${result.label} exited 0 with 0 passing tests. Treat that as a failure, not a pass.\n`,
     );
   }
 }

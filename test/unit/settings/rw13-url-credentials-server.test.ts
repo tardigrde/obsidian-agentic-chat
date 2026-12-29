@@ -64,13 +64,32 @@ describe("RW-13: stored URL credentials stay with their server", () => {
     });
   }
 
-  it("a preset on another server forgets the stored gateway credentials", async () => {
+  it("a preset on another server forgets the stored gateway credentials and API key", async () => {
     const { tab, settings } = harness();
     await tab.setControlValue("openaiCompatibleBaseUrl", `https://u:${PW}@private-gateway.example/v1`);
+    settings.openaiCompatibleApiKey = "sk-private-key";
     expect(settings.openaiCompatibleBaseUrlCredentials).toBe(`u:${PW}`);
 
     applyOpenAICompatiblePreset(settings, OPENAI_COMPATIBLE_PRESETS[0].id);
 
     expect(settings.openaiCompatibleBaseUrlCredentials).toBe("");
+    expect(settings.openaiCompatibleApiKey).toBe("");
+  });
+
+  it("changing openaiCompatibleBaseUrl to another origin clears its API key, while same origin or initial entry keeps it", async () => {
+    const { tab, settings } = harness();
+    settings.openaiCompatibleBaseUrl = "";
+    settings.openaiCompatibleApiKey = "sk-first-key";
+    // Initial URL from empty keeps the key just entered.
+    await tab.setControlValue("openaiCompatibleBaseUrl", "https://old.example/v1");
+    expect(settings.openaiCompatibleApiKey).toBe("sk-first-key");
+
+    // Same origin, different path keeps the key.
+    await tab.setControlValue("openaiCompatibleBaseUrl", "https://old.example/v2");
+    expect(settings.openaiCompatibleApiKey).toBe("sk-first-key");
+
+    // Switching to another origin clears the old key.
+    await tab.setControlValue("openaiCompatibleBaseUrl", "https://other.example/v1");
+    expect(settings.openaiCompatibleApiKey).toBe("");
   });
 });

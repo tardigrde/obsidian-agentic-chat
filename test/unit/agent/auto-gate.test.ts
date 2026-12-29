@@ -1,5 +1,5 @@
 import type { App } from "obsidian";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ApprovalAuditInput } from "../../../src/agent/action-audit-log";
 import type { ApprovalPolicy } from "../../../src/agent/approval";
 import { AUTO_ALLOW_REASON, type AutoVerdict } from "../../../src/agent/auto-judge";
@@ -29,6 +29,9 @@ interface Setup {
   pluginsFolder?: string;
   /** Runs while the check waits. */
   duringCheck?: () => void;
+  /** Runs while the audit write awaits. */
+  duringAudit?: (input: ApprovalAuditInput) => Promise<void> | void;
+  getInputVersion?: () => number;
 }
 
 function gate(setup: Setup) {
@@ -56,11 +59,15 @@ function gate(setup: Setup) {
     getTools: () => [],
     isPathIgnored: () => setup.ignored === true,
     onUndoApplied: () => {},
-    recordApproval: (input) => void audit.push(input),
+    recordApproval: async (input) => {
+      audit.push(input);
+      await setup.duringAudit?.(input);
+    },
+    getInputVersion: setup.getInputVersion,
     subagentRegistry: new SubagentRegistry(),
   });
   const call = (tool: string, args: unknown = { path: "Notes/A.md" }, signal?: AbortSignal) => controller.beforeToolCall({ toolCall: { id: "c", name: tool }, args }, signal);
-  return { call, cards, audit, checked };
+  return { call, cards, audit, checked, controller };
 }
 
 type Row = [name: string, setup: Setup, tool: string, args: object | undefined, checked: boolean, outcome: "runs" | "card" | "blocked"];
@@ -157,5 +164,70 @@ describe("Auto mode at the gate", () => {
     const g = gate({});
     await g.call("write", undefined, stop.signal);
     expect(g.audit.some((entry) => entry.reason === AUTO_ALLOW_REASON)).toBe(false);
+  });
+
+  it("revalidates mode, stop, and user input after the awaited Auto audit write", async () => {
+    const modeFlip: Setup = {
+      duringAudit: (input) => { if (input.decision === "auto-approved") modeFlip.mode = "safe"; },
+    };
+    const flipped = gate(modeFlip);
+    await flipped.call("write");
+    expect(flipped.cards).toHaveLength(1);
+
+    const stop = new AbortController();
+    const stopped = gate({ duringAudit: (input) => { if (input.decision === "auto-approved") stop.abort(); } });
+    expect(await stopped.call("write", undefined, stop.signal)).toMatchObject({ block: true, terminate: true });
+    // Stop during audit writes a closing denied/stopped record with no duplicate auto cost.
+    expect(stopped.audit.at(-1)?.decision).toBe("denied");
+    expect(stopped.audit.filter((entry) => entry.auto?.costUsd !== undefined)).toHaveLength(1);
+
+    let version = 0;
+    const steered = gate({
+      getInputVersion: () => version,
+      duringAudit: (input) => { if (input.decision === "auto-approved") version += 1; },
+    });
+    await steered.call("write");
+    expect(steered.cards).toHaveLength(1);
+    expect(steered.cards[0].autoCause).toBe("new-message");
+    // Classifier cost is only attributed once across the two audit records.
+    expect(steered.audit.filter((entry) => entry.auto?.costUsd !== undefined)).toHaveLength(1);
+  });
+
+  it("checks user-input revision before writing auto-approved when input bumps during classifier", async () => {
+    let version = 0;
+    const g = gate({
+      getInputVersion: () => version,
+      verdict: { allowed: true, costUsd: 0.0002 },
+    });
+    // Bump version before calling audit: checkCall runs, version changes inside checkCall.
+    const check = vi.fn(async () => {
+      version += 1;
+      return { allowed: true, costUsd: 0.0002 };
+    });
+    const controller = new AgentToolCallController({
+      app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { perTool: {} } }),
+      getMode: () => "auto",
+      confirmToolCall: async (req) => { g.cards.push(req); return { approved: true, remember: false }; },
+      checkCall: check,
+      getTools: () => [],
+      onUndoApplied: () => {},
+      recordApproval: (input) => { g.audit.push(input); },
+      subagentRegistry: new SubagentRegistry(),
+      getInputVersion: () => version,
+    });
+    await controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args: { path: "A.md", content: "x" } });
+    expect(g.cards).toHaveLength(1);
+    expect(g.cards[0].autoCause).toBe("new-message");
+    expect(g.audit.some((entry) => entry.decision === "auto-approved")).toBe(false);
+    expect(g.audit.filter((entry) => entry.auto?.costUsd !== undefined)).toHaveLength(1);
+  });
+
+  it("clears stale pending barriers on beginTurn so a reused toolCallId does not push orphaned undo state", async () => {
+    const g = gate({ perTool: { download_file: "allow" } });
+    await g.call("download_file", { url: "https://example.com/a.pdf", path: "a.pdf" });
+    g.controller.beginTurn();
+    await g.controller.afterToolCall({ toolCall: { id: "c", name: "download_file" }, isError: false });
+    expect(g.controller.canUndo()).toBe(false);
   });
 });

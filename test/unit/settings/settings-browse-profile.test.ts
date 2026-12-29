@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { resolveProfile } from "../../../src/profile-settings";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { openRouterDefinitions } from "../../../src/settings-tab-models";
 
@@ -20,8 +21,9 @@ describe("Browse in Settings → Models (#806 review)", () => {
   it("does not save the pick to another profile chosen while the list was open", async () => {
     let edited = "openrouter";
     const setControlValue = vi.fn(async () => {});
-    const host = { app: {}, plugin: { settings: DEFAULT_SETTINGS }, editedProfileId: () => edited, setControlValue, redraw: () => {}, secretInputDef: () => ({ name: "key" }) };
-    const definitions = openRouterDefinitions(() => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k" }), host as never);
+    const live = { ...DEFAULT_SETTINGS, openrouterApiKey: "k" };
+    const host = { app: {}, plugin: { settings: live }, editedProfileId: () => edited, setControlValue, redraw: () => {}, secretInputDef: () => ({ name: "key" }) };
+    const definitions = openRouterDefinitions(() => resolveProfile(live, "openrouter")!, host as never);
     let click: () => Promise<void> = async () => {};
     const button = { setButtonText: () => button, setDisabled: () => button, onClick: (run: () => Promise<void>) => { click = run; return button; } };
     const text = { setPlaceholder: () => text, setValue: () => text, onChange: () => text };

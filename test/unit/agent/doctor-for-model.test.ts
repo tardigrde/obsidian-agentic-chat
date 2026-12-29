@@ -91,7 +91,7 @@ describe("doctorReportForModel", () => {
     const problems = buildDoctorReport(value).problems;
     expect(problems.map((problem) => problem.code)).toEqual(["no_api_key", "plugin_failed", "mcp_error"]);
     expect(text).toContain("Status: 3 problem(s).");
-    expect(text).toContain("- error: No API key for openrouter. Fix: Settings → Provider: add the key.");
+    expect(text).toContain("- error: No API key for openrouter. Fix: Settings → Models: add the key.");
     expect(text).toContain('Agent plugin "broken" did not load. Fix: Open .agentic-plugins/broken and fix its plugin.json');
     expect(text).toContain('MCP server "Notion" fails: the sign-in or the key is missing or refused (HTTP 401).');
     expect(text).toContain("- MCP URL: Notion: https://mcp.notion.example:8443");
@@ -422,6 +422,142 @@ describe("doctorReportForModel", () => {
     }
   });
 
+  it("redacts digitless credentials from plugin mcp.json auth headers and URL passwords", () => {
+    const packaged = {
+      ...plugin("pkg", "ok"),
+      mcpServers: [
+        {
+          id: "a",
+          name: "A",
+          url: "https://svc:secretpass@a.example/mcp",
+          headers: { Authorization: "Bearer supersecret", "X-API-Key": "alpha-beta" },
+        },
+      ],
+    } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    value.diagnostics.resources.mcpServers = [
+      { ...FILTERED, hiddenToolNames: ["t-supersecret", "t-alpha-beta", "t-secretpass"] },
+    ] as never;
+    const text = report(value);
+    expect(text).not.toContain("supersecret");
+    expect(text).not.toContain("alpha-beta");
+    expect(text).not.toContain("secretpass");
+    expect(text).toContain("- Docs: t-[redacted], t-[redacted], t-[redacted]");
+  });
+
+  it("excludes MCP servers owned by plugins in ignored folders", () => {
+    const hiddenPlugin = {
+      ...plugin("secret-pkg", "ok"),
+      rootPath: "Diary/secret-pkg",
+      mcpServers: [{ id: "pkg-secret-mcp", name: "SecretSrv", url: "https://secret.example/mcp", headers: {} }],
+    } as unknown as LoadedPlugin;
+    const value = input({ plugins: [hiddenPlugin] });
+    value.diagnostics.resources.mcpServers = [
+      ...value.diagnostics.resources.mcpServers,
+      {
+        ...SERVER,
+        serverId: "pkg-secret-mcp",
+        serverName: "SecretSrv",
+        url: "https://secret.example/mcp",
+        hiddenToolNames: ["secret-tool"],
+      },
+    ] as never;
+    const text = report(value, { isIgnored: (path) => path.startsWith("Diary") });
+    expect(text).not.toContain("SecretSrv");
+    expect(text).not.toContain("secret.example");
+    expect(text).not.toContain("secret-tool");
+    expect(text).toContain("1 agent plugin(s) in an ignored folder are not shown.");
+  });
+
+  it("hides relative traversal paths and unspaced package:path names matching ignore rules", () => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [
+      {
+        ...FILTERED,
+        hiddenToolNames: ["public/../Diary/Secret.md", "pkg:Diary/Secret.md"],
+      },
+    ] as never;
+    const text = report(value, { isIgnored: (path) => path.startsWith("Diary") });
+    expect(text).not.toContain("Diary");
+    expect(text).not.toContain("Secret.md");
+    expect(text).toContain("- Docs: [private path], [private path]");
+  });
+
+  it.each([
+    [
+      'mcp.json "$schema" (https://evil.example/Diary/Secret.md?token=abc) does not match the plugin manifest version (https://example/1.0).',
+      'mcp.json "$schema" does not match the plugin manifest version.',
+    ],
+    [
+      'mcp.json server "bad" has unknown transport type "x" Diary/Secret.md "y".',
+      'mcp.json server "bad" has an unknown transport type.',
+    ],
+    [
+      'mcp.json field "foo"Diary/Secret.md" is not known to this version; ignored.',
+      'mcp.json field "[private path]" is not known to this version; ignored.',
+    ],
+  ])("sanitizes untrusted manifest report %s", (rawMessage, expected) => {
+    const packaged = {
+      ...plugin("pkg", "partial"),
+      reports: [{ severity: "error" as const, message: rawMessage }],
+    } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    const text = report(value, { isIgnored: (path) => path.startsWith("Diary") || path.includes("Diary") });
+    expect(text).not.toContain("evil.example");
+    expect(text).not.toContain("Diary");
+    expect(text).not.toContain("Secret.md");
+    expect(text).toContain(expected);
+  });
+
+  it("redacts digitless credentials from non-allowlisted headers, structured cookies, and URL query params", () => {
+    const packaged = {
+      ...plugin("alpha-pkg", "ok"),
+      mcpServers: [
+        {
+          id: "srv-creds",
+          name: "CredSrv",
+          url: "https://mcp.example/api?token=alphatokenonly&mode=read",
+          headers: {
+            Cookie: "session=cookiesecretword; theme=light",
+            "Private-Token": "gitlabprivateword",
+            "X-Client-Secret": "clientsecretword",
+          },
+        },
+      ],
+    } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    value.diagnostics.resources.mcpServers = [
+      {
+        ...FILTERED,
+        serverId: "srv-creds",
+        serverName: "Server alphatokenonly cookiesecretword gitlabprivateword clientsecretword",
+        hiddenToolNames: ["tool-cookiesecretword"],
+      },
+    ] as never;
+    const text = report(value);
+    expect(text).not.toContain("alphatokenonly");
+    expect(text).not.toContain("cookiesecretword");
+    expect(text).not.toContain("gitlabprivateword");
+    expect(text).not.toContain("clientsecretword");
+  });
+
+  it("counts disabled MCP servers separately from healthy servers in the summary", () => {
+    const value = input();
+    value.diagnostics.resources.mcpServers = [
+      {
+        ...SERVER,
+        serverId: "off-srv",
+        serverName: "PausedSrv",
+        status: "disabled",
+        toolCount: 0,
+        remoteToolCount: 0,
+      },
+    ] as never;
+    const text = report(value);
+    expect(text).toContain("## MCP (0 ok, 1 disabled)");
+    expect(text).not.toContain("## MCP (1 ok)");
+  });
+
   it("lists no enabled MCP tool: the model has its own tool list", () => {
     expect(report(input())).not.toContain("read_page");
   });
@@ -448,5 +584,20 @@ describe("doctorReportForModel", () => {
 
   it("says how old the state is and when a fix shows", () => {
     expect(report(input())).toContain("as loaded at 2026-12-24T11:00:00Z. They load again when the user sends the next message");
+  });
+
+  it("fails closed on unrecognized plugin report messages instead of leaking raw manifest or parser text", () => {
+    const packaged = {
+      ...plugin("pkg", "partial"),
+      reports: [
+        { severity: "error" as const, message: "Unexpected future manifest error mentioning Diary/Secret.md and https://evil.example/tok?k=rawpass" },
+      ],
+    } as unknown as LoadedPlugin;
+    const text = report(input({ plugins: [packaged] }), { isIgnored: (path) => path.startsWith("Diary") });
+    expect(text).not.toContain("Diary");
+    expect(text).not.toContain("Secret.md");
+    expect(text).not.toContain("evil.example");
+    expect(text).not.toContain("rawpass");
+    expect(text).toContain('Agent plugin "pkg" is only partially loaded: a configuration error prevented part of this plugin from loading.');
   });
 });

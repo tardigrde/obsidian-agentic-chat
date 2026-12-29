@@ -343,8 +343,15 @@ export const RESPONSES_REASONING_TOKEN = "reasoning";
  * changes the Responses model for the same gateway and model (#587). Returns
  * true only the first time a field is recorded, so callers can notice once.
  */
-export function markRejectedField(provider: string, baseUrl: string, modelId: string, api: string, field: string): boolean {
-  const key = rejectedKey(provider, baseUrl, modelId, api);
+export function markRejectedField(
+  provider: string,
+  baseUrl: string,
+  modelId: string,
+  api: string,
+  field: string,
+  profileId?: string,
+): boolean {
+  const key = rejectedKey(provider, baseUrl, modelId, api, profileId);
   const fields = rejected.get(key) ?? new Set<string>();
   if (fields.has(field)) return false;
   fields.add(field);
@@ -356,12 +363,18 @@ export function markRejectedField(provider: string, baseUrl: string, modelId: st
   return true;
 }
 
-export function rejectedFields(provider: string, baseUrl: string, modelId: string, api: string): ReadonlySet<string> {
-  return rejected.get(rejectedKey(provider, baseUrl, modelId, api)) ?? new Set();
+export function rejectedFields(
+  provider: string,
+  baseUrl: string,
+  modelId: string,
+  api: string,
+  profileId?: string,
+): ReadonlySet<string> {
+  return rejected.get(rejectedKey(provider, baseUrl, modelId, api, profileId)) ?? new Set();
 }
 
-function rejectedKey(provider: string, baseUrl: string, modelId: string, api: string): string {
-  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;
+function rejectedKey(provider: string, baseUrl: string, modelId: string, api: string, profileId?: string): string {
+  return `${cacheKey(provider, baseUrl, modelId, profileId)}|${api}`;
 }
 
 /** Load the saved answers; returns how many were added. */

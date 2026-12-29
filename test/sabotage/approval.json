@@ -45,8 +45,16 @@
     "claim": "NONE",
     "bug": "\"Allow in this chat\" covers a recursive folder delete, so a grant given for single files lets a later bulk delete run without a card.",
     "path": "src/agent/approval-policy.ts",
-    "old": "  return !isRecursiveDeleteArgs(args) && grants.has(toolName);",
-    "new": "  return grants.has(toolName);"
+    "old": "  return !isRecursiveDeleteArgs(args) && !(toolName === \"subagent\" && isSubagentProfileStartArgs(args)) && grants.has(toolName);",
+    "new": "  return !(toolName === \"subagent\" && isSubagentProfileStartArgs(args)) && grants.has(toolName);"
+  },
+  {
+    "id": "APPR-subagent-named-profile-ask",
+    "claim": "NONE",
+    "bug": "Starting a subagent on a named profile does not ask for approval when subagent has no explicit per-tool allow, letting vault data leave to another provider silently.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  if (isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };",
+    "new": "  if (false && isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };"
   },
   {
     "id": "APPR-subagent-stop",
@@ -135,8 +143,8 @@
     "claim": "APPR-18",
     "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      if (now.kind !== \"ask\" || !now.auto) return",
-    "new": "      if (false) return"
+    "old": "      if (now.kind !== \"ask\" || !now.auto) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: \"overruled\" });",
+    "new": "      if (false) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: \"overruled\" });"
   },
   {
     "id": "AUTO-deny-reason-lifts-the-denial",
@@ -167,8 +175,8 @@
     "claim": "NONE",
     "bug": "In Auto mode, the check does not ask for zero data retention.",
     "path": "src/agent/auto-request.ts",
-    "old": "provider: { zdr: true } }),",
-    "new": "}),"
+    "old": "return { ...body, provider: { ...provider, zdr: true } };",
+    "new": "return { ...body, provider: { ...provider } };"
   },
   {
     "id": "AUTO-no-undo-low-bar",
@@ -236,7 +244,7 @@
     "fix": "review of 31d235b (#816)",
     "bug": "In Auto mode, when one reply holds several MCP calls, the check of the second does not know that the user denied the first, or why.",
     "path": "src/agent/auto-history.ts",
-    "old": "if (result === undefined) return pendingSteps(step, sinceReply.get(call.id));",
+    "old": "if (result === undefined) return pendingSteps(step, denialsMap.sinceReply.get(call.id));",
     "new": "if (result === undefined) return [step];"
   },
   {
