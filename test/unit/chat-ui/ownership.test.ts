@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentService } from "../../../src/agent/agent-service";
 import { bindChatContext, createViewLifetime, TabPrepTracker } from "../../../src/ui/ownership";
+import { ChatActions } from "../../../src/ui/chat-actions";
 import { drawOnlyWhileOpen, type SlashContext } from "../../../src/ui/slash/context";
 
 function fakeService(token: number): { service: AgentService; setToken(next: number): void } {
@@ -14,6 +15,30 @@ function fakeService(token: number): { service: AgentService; setToken(next: num
 }
 
 describe("ownership helpers", () => {
+  it("/sessions still shows its messages after the view closed and reopened", async () => {
+    let closed = false;
+    let generation = 1;
+    const renderErrorMessage = vi.fn();
+    const slashCtx = (): SlashContext =>
+      drawOnlyWhileOpen({
+        isViewClosed: () => closed,
+        openGeneration: () => generation,
+        clearEmptyState: () => {},
+        renderErrorMessage,
+        createSessionWorkflow: () => actions.createSessionWorkflow(),
+        workflowRenderer: () => actions.workflowRenderer(),
+      } as unknown as SlashContext);
+    const actions: ChatActions = new ChatActions({ slashCtx, isClosed: () => closed, openGeneration: () => generation } as unknown as ConstructorParameters<typeof ChatActions>[0]);
+    await actions.runSessions("clear");
+    expect(renderErrorMessage).toHaveBeenCalledTimes(1);
+    expect(actions.createSessionWorkflow()).toBe(actions.createSessionWorkflow());
+    closed = true;
+    generation = 2;
+    closed = false;
+    await actions.runSessions("clear");
+    expect(renderErrorMessage).toHaveBeenCalledTimes(2);
+  });
+
   it("a command of a view that closed draws nothing in the reopened view; a new command does", () => {
     let closed = false;
     let generation = 1;

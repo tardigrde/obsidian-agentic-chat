@@ -637,6 +637,7 @@
     "UI-rewind-keeps-dropped-report",
     "UI-second-row-after-redraw",
     "UI-sessions-clear-name",
+    "UI-sessions-silent-after-reopen",
     "UI-skill-xml-names-the-session",
     "UI-slash-during-turn-errors",
     "UI-steer-keeps-redraw-waiting-bubble",

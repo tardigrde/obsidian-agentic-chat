@@ -44,7 +44,8 @@ export interface ChatActionsDeps {
  * one place that routes user words to them.
  */
 export class ChatActions {
-  private workflowOwner?: SessionWorkflowController;
+  /** Kept for one life of the view: it draws through a context of that life. */
+  private workflow?: { readonly controller: SessionWorkflowController; readonly lifetime: ViewLifetime };
   /** The conversations that load now, each with the life of the view that asked: one of a closed view blocks nothing. */
   private readonly loadingPaths = new Map<string, ViewLifetime>();
   private restoring: ViewLifetime | undefined;
@@ -102,7 +103,11 @@ export class ChatActions {
   runDoctor(): Promise<void> { return runDoctor(this.deps.slashCtx()); }
 
   createSessionWorkflow(): SessionWorkflowController {
-    this.workflowOwner ??= createSessionWorkflow(this.deps.slashCtx()); return this.workflowOwner;
+    if (!this.workflow?.lifetime.isLive()) {
+      const lifetime = createViewLifetime(this.deps.isClosed, this.deps.openGeneration);
+      this.workflow = { controller: createSessionWorkflow(this.deps.slashCtx()), lifetime };
+    }
+    return this.workflow.controller;
   }
 
   runSkill(name: string | undefined, extra: string, display?: string): Promise<void> {

@@ -578,5 +578,14 @@
     "old": "lifetime.isLive() ? draw(...args) : closed",
     "new": "ctx.isViewClosed?.() ? closed : draw(...args)",
     "fix": "#872"
+  },
+  {
+    "id": "UI-sessions-silent-after-reopen",
+    "claim": "NONE",
+    "bug": "After the view closes and reopens, /sessions and the History button show no result and no error.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (!this.workflow?.lifetime.isLive()) {",
+    "new": "if (!this.workflow) {",
+    "fix": "#872"
   }
 ]
