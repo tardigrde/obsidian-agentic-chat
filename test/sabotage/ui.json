@@ -427,6 +427,24 @@
     "new": ""
   },
   {
+    "id": "UI-reopened-view-stays-closed",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A view opened again draws no transcript.",
+    "path": "src/ui/chat-view.ts",
+    "old": "this.closed = false; this.activationOwner = undefined; // a closed coordinator never draws again",
+    "new": "this.closed = false;"
+  },
+  {
+    "id": "UI-steer-keeps-restored-thought",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A thought restored by a redraw stays above the sent message.",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "      this.reasoning.entry.remove();\n      this.reasoning.segment.touch();\n      this.reasoning = { phase: \"dropped\" };\n",
+    "new": ""
+  },
+  {
     "id": "UI-late-activation-on-closed-view",
     "claim": "NONE",
     "fix": "#837",

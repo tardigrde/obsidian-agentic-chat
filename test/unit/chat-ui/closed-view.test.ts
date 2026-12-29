@@ -31,6 +31,18 @@ describe("a chat view that has closed", () => {
     },
   );
 
+  it("draws again after the same view is opened again", async () => {
+    const view = chatViewHarness<{ sessionActivation: SessionActivationCoordinator; activationOwner?: SessionActivationCoordinator; buildLayout: () => void; onOpen: () => Promise<void> }>({ closed: true });
+    const before = view.sessionActivation;
+    before.close();
+    // Stop right after the reset: the rest of onOpen needs a real pane.
+    view.buildLayout = () => {
+      throw new Error("stop here");
+    };
+    await expect(view.onOpen()).rejects.toThrow("stop here");
+    expect(view.sessionActivation).not.toBe(before);
+  });
+
   it("draws nothing for sessions cleared after the view closed", () => {
     const resetUiState = vi.fn();
     const coordinator = new SessionActivationCoordinator({ resetUiState } as unknown as SessionActivationCoordinatorOptions);

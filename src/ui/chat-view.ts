@@ -425,7 +425,7 @@ export class ChatView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.closed = false;
+    this.closed = false; this.activationOwner = undefined; // a closed coordinator never draws again
     this.buildLayout();
     trackKeyboardOverlap(this, this.contentEl);
     // First tab continues the most-recent session (initialize); later tabs each
