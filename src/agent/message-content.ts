@@ -16,6 +16,12 @@ export interface ToolResultLite {
 }
 
 /** Index every `toolResult` message by its originating tool-call id. */
+/** The results of the reply at `reply`: they come before the next one. Some providers number every reply's calls alike. */
+export function resultsOfReply(messages: readonly AgentMessage[], reply: number): Map<string, ToolResultLite> {
+  const next = messages.findIndex((message, index) => index > reply && message.role === "assistant");
+  return collectToolResults(messages.slice(reply + 1, next < 0 ? undefined : next));
+}
+
 export function collectToolResults(messages: AgentMessage[]): Map<string, ToolResultLite> {
   const map = new Map<string, ToolResultLite>();
   for (const message of messages) {

@@ -3,7 +3,7 @@ import { getSessionPath, type SessionEntry } from "../session/jsonl";
 import type { AutoStep } from "./auto-mode";
 import { isSummaryMessage } from "./compaction";
 import { DECLINED_MCP_REASON, DECLINED_REASON, DENIED_OR_STOPPED_RESULTS, DENIED_WITH_REASON_PREFIX } from "./denied-results";
-import { collectToolResults, messageImages, messageText, toolCalls, type ToolCallLite, type ToolResultLite } from "./message-content";
+import { messageImages, messageText, resultsOfReply, toolCalls, type ToolCallLite, type ToolResultLite } from "./message-content";
 import { attachedPaths, CONTEXT_CLOSING, CONTEXT_OPENING, stripContextPreamble } from "./prompt-context";
 import { isSubagentReportMessage } from "./subagent-reports";
 import { parseSkillRun } from "../skills/skill-prompt";
@@ -45,7 +45,7 @@ export function autoHistory(input: AutoHistoryInput): AutoStep[] {
     }
     if (message.role !== "assistant") return [];
     const text = messageText(message).trim();
-    const results = resultsOf(input.messages, index);
+    const results = resultsOfReply(input.messages, index);
     const calls = callsBefore(toolCalls(message), index === lastReply ? input.pendingCallId : undefined);
     return [...(text ? [{ assistant: text }] : []), ...calls.flatMap((call) => callSteps(call, results.get(call.id), input.denials))];
   });
@@ -62,12 +62,6 @@ function isMidTurn(messages: readonly AgentMessage[], index: number): boolean {
 function callsBefore(calls: ToolCallLite[], pendingId: string | undefined): ToolCallLite[] {
   const pending = calls.findIndex((call) => call.id === pendingId);
   return pending < 0 ? calls : calls.slice(0, pending);
-}
-
-/** The results of one reply: they come before the next one. */
-function resultsOf(messages: readonly AgentMessage[], reply: number): Map<string, ToolResultLite> {
-  const next = messages.findIndex((message, index) => index > reply && message.role === "assistant");
-  return collectToolResults(messages.slice(reply + 1, next < 0 ? undefined : next));
 }
 
 function userStep(text: string, images: number, midTurn: boolean): AutoStep {

@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
-import { collectToolResults, messageText, toolCalls } from "../agent/message-content";
+import { resultsOfReply, messageText, toolCalls } from "../agent/message-content";
 import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
@@ -32,14 +32,13 @@ export function sessionToMarkdown(
   if (info?.updatedAt) lines.push(`updated: ${info.updatedAt}`);
   lines.push("source: agentic-chat", "---", "", `# ${heading}`, "");
 
-  const toolResults = collectToolResults(messages);
-  for (const message of messages) {
-    lines.push(...renderMessage(message, toolResults, artifactText));
+  for (const [index, message] of messages.entries()) {
+    lines.push(...renderMessage(message, resultsOfReply(messages, index), artifactText));
   }
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-type ToolResultLookup = ReturnType<typeof collectToolResults>;
+type ToolResultLookup = ReturnType<typeof resultsOfReply>;
 
 function renderMessage(
   message: AgentMessage,
