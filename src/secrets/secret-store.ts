@@ -277,6 +277,11 @@ const ORIGIN_SECRET_BINDINGS: readonly OriginSecretBinding[] = [
   },
 ];
 
+/** A field that had no URL before has no server its credentials belong to. */
+function movedToOtherOrigin(previousUrl: string, nextUrl: string): boolean {
+  return previousUrl.trim() !== "" && !sameUrlOrigin(previousUrl.trim(), nextUrl.trim());
+}
+
 /**
  * When an external data.json reload changes a server URL's origin, drop the
  * credentials that belonged to the previous origin instead of attaching them
@@ -289,9 +294,7 @@ export function clearChangedOriginSecrets(
 ): void {
   ensureSecretRefs(next);
   for (const binding of ORIGIN_SECRET_BINDINGS) {
-    const prevUrl = stringAt(previous, binding.urlPath).trim();
-    const nextUrl = stringAt(next, binding.urlPath).trim();
-    if (!prevUrl || sameUrlOrigin(prevUrl, nextUrl)) continue;
+    if (!movedToOtherOrigin(stringAt(previous, binding.urlPath), stringAt(next, binding.urlPath))) continue;
     for (const pair of binding.secretValuePaths) {
       writePath(next, pair.valuePath, "");
       const secretId = stringAt(next, pair.secretIdPath).trim();
@@ -301,9 +304,7 @@ export function clearChangedOriginSecrets(
   for (const [id, nextProfile] of Object.entries(next.profiles)) {
     if (!isModelProfile(id, nextProfile)) continue;
     const prevEntry = Object.prototype.hasOwnProperty.call(previous.profiles, id) ? previous.profiles[id] : undefined;
-    if (!isModelProfile(id, prevEntry)) continue;
-    const prevUrl = prevEntry.baseUrl.trim();
-    if (!prevUrl || sameUrlOrigin(prevUrl, nextProfile.baseUrl.trim())) continue;
+    if (!isModelProfile(id, prevEntry) || !movedToOtherOrigin(prevEntry.baseUrl, nextProfile.baseUrl)) continue;
     nextProfile.baseUrlCredentials = "";
     nextProfile.apiKey = "";
     clearProfileSecrets(id, store);
