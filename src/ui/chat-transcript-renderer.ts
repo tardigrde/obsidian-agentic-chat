@@ -178,6 +178,7 @@ function finishHistoryRender(
   }
   const isRunning = (childId: string) => view.host.isSubagentRunning?.(childId) ?? false;
   for (const segment of view.allSegments) segment.settleOrphanedChildren(isRunning);
+  if (streaming) for (const segment of view.allSegments) segment.markDrawnSteps();
   if (!streaming) view.finishTurn();
   else if (!view.activity || messages.at(-1)?.role !== "assistant") view.showWaiting(liveSnapshot);
   view.turnClock = undefined;
