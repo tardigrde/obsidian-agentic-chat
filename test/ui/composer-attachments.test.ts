@@ -152,4 +152,19 @@ describe("an attached image after a redraw", () => {
     await redraw();
     expect(labels()).toEqual(["Attached: Notes/Seed.md, Pics/photo.png"]);
   });
+
+  it("names it on the message Ask again sends, and its redrawn thumbnail opens it", async () => {
+    await mount([replayTextTurn("one"), replayTextTurn("two")], { settings: { openrouterModel: "google/gemini-2.5-flash" } });
+    (ui.app.vault as unknown as { readBinary(): Promise<ArrayBuffer> }).readBinary = async () => new Uint8Array([137, 80, 78, 71]).buffer;
+    await attachNote("Pics/photo.png");
+    await ui.send("what is this?");
+    await ui.idle();
+    ui.$<HTMLButtonElement>('[aria-label="Ask again"]')?.click();
+    await settle(30);
+    expect(labels()).toEqual(["Attached: Pics/photo.png", "Attached: Pics/photo.png"]);
+    await redraw();
+    ui.$$(".agentic-chat-user img.is-openable").at(-1)?.click();
+    await settle();
+    expect(ui.app.workspace.opened).toEqual(["Pics/photo.png"]);
+  });
 });

@@ -29,6 +29,7 @@ import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
 import type { TranscriptViewHost } from "./transcript-view-host";
+import { UNFINISHED_CALL_TEXT } from "../session/dangling-tool-calls";
 export type { TranscriptViewHost };
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
@@ -371,10 +372,9 @@ export class TranscriptView {
       current = this.placeTextAfter(call.id, current) ?? current;
       this.applyApprovalRecord(call.id);
       const result = toolResults.get(call.id);
-      // Pass the persisted details wrapped in the result shape endStep reads
-      // (`resultObject.details`), so replay re-derives the live verdict — a
-      // stopped subagent dispatch must render red here too, not green.
-      if (result) {
+      // endStep reads `resultObject.details`, so replay re-derives the live
+      // verdict: a stopped subagent dispatch renders red here too, not green.
+      if (result && result.text !== UNFINISHED_CALL_TEXT) { // a load's placeholder: the row says not run
         current.endStep(call.id, result.text, result.isError, { details: result.details });
         this.addToolResultUsage(result.details);
       }
