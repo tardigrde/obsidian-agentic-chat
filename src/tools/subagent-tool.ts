@@ -151,12 +151,9 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      const pinned = retained ? registry.pinned.get(retained.child) : undefined;
-      selection = resolveContinuedChildModel(
-        deps.resolveChildModel,
-        params,
-        pinned ? (deps.resolvePinnedProfile ? deps.resolvePinnedProfile(pinned) : pinned) : undefined,
-      );
+      let pinned = retained ? registry.pinned.get(retained.child) : undefined;
+      if (pinned && deps.resolvePinnedProfile) pinned = deps.resolvePinnedProfile(pinned);
+      selection = resolveContinuedChildModel(deps.resolveChildModel, params, pinned);
       const expectedDestination = retained ? registry.destinations.get(retained.child) : undefined;
       if (expectedDestination && selection && childDestinationKey(selection.config) !== expectedDestination) {
         throw new Error(

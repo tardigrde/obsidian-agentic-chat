@@ -52,7 +52,7 @@ const ADDRESSES: readonly RegExp[] = [
 const KEY_RUN_CHARS = 8;
 
 /** The name of a header, a URL parameter, or a cookie that holds a key. */
-const CREDENTIAL_NAME = /auth|token|key|secret|pass|pwd|cookie|session|cred|sig|jwt|bearer|csrf|private|api|(?:^|[._-])sid$/i;
+const CREDENTIAL_NAME = /auth|token|key|secret|pass|pwd|cookie|session|cred|sig|jwt|bearer|csrf|private|api|(?:(?:^|[._-])sid$)/i;
 
 /** The model has its own tool list, and raw event names do not explain a problem. */
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);

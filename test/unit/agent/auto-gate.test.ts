@@ -193,6 +193,21 @@ describe("Auto mode at the gate", () => {
     expect(steered.audit.filter((entry) => entry.auto?.costUsd !== undefined)).toHaveLength(1);
   });
 
+  it("a Stop during the last look after the approval record still blocks the call", async () => {
+    const stop = new AbortController();
+    let recorded = false;
+    const g = gate({
+      duringAudit: (input) => { recorded ||= input.decision === "auto-approved"; },
+      get ignored() {
+        if (recorded) stop.abort();
+        return false;
+      },
+    });
+    expect(await g.call("write", undefined, stop.signal)).toMatchObject({ block: true, terminate: true });
+    expect(g.audit.map((entry) => entry.decision)).toEqual(["auto-approved", "denied"]);
+    expect(g.cards).toEqual([]);
+  });
+
   it("checks user-input revision before writing auto-approved when input bumps during classifier", async () => {
     let version = 0;
     const g = gate({

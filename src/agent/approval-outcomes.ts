@@ -40,7 +40,8 @@ export function approvalRecordsFromEntries(entries: readonly SessionEntry[]): Ma
     if (event.decision === "requested") asked.add(event.toolCallId);
     else asked.delete(event.toolCallId);
     if (record) records.set(event.toolCallId, record);
-    else if (event.decision !== "requested") records.delete(event.toolCallId);
+    // An Auto approval with no badge replaces an older record; a decision this build does not know leaves it.
+    else if (event.decision === "auto-approved") records.delete(event.toolCallId);
   }
   return records;
 }

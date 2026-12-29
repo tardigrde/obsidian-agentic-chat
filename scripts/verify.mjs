@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { createLineRedactor, createRedactor } from "./redact-log.mjs";
 import { LANE_NAMES, RETIRED_LANES, lanes, usage } from "./verify-lanes.mjs";
 import { runSteps } from "./lib/run-steps.mjs";
+import { killChildTree, trackStep } from "./lib/step-process.mjs";
 import {
   RUN_REPORT_ENV,
   appendHistory,
@@ -31,19 +32,6 @@ function childEnv(extra = {}) {
     if (key.startsWith("npm_") || key === "INIT_CWD") delete env[key];
   }
   return { ...env, ...extra };
-}
-
-function killChildTree(child) {
-  if (!child.pid) return;
-  if (process.platform !== "win32") {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-      return;
-    } catch {
-      // Process group already exited.
-    }
-  }
-  child.kill("SIGKILL");
 }
 
 /** `quiet` holds the output (a concurrent step prints it when done); `signal` stops the child. */
@@ -69,6 +57,7 @@ function runStep(s, { quiet = false, signal } = {}) {
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
+    trackStep(child);
 
     const onAbort = () => {
       // Vitest finishes its run before it honors SIGTERM; a stopped step must stop now,

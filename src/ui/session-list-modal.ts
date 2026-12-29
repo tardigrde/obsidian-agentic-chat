@@ -133,32 +133,30 @@ export class SessionListModal extends Modal {
       return;
     }
     list.querySelector(".agentic-chat-session-empty")?.remove();
-    const keep = new Set(rows.map((rowState) => rowState.session.path));
+    this.dropRowsExcept(new Set(rows.map((rowState) => rowState.session.path)));
+    for (const [index, rowState] of rows.entries()) {
+      const { row } = this.updatedRow(rowState) ?? this.createRow(list, rowState);
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
+    }
+  }
+
+  private dropRowsExcept(keep: ReadonlySet<string>): void {
     for (const [path, record] of [...this.rowRecords.entries()]) {
       if (keep.has(path)) continue;
       this.activeRenames.get(path)?.();
       record.row.remove();
       this.rowRecords.delete(path);
     }
-    for (const [index, rowState] of rows.entries()) {
-      const existing = this.rowRecords.get(rowState.session.path);
-      if (existing) {
-        existing.row.toggleClass("is-active", rowState.active);
-        existing.metaEl.setText(rowState.meta);
-        if (!existing.titleEl.querySelector(".agentic-chat-session-rename-input")) {
-          existing.titleEl.setText(rowState.title);
-        }
-        if (list.children[index] !== existing.row) {
-          list.insertBefore(existing.row, list.children[index] ?? null);
-        }
-      } else {
-        const created = this.createRow(list, rowState);
-        this.rowRecords.set(rowState.session.path, created);
-        if (list.children[index] !== created.row) {
-          list.insertBefore(created.row, list.children[index] ?? null);
-        }
-      }
-    }
+  }
+
+  /** The row that already shows this session, brought up to date; an open rename field in it stays. */
+  private updatedRow(rowState: SessionRowState): RowRecord | undefined {
+    const existing = this.rowRecords.get(rowState.session.path);
+    if (!existing) return undefined;
+    existing.row.toggleClass("is-active", rowState.active);
+    existing.metaEl.setText(rowState.meta);
+    if (!existing.titleEl.querySelector(".agentic-chat-session-rename-input")) existing.titleEl.setText(rowState.title);
+    return existing;
   }
 
   private createRow(list: HTMLElement, rowState: SessionRowState): RowRecord {
@@ -198,7 +196,9 @@ export class SessionListModal extends Modal {
       event.stopPropagation();
       void this.confirmDelete(session, rowState.title);
     });
-    return { row, main, titleEl, metaEl };
+    const record: RowRecord = { row, main, titleEl, metaEl };
+    this.rowRecords.set(session.path, record);
+    return record;
   }
 
   private addRenameButton(row: HTMLElement, session: SessionInfo, titleEl: HTMLElement): void {

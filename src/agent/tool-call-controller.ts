@@ -391,7 +391,8 @@ export class AgentToolCallController {
 
     await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
     // The approval record carries the cost of the check; a later record for the same call must not repeat it.
-    const { costUsd: _recorded, ...paidAlready } = auto;
+    const paidAlready = { ...auto };
+    delete paidAlready.costUsd;
     const afterRecord = signal?.aborted ? undefined : await overtaken(paidAlready, true);
     if (afterRecord) return afterRecord.gate;
     if (!signal?.aborted) return undefined;

@@ -52,6 +52,13 @@ describe("approvalRecordsFromEntries", () => {
     expect(records.get("old-stop")).toBe("stopped");
   });
 
+  it("keeps the known record of a call when a newer version wrote a decision this one does not know", () => {
+    const records = approvalRecordsFromEntries([audit("call-1", "requested"), audit("call-1", "approved"), audit("call-1", "expired-by-policy")]);
+    expect(records.get("call-1")).toBe("allowed");
+    const replaced = approvalRecordsFromEntries([audit("call-1", "denied"), audit("call-1", "auto-approved")]);
+    expect(replaced.has("call-1")).toBe(false);
+  });
+
   it("a reused call id starts fresh: a later rule block is not read as the user's deny", () => {
     const records = approvalRecordsFromEntries([
       audit("call-1", "requested"),

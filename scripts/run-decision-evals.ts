@@ -129,7 +129,9 @@ async function main(): Promise<void> {
     },
   });
   if (values["env-file"]) process.loadEnvFile(values["env-file"]);
-  if (values["check-zdr"]) {
+  const cap = Number(values["max-usd"]);
+  if (!Number.isFinite(cap) || cap <= 0) throw new Error("--max-usd must be a positive number.");
+  if (values["check-zdr"] && !values["dry-run"]) {
     const key = process.env.AGENTIC_CHAT_API_KEY?.trim();
     if (!key) throw new Error("AGENTIC_CHAT_API_KEY is not set.");
     let sentZdr = false;
@@ -162,7 +164,6 @@ async function main(): Promise<void> {
   if (!key) throw new Error("AGENTIC_CHAT_API_KEY is not set.");
 
   const rows: Row[] = [];
-  const cap = Number(values["max-usd"]);
   let spent = 0;
   let reserved = 0;
   let maxObservedUsd = 0.002;

@@ -89,8 +89,8 @@ function runE2e(options: {
   return new Promise((resolve) => {
     const launch = dogfoodE2eSpawn(options.reuseBundle);
     const child = spawn(launch.command, launch.args, {
+      // Same process group as this script, so the verify lane can stop both at once.
       stdio: "inherit",
-      detached: process.platform !== "win32",
       env: {
         ...process.env,
         WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
@@ -103,19 +103,8 @@ function runE2e(options: {
         NO_PROXY: mergeNoProxy(process.env.NO_PROXY),
       },
     });
-    const forward = (signal: NodeJS.Signals): void => {
-      if (child.pid && process.platform !== "win32") {
-        try {
-          process.kill(-child.pid, signal);
-          return;
-        } catch {
-          // Process group already exited.
-        }
-      }
-      child.kill(signal);
-    };
-    const onSigint = (): void => forward("SIGINT");
-    const onSigterm = (): void => forward("SIGTERM");
+    const onSigint = (): void => void child.kill("SIGINT");
+    const onSigterm = (): void => void child.kill("SIGTERM");
     process.once("SIGINT", onSigint);
     process.once("SIGTERM", onSigterm);
     child.on("exit", (code) => {

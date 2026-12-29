@@ -12,7 +12,7 @@ export async function runSkill(
     showSkillList(ctx);
     return;
   }
-  await runAsPrompt(ctx, display ?? `/skill ${name}${extra ? ` ${extra}` : ""}`, async ({ service, sessionToken, ifCurrent }) => {
+  await runAsPrompt(ctx, display ?? `/skill ${name} ${extra}`.trimEnd(), async ({ service, sessionToken, ifCurrent }) => {
     const skill = service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
     // Visible success signal: /skill otherwise injects silently and the
     // transcript jumps straight to the first thought/tool step.
@@ -66,7 +66,7 @@ export async function runAgent(ctx: SlashContext, name: string | undefined, task
     showAgentList(ctx);
     return;
   }
-  await runAsPrompt(ctx, `/agent ${name}${task ? ` ${task}` : ""}`, ({ service, sessionToken }) => service.invokeAgent(name, task, sessionToken));
+  await runAsPrompt(ctx, `/agent ${name} ${task}`.trimEnd(), ({ service, sessionToken }) => service.invokeAgent(name, task, sessionToken));
 }
 
 /** `/agent` with no argument: a clickable picker that prefills the composer. */
