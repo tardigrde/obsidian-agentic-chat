@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { isSummaryMessage } from "./compaction";
 import { parseSubagentReport } from "./subagent-reports";
+import { isHealedResult } from "../session/dangling-tool-calls";
 
 /** A flattened tool result, keyed elsewhere by its tool-call id. */
 export interface ToolResultLite {
@@ -25,7 +26,8 @@ export function resultsOfReply(messages: readonly AgentMessage[], reply: number)
 export function collectToolResults(messages: AgentMessage[]): Map<string, ToolResultLite> {
   const map = new Map<string, ToolResultLite>();
   for (const message of messages) {
-    if (message.role === "toolResult") {
+    // A result made on load never replaces a real one: the chat history holds it last.
+    if (message.role === "toolResult" && !(map.has(message.toolCallId) && isHealedResult(message))) {
       map.set(message.toolCallId, {
         text: toolResultText(message),
         isError: message.isError,

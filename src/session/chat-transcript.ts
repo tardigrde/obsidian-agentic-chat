@@ -3,7 +3,6 @@ import { formatCompactionSummary, formatUsd, isSummaryMessage } from "../agent/c
 import type { ActionAuditCompactionEvent } from "../agent/action-audit-types";
 import { messageText } from "../agent/message-content";
 import { historyEntries, historyMessages, summarizedCount, type PathEntry } from "./history-path";
-import { isHealedResult } from "./dangling-tool-calls";
 import { getSessionPath, type CompactionSessionEntry, type SessionEntry } from "./jsonl";
 
 /** A skipped or stopped compaction that stays in the chat as a saved card. */
@@ -162,8 +161,7 @@ function mergeMessages(
   const seen = new Set<AgentMessage>(historyMessages(branch));
   const messages = [...branchMessages];
   for (const message of extraMessages) {
-    // A result made on load is no new message: at the end it could land on a later call with the same id.
-    if (isSummaryMessage(message) || isHealedResult(message) || seen.has(message)) continue;
+    if (isSummaryMessage(message) || seen.has(message)) continue;
     seen.add(message);
     messages.push(message);
   }

@@ -4621,8 +4621,8 @@
     "claim": "TURN-8",
     "fix": "#850",
     "bug": "a redraw put a load's placeholder last, where it replaced the result of a later call with the same id.",
-    "path": "src/session/chat-transcript.ts",
-    "old": " || isHealedResult(message)",
+    "path": "src/agent/message-content.ts",
+    "old": " && !(map.has(message.toolCallId) && isHealedResult(message))",
     "new": ""
   }
 ]

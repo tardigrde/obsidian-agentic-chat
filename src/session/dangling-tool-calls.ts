@@ -5,7 +5,7 @@ export const UNFINISHED_CALL_TEXT = "Tool call did not finish before the convers
 
 /** A result made on load, not one the session holds. */
 export function isHealedResult(message: AgentMessage): boolean {
-  if (message.role !== "toolResult" || !message.isError) return false;
+  if (message.role !== "toolResult" || !message.isError || !Array.isArray(message.content)) return false;
   const [block] = message.content;
   return block?.type === "text" && block.text === UNFINISHED_CALL_TEXT;
 }
