@@ -51,6 +51,7 @@ interface StepEntry {
   /** Denied or stopped: not counted as failed. */
   declined?: boolean;
   result?: StepResult;
+  drawn?: boolean;
 }
 
 /**
@@ -324,9 +325,16 @@ export class ActivityLine {
     return this.steps.has(id);
   }
 
-  /** A provider may use an id again, so a settled row does not count. */
-  isRunning(id: string): boolean {
-    return this.steps.get(id)?.status === "running";
+  /** A redraw mid-turn drew these rows, some before their calls could start. */
+  markDrawnSteps(): void {
+    for (const step of this.order) step.drawn = step.status === "running";
+  }
+
+  /** Whether a call's start finds its row drawn already. Each row answers once, so calls sharing an id keep two. */
+  claimDrawnStep(id: string): boolean {
+    const step = this.order.find((entry) => entry.id === id && entry.drawn && entry.status === "running");
+    if (step) step.drawn = false;
+    return step !== undefined;
   }
 
   /**

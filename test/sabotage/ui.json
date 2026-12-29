@@ -450,7 +450,7 @@
     "fix": "#837",
     "bug": "A call that starts after a redraw mid-turn gets a second row.",
     "path": "src/ui/transcript-view.ts",
-    "old": "    if (this.turnSegments.some((segment) => segment.isRunning(id))) return;\n",
+    "old": "    if (this.turnSegments.some((segment) => segment.claimDrawnStep(id))) return;\n",
     "new": ""
   },
   {

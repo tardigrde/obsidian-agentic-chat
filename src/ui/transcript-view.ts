@@ -440,7 +440,7 @@ export class TranscriptView {
   /** tool_execution_start: the row goes to the live bubble; the text after the call follows it. */
   startStep(id: string, name: string, rawArgs: string): void {
     // A redraw mid-run drew a row for every call of the reply: a later call's start finds its row there.
-    if (this.turnSegments.some((segment) => segment.isRunning(id))) return;
+    if (this.turnSegments.some((segment) => segment.claimDrawnStep(id))) return;
     const bubble = this.ensureBubble();
     bubble.startStep(id, name, rawArgs);
     const next = this.placeTextAfter(id, bubble);
