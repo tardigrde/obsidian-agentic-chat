@@ -45,7 +45,8 @@ export interface ChatActionsDeps {
  */
 export class ChatActions {
   private workflowOwner?: SessionWorkflowController;
-  private readonly loadingPaths = new Set<string>();
+  /** The conversations that load now, each with the life of the view that asked: one of a closed view blocks nothing. */
+  private readonly loadingPaths = new Map<string, ViewLifetime>();
   private restoring: ViewLifetime | undefined;
 
   constructor(private readonly deps: ChatActionsDeps) {}
@@ -189,7 +190,7 @@ export class ChatActions {
    * current tab when that is empty, else in a new tab (SESS-11).
    */
   async loadSession(path: string): Promise<void> {
-    if (this.loadingPaths.has(path)) return;
+    if (this.loadingPaths.get(path)?.isLive()) return;
     const tabs = this.deps.tabs();
     // A session must not be open in two tabs at once (both would write the same
     // file). If another tab already has it, just switch there.
@@ -202,7 +203,8 @@ export class ChatActions {
     }
     // Already on screen: loading it again would stop its turn and deny a waiting approval.
     if (this.deps.service().getSessionInfo()?.path === path) return;
-    this.loadingPaths.add(path);
+    const lifetime = createViewLifetime(this.deps.isClosed, this.deps.openGeneration);
+    this.loadingPaths.set(path, lifetime);
     try {
       const current = this.deps.service();
       const swapState = current.getSessionSwapState?.() ?? "live";
@@ -221,7 +223,7 @@ export class ChatActions {
     } catch (error) {
       this.deps.renderErrorMessage(errorMessage(error));
     } finally {
-      this.loadingPaths.delete(path);
+      if (this.loadingPaths.get(path) === lifetime) this.loadingPaths.delete(path);
     }
   }
 
@@ -270,10 +272,10 @@ export class ChatActions {
     opened: number,
     lifetime: ViewLifetime,
   ): Promise<boolean> {
-    if (this.loadingPaths.has(path)) return false;
+    if (this.loadingPaths.get(path)?.isLive()) return false;
     const existing = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === path);
     if (existing >= 0) return opened === 0 && existing === 0;
-    this.loadingPaths.add(path);
+    this.loadingPaths.set(path, lifetime);
     try {
       if (opened === 0) await this.loadHere(path);
       else await tabs.addTabWith(() => this.loadHere(path));
@@ -284,7 +286,7 @@ export class ChatActions {
       showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);
       return false;
     } finally {
-      this.loadingPaths.delete(path);
+      if (this.loadingPaths.get(path) === lifetime) this.loadingPaths.delete(path);
     }
   }
 

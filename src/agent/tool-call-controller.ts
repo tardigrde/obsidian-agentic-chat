@@ -11,11 +11,8 @@ import type { ActionAuditAutoCheck } from "./action-audit-types";
 import { AUTO_ALLOW_REASON, autoAuditFields, type AutoCardCause, type AutoCheck } from "./auto-judge";
 import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import { mcpToolPolicyFacts } from "../mcp/tools";
-import {
-  persistedSnapshot,
-  type SubagentChildStatus,
-  type SubagentRegistry,
-} from "../tools/subagent-tool";
+import { withoutLiveFields } from "../tools/subagent-persist";
+import type { SubagentRegistry } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import {
   decide,
@@ -377,7 +374,8 @@ export class AgentToolCallController {
         if (approvalRecorded && now.kind === "block" && now.audit === "none") {
           await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: now.reason });
         }
-        return { gate: await this.applyDecision(now, current, signal, { ...auto, cause: "overruled" }) };
+        const gate = await this.applyDecision(now, current, signal, { ...auto, cause: "overruled" });
+        return { gate: gate ?? (await this.stoppedAfterApproval(facts, signal)) };
       }
       const newMessage = (this.getInputVersion?.() ?? 0) !== inputVersion || this.isPreparingInput?.() === true;
       return verdict.allowed && newMessage ? { gate: await card("new-message", { ...auto, cause: "new-message" }) } : undefined;
@@ -395,8 +393,13 @@ export class AgentToolCallController {
     delete paidAlready.costUsd;
     const afterRecord = signal?.aborted ? undefined : await overtaken(paidAlready, true);
     if (afterRecord) return afterRecord.gate;
+    return this.stoppedAfterApproval(facts, signal);
+  }
+
+  /** A Stop while an approval was recorded: the call must not run, and a closing record says so. */
+  private async stoppedAfterApproval({ toolCallId, toolName, args }: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
     if (!signal?.aborted) return undefined;
-    await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: STOPPED_APPROVAL_REASON });
+    await this.auditApproval({ decision: "denied", toolCallId, toolName, label: this.labelForTool(toolName), args, reason: STOPPED_APPROVAL_REASON });
     return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
   }
 
@@ -421,19 +424,8 @@ export class AgentToolCallController {
       const pending = this.subagentRegistry.takePendingErrorDetails(context.toolCall.id);
       if (pending) return { details: pending };
     }
-    // Bounded persistence: strip live-only `transcript`/`stopId` from the
-    // success-path `toolResult.details` so JSONL stays small. Live
-    // `tool_execution_update` already showed the full transcript; the test
-    // path `tool.execute` bypasses this hook, so its `stopId` assertion keeps
-    // passing while persisted history is trimmed.
-    const details = context.result?.details as
-      | { kind?: string; children?: SubagentChildStatus[] }
-      | undefined;
-    if (details?.kind === "subagent" && Array.isArray(details.children)) {
-      const needsStrip = details.children.some((child) => child.transcript !== undefined || child.stopId !== undefined);
-      if (needsStrip) return { details: persistedSnapshot(details.children) };
-    }
-    return undefined;
+    const details = withoutLiveFields(context.result?.details);
+    return details && { details };
   }
 
   private async confirmWithAudit(

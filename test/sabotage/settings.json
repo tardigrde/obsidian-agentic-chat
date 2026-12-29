@@ -126,5 +126,14 @@
     "old": "const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;",
     "new": "const previous = this.settings;",
     "fix": "#872"
+  },
+  {
+    "id": "SETTINGS-openrouter-key-follows-profile",
+    "claim": "NONE",
+    "bug": "A profile that an outside edit moves from OpenRouter to a gateway sends its OpenRouter key to the gateway.",
+    "path": "src/secrets/secret-store.ts",
+    "old": "movedToOtherOrigin(serverOf(prevEntry), serverOf(nextProfile))",
+    "new": "movedToOtherOrigin(prevEntry.baseUrl, nextProfile.baseUrl)",
+    "fix": "#872"
   }
 ]

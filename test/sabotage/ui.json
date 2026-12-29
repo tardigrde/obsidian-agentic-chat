@@ -560,5 +560,14 @@
     "old": "this.grantCovers() ? this.alwaysButton() : undefined",
     "new": "this.alwaysButton()",
     "fix": "#872"
+  },
+  {
+    "id": "UI-closed-view-load-blocks-reopened",
+    "claim": "NONE",
+    "bug": "A conversation that the closed view still loads is not restored in the reopened view, so its tab stays empty.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (this.loadingPaths.get(path)?.isLive()) return false;",
+    "new": "if (this.loadingPaths.has(path)) return false;",
+    "fix": "#872"
   }
 ]

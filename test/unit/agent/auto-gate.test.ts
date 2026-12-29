@@ -193,6 +193,15 @@ describe("Auto mode at the gate", () => {
     expect(steered.audit.filter((entry) => entry.auto?.costUsd !== undefined)).toHaveLength(1);
   });
 
+  it("a Stop while the record of an overruled check is written blocks the call", async () => {
+    const stop = new AbortController();
+    const perTool: Record<string, ApprovalPolicy> = {};
+    const g = gate({ perTool, duringCheck: () => { perTool.write = "allow"; }, duringAudit: () => stop.abort() });
+    expect(await g.call("write", undefined, stop.signal)).toMatchObject({ block: true, terminate: true });
+    expect(g.audit.map((entry) => entry.decision)).toEqual(["auto-approved", "denied"]);
+    expect(g.cards).toEqual([]);
+  });
+
   it("a Stop during the last look after the approval record still blocks the call", async () => {
     const stop = new AbortController();
     let recorded = false;

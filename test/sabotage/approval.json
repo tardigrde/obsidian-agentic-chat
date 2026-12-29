@@ -273,5 +273,14 @@
     "path": "src/agent/agent-service.ts",
     "old": "          this.queuedMessages = this.heldSteers.splice(0);\n          for (const { message } of this.queuedMessages)",
     "new": "          for (const { message } of this.heldSteers.splice(0))"
+  },
+  {
+    "id": "AUTO-stop-during-overruled-record",
+    "claim": "NONE",
+    "bug": "A call that a changed tool row allows during the Auto check still runs when Stop lands while its approval is recorded.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "gate: gate ?? (await this.stoppedAfterApproval(facts, signal))",
+    "new": "gate",
+    "fix": "#872"
   }
 ]

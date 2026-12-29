@@ -562,6 +562,47 @@ describe("ChatView async lifecycle", () => {
     expect(loaded).toEqual(["a.jsonl"]);
   });
 
+  it("loads a saved tab in a reopened view while its earlier life still loads the same conversation", async () => {
+    const { ChatActions } = await import("../../../src/ui/chat-actions");
+    const releases: Array<() => void> = [];
+    const serviceOf = () => ({
+      getSessionInfo: () => ({ path: "empty.jsonl", messageCount: 0 }),
+      getMessages: () => [],
+      isStreaming: () => false,
+      loadSession: vi.fn(() => new Promise<void>((resolve) => releases.push(resolve))),
+      listSessions: async () => [{ path: "a.jsonl", messageCount: 2 }],
+    });
+    const [closed, open] = [serviceOf(), serviceOf()];
+    let generation = 1;
+    const service = () => (generation === 1 ? closed : open);
+    const actions = new ChatActions({
+      slashCtx: () => ({} as never),
+      service: () => service() as never,
+      tabs: () => ({ allTabs: () => [{ service: service() }], activeIndexValue: 0, findIndex: () => -1, addTabWith: vi.fn() }) as never,
+      switchToTab: vi.fn(async () => {}),
+      loadConversation: async (fn) => { await fn(); },
+      clearQueuedPrompt: vi.fn(),
+      clearEmptyState: vi.fn(),
+      isClosed: () => false,
+      openGeneration: () => generation,
+      renderErrorMessage: vi.fn(),
+      renderInfoMessage: vi.fn(),
+    });
+    const state = { openTabs: ["a.jsonl"], activeTab: 0 };
+    const earlier = actions.restoreTabs(state);
+    await vi.waitFor(() => expect(closed.loadSession).toHaveBeenCalledTimes(1));
+    generation = 2;
+    const reopened = actions.restoreTabs(state);
+    await vi.waitFor(() => expect(open.loadSession).toHaveBeenCalledTimes(1));
+    // The load of the closed view ends first; the path still belongs to the new one.
+    releases[0]();
+    await earlier;
+    await actions.loadSession("a.jsonl");
+    expect(open.loadSession).toHaveBeenCalledTimes(1);
+    releases[1]();
+    await reopened;
+  });
+
   it("restores the tabs of a reopened view while the restore of its earlier life still waits for the disk", async () => {
     const { ChatActions } = await import("../../../src/ui/chat-actions");
     const releases: Array<() => void> = [];

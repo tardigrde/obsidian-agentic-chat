@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import AgenticChatPlugin from "../../../src/main";
 import { MemorySecretStore, ObsidianSecretStore } from "../../../src/secrets/secret-store";
+import { profileSecretId } from "../../../src/secrets/secret-ids";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { FakeApp } from "../../helpers/fake-vault";
 
@@ -74,8 +75,8 @@ describe("P4 settings load and external changes", () => {
       thinkingLevel: "default",
     };
     store.setSecret(oldSettings.openaiCompatibleApiKeySecretId || "openai-compatible-api-key", "sk-a");
-    store.setSecret("profile-p-work-api-key", "sk-work-a");
-    store.setSecret("profile-p-work-base-url-credentials", "u:p");
+    store.setSecret(profileSecretId("p-work", "api-key"), "sk-work-a");
+    store.setSecret(profileSecretId("p-work", "base-url-credentials"), "u:p");
     plugin.settings = oldSettings;
     plugin.settingsStore.replace(oldSettings);
 
@@ -91,6 +92,32 @@ describe("P4 settings load and external changes", () => {
     expect(plugin.settings.openaiCompatibleApiKey).toBe("");
     expect((plugin.settings.profiles["p-work"] as { apiKey: string }).apiKey).toBe("");
     expect((plugin.settings.profiles["p-work"] as { baseUrlCredentials: string }).baseUrlCredentials).toBe("");
+    for (const kind of ["api-key", "base-url-credentials"] as const) expect(store.getSecret(profileSecretId("p-work", kind))).toBe("");
+  });
+
+  it.each([
+    ["OpenRouter to a gateway", { provider: "openrouter", baseUrl: "" }, { provider: "openai-compatible", baseUrl: "https://other.example/v1" }, ""],
+    ["a gateway to OpenRouter", { provider: "openai-compatible", baseUrl: "https://gw-a.example/v1" }, { provider: "openrouter", baseUrl: "" }, ""],
+    ["another path on the same server", { provider: "openai-compatible", baseUrl: "https://gw-a.example/v1" }, { provider: "openai-compatible", baseUrl: "https://gw-a.example/v2" }, "sk-work"],
+  ] as const)("a profile that moves from %s on an external reload keeps its key only for the same server", async (_name, before, after, key) => {
+    const { plugin, target } = pluginWith({});
+    const store = target.secretStore as MemorySecretStore;
+    store.setSecret(profileSecretId("p-work", "api-key"), "sk-work");
+    const profile = { name: "Work", baseUrlCredentials: "", apiFormat: "chat-completions", apiKey: "sk-work", model: "m1", contextWindow: 0, thinkingLevel: "default" } as const;
+    const settingsWith = (server: typeof before | typeof after) => {
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.profiles["p-work"] = { ...profile, ...server };
+      return settings;
+    };
+    plugin.settings = settingsWith(before);
+    plugin.settingsStore.replace(plugin.settings);
+    const stored = settingsWith(after);
+    // data.json never holds a key.
+    delete (stored.profiles["p-work"] as { apiKey?: string }).apiKey;
+    target.loadData = async () => stored;
+    await plugin.onExternalSettingsChange();
+    expect((plugin.settings.profiles["p-work"] as { apiKey: string }).apiKey).toBe(key);
+    expect(store.getSecret(profileSecretId("p-work", "api-key"))).toBe(key);
   });
 
   it("keeps plugin.settings and SettingsStore aligned if secret hydration throws on external reload, and updates tab on SettingsVersionError", async () => {

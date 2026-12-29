@@ -282,6 +282,11 @@ function movedToOtherOrigin(previousUrl: string, nextUrl: string): boolean {
   return previousUrl.trim() !== "" && !sameUrlOrigin(previousUrl.trim(), nextUrl.trim());
 }
 
+/** An OpenRouter profile has no URL of its own, but its key does belong to a server. */
+function serverOf(profile: ModelProfile): string {
+  return profile.provider === "openrouter" ? "https://openrouter.ai" : profile.baseUrl;
+}
+
 /**
  * When an external data.json reload changes a server URL's origin, drop the
  * credentials that belonged to the previous origin instead of attaching them
@@ -304,7 +309,7 @@ export function clearChangedOriginSecrets(
   for (const [id, nextProfile] of Object.entries(next.profiles)) {
     if (!isModelProfile(id, nextProfile)) continue;
     const prevEntry = Object.prototype.hasOwnProperty.call(previous.profiles, id) ? previous.profiles[id] : undefined;
-    if (!isModelProfile(id, prevEntry) || !movedToOtherOrigin(prevEntry.baseUrl, nextProfile.baseUrl)) continue;
+    if (!isModelProfile(id, prevEntry) || !movedToOtherOrigin(serverOf(prevEntry), serverOf(nextProfile))) continue;
     nextProfile.baseUrlCredentials = "";
     nextProfile.apiKey = "";
     clearProfileSecrets(id, store);
