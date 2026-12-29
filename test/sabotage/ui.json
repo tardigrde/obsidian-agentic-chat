@@ -541,7 +541,7 @@
     "path": "src/ui/session-list-modal.ts",
     "old": "    this.queuedOpen = null;\n    const current = sessionRenameDraft(session);",
     "new": "    const current = sessionRenameDraft(session);",
-    "fix": "#PRNUM"
+    "fix": "#872"
   },
   {
     "id": "UI-reopened-view-loses-tabs",
@@ -550,7 +550,7 @@
     "path": "src/ui/chat-actions.ts",
     "old": "if (this.restoring?.isLive()) return;",
     "new": "if (this.restoring) return;",
-    "fix": "#PRNUM"
+    "fix": "#872"
   },
   {
     "id": "UI-approval-grant-not-covered",
@@ -559,6 +559,6 @@
     "path": "src/ui/approval-card.ts",
     "old": "this.grantCovers() ? this.alwaysButton() : undefined",
     "new": "this.alwaysButton()",
-    "fix": "#PRNUM"
+    "fix": "#872"
   }
 ]

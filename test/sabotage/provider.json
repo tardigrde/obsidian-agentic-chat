@@ -320,6 +320,6 @@
     "path": "src/agent/provider-error-text.ts",
     "old": " && !PLACEHOLDER_KEYS.has(trimmedSecret)",
     "new": "",
-    "fix": "#PRNUM"
+    "fix": "#872"
   }
 ]

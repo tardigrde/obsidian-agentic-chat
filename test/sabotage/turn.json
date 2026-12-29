@@ -351,7 +351,7 @@
     "path": "src/ui/slash/agents.ts",
     "old": "  await service.initialize();\n  const scope = bindChatContext(ctx, service);",
     "new": "  const scope = bindChatContext(ctx, service);\n  await service.initialize();",
-    "fix": "#PRNUM"
+    "fix": "#872"
   },
   {
     "id": "TURN-retry-after-steer-resends",
@@ -360,6 +360,6 @@
     "path": "src/ui/retry-turn.ts",
     "old": "if (failedIndex !== undefined && lastTurn) {",
     "new": "if (failedIndex !== undefined && lastTurn?.text === prompt) {",
-    "fix": "#PRNUM"
+    "fix": "#872"
   }
 ]

@@ -154,7 +154,7 @@
   {
     "id": "PRIVACY-doctor-hidden-plugin-servers",
     "claim": "CMD-18",
-    "fix": "review/1.7.0-fixes",
+    "fix": "#872",
     "bug": "MCP servers bundled by an ignored plugin leak into the model diagnostics report.",
     "path": "src/agent/doctor-for-model.ts",
     "old": "    .filter((server) => !hiddenServerIds.has(server.serverId))",
@@ -163,7 +163,7 @@
   {
     "id": "PRIVACY-doctor-credential-harvest",
     "claim": "CMD-18",
-    "fix": "review/1.7.0-fixes",
+    "fix": "#872",
     "bug": "Digitless credentials in server headers or URL query params survive model diagnostics redaction.",
     "path": "src/agent/doctor-for-model.ts",
     "old": "  const serverCredentials = allServers.flatMap((server) => credentialValuesFromServer(server));",
@@ -172,7 +172,7 @@
   {
     "id": "PRIVACY-doctor-unknown-manifest-fallback",
     "claim": "CMD-18",
-    "fix": "review/1.7.0-fixes",
+    "fix": "#872",
     "bug": "Unrecognized plugin manifest report text passes raw to the model instead of failing closed.",
     "path": "src/agent/doctor-plugin-report.ts",
     "old": "  return item.severity === \"error\"\n    ? \"a configuration error prevented part of this plugin from loading.\"\n    : \"a configuration warning was reported.\";",
@@ -181,7 +181,7 @@
   {
     "id": "PRIVACY-doctor-key-in-host",
     "claim": "CMD-18",
-    "fix": "#PRNUM",
+    "fix": "#872",
     "bug": "a stored key in the host name of an MCP server goes to the model provider",
     "path": "src/agent/doctor-for-model.ts",
     "old": "url: sanitize.scrub(hostOnly(server.url)),",

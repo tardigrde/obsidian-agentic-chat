@@ -125,6 +125,6 @@
     "path": "src/main.ts",
     "old": "const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;",
     "new": "const previous = this.settings;",
-    "fix": "#PRNUM"
+    "fix": "#872"
   }
 ]
