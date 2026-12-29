@@ -569,5 +569,14 @@
     "old": "if (this.loadingPaths.get(path)?.isLive()) return false;",
     "new": "if (this.loadingPaths.has(path)) return false;",
     "fix": "#872"
+  },
+  {
+    "id": "UI-late-command-draws-in-reopened-view",
+    "claim": "NONE",
+    "bug": "A slash command of a closed view draws its late result into the reopened view.",
+    "path": "src/ui/slash/context.ts",
+    "old": "lifetime.isLive() ? draw(...args) : closed",
+    "new": "ctx.isViewClosed?.() ? closed : draw(...args)",
+    "fix": "#872"
   }
 ]

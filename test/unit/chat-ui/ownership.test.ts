@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentService } from "../../../src/agent/agent-service";
 import { bindChatContext, createViewLifetime, TabPrepTracker } from "../../../src/ui/ownership";
+import { drawOnlyWhileOpen, type SlashContext } from "../../../src/ui/slash/context";
 
 function fakeService(token: number): { service: AgentService; setToken(next: number): void } {
   let current = token;
@@ -13,6 +14,24 @@ function fakeService(token: number): { service: AgentService; setToken(next: num
 }
 
 describe("ownership helpers", () => {
+  it("a command of a view that closed draws nothing in the reopened view; a new command does", () => {
+    let closed = false;
+    let generation = 1;
+    const renderInfoMessage = vi.fn();
+    const showCompactionResult = vi.fn(() => true);
+    const command = () => drawOnlyWhileOpen({ isViewClosed: () => closed, openGeneration: () => generation, renderInfoMessage, showCompactionResult } as unknown as SlashContext);
+    const earlier = command();
+    closed = true;
+    earlier.renderInfoMessage("late", []);
+    closed = false;
+    generation = 2;
+    earlier.renderInfoMessage("later", []);
+    expect(earlier.showCompactionResult("late")).toBe(false);
+    expect(renderInfoMessage).not.toHaveBeenCalled();
+    command().renderInfoMessage("new", []);
+    expect(renderInfoMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("separates Commit (isCurrentView) from Settle (isSameConversation) across tab switches and swaps", () => {
     const tab1 = fakeService(1);
     const tab2 = fakeService(1);

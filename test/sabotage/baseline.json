@@ -615,6 +615,7 @@
     "UI-history-open-beats-rename",
     "UI-history-reopen-shows-deleted",
     "UI-late-activation-on-closed-view",
+    "UI-late-command-draws-in-reopened-view",
     "UI-late-service-error-on-closed-view",
     "UI-late-session-load-draws-after-close",
     "UI-live-retry-unbound",

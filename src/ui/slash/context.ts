@@ -8,6 +8,7 @@ import type { ContextAttachment } from "../context-attachments";
 import type { ActionRow, WorkflowRenderer } from "../workflow-renderer";
 import type { SessionWorkflowController } from "../session-workflow-controller";
 import type { SessionActivationCoordinator } from "../session-activation-coordinator";
+import { createViewLifetime } from "../ownership";
 
 /**
  * Narrow view of ChatView used by the slash handlers. Only the members the
@@ -53,13 +54,14 @@ export interface SlashContext {
 }
 
 /**
- * An async command can finish after its view closed. Its drawing members then
- * do nothing. Members are replaced in place: `service` and the others stay live accessors.
+ * An async command can finish after its view closed, or in the next life of
+ * that view. Its drawing members then do nothing. Members are replaced in place: `service` and the others stay live accessors.
  */
 export function drawOnlyWhileOpen(ctx: SlashContext): SlashContext {
+  const lifetime = createViewLifetime(ctx.isViewClosed, ctx.openGeneration);
   const whileOpen =
     <A extends unknown[], R>(draw: (...args: A) => R, closed: R) =>
-    (...args: A): R => (ctx.isViewClosed?.() ? closed : draw(...args));
+    (...args: A): R => (lifetime.isLive() ? draw(...args) : closed);
   return Object.assign(ctx, {
     clearEmptyState: whileOpen(ctx.clearEmptyState, undefined),
     renderInfoMessage: whileOpen(ctx.renderInfoMessage, undefined),
