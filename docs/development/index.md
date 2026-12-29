@@ -82,6 +82,10 @@ agent](./cloud-agent.md): what the pod may and may not do. [Design
 lenses](./lenses.md): questions `plan` names for a diff. [Mobile
 testing](./mobile-testing.md).
 
+`npm run budgets` measures bundle size, plugin load, drawing a long chat and
+searching a large vault, against `config/budgets.json`. It reports and never
+gates; the Speed and size budgets workflow runs it on pull requests.
+
 ## Comments
 
 Comment policy: [ADR 0007](../adr/0007-comments-are-for-invariants.md).

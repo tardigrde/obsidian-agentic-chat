@@ -162,8 +162,8 @@ describe("compaction card during a running turn", () => {
     });
     await settle();
 
-    const transcript = (ui.view as unknown as { transcript: { currentActivity: unknown } }).transcript;
-    expect(transcript.currentActivity).not.toBeNull();
+    const transcript = (ui.view as unknown as { transcript: { activity: unknown } }).transcript;
+    expect(transcript.activity).toBeTruthy();
     expect(ui.$(".agentic-chat-compaction")).not.toBeNull();
   });
 });
