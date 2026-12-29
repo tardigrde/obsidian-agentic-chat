@@ -169,7 +169,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
-    "psychoscript": "0.21.0",
+    "psychoscript": "0.22.0",
     "typebox": "1.4.12"
   },
   "overrides": {
