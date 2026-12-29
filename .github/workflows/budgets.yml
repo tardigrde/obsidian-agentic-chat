@@ -12,11 +12,18 @@ on:
     paths:
       - src/**
       - styles.css
+      - package.json
       - package-lock.json
       - config/budgets.json
+      - config/wdio.conf.mts
       - config/wdio.budgets.conf.mts
       - scripts/budgets*
+      - scripts/build.mjs
+      - scripts/run-e2e.ts
+      - scripts/lib/**
       - test/e2e/budgets/**
+      - test/e2e/support/**
+      - test/support/fake-gateway.ts
       - .github/workflows/budgets.yml
 
 concurrency:
