@@ -153,7 +153,7 @@ function vaultLintCase(): OrchestrationCase {
     if (target) body += ` Also see [[${target}]].`;
     files[`Pilot/Specs/${name}.md`] = `${frontmatter}${body}\n`;
   });
-  const flagged = [...missing, ...broken.keys()].sort();
+  const flagged = [...missing, ...broken.keys()].sort((a, b) => a.localeCompare(b));
   return {
     id: "orch.vault-lint",
     prompt: "Check the notes in Pilot/Specs. Which notes have no `status` property, and which notes link to a note that does not exist? Reply with two short lists of note names and nothing else.",
