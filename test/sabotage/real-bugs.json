@@ -4597,5 +4597,32 @@
     "path": "src/ui/context-builder.ts",
     "old": "mimeType: shrunk.mimeType, path: file.path };",
     "new": "mimeType: shrunk.mimeType };"
+  },
+  {
+    "id": "CHAT-redrawn-thumbnail-inert",
+    "claim": "TURN-8",
+    "fix": "follow-up to #867",
+    "bug": "after a redraw an attached picture's thumbnail no longer opened the vault image.",
+    "path": "src/ui/image-attachments.ts",
+    "old": "const vault = image.path ? attachmentImageThumb(image.path, resolvePath) : null;",
+    "new": "const vault = null as UserImageThumb | null;"
+  },
+  {
+    "id": "CHAT-opened-chat-shows-placeholder-result",
+    "claim": "TURN-8",
+    "fix": "#850",
+    "bug": "an opened chat showed a placeholder result under a cut-off call, which a redraw then dropped.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "if (result && result.text !== UNFINISHED_CALL_TEXT) {",
+    "new": "if (result) {"
+  },
+  {
+    "id": "CHAT-redraw-placeholder-takes-later-result",
+    "claim": "TURN-8",
+    "fix": "#850",
+    "bug": "a redraw put a load's placeholder last, where it replaced the result of a later call with the same id.",
+    "path": "src/agent/message-content.ts",
+    "old": " && !(map.has(message.toolCallId) && isHealedResult(message))",
+    "new": ""
   }
 ]

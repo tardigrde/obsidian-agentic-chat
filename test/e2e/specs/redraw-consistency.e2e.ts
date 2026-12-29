@@ -1,7 +1,7 @@
 import { browser, expect, $, $$ } from "@wdio/globals";
 import { afterEach, describe, it } from "mocha";
 import { held, text, tool, tools, type FakeGateway } from "../../support/fake-gateway";
-import { allowApproval, dismissOpenApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { allowApproval, dismissOpenApproval, openChat, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
 import { attachNote } from "../support/scenario";
 import { addTab, selectTab } from "../support/tabs";
 import { readTranscriptOrder } from "../support/transcript-order";
@@ -86,6 +86,41 @@ describe("the chat as it happens and as it is drawn again", () => {
     await expect($$('[data-ac="step"]')).toBeElementsArrayOfSize(2);
   });
 
+  it("shows a call a reload cut off the same way when opened and drawn again (#850)", async () => {
+    gateway = await useGateway([tool("read", { path: "cut-off.md" }), text("Read.")]);
+    await submitComposer("write then reload");
+    await waitForTranscript("Read.", 30_000);
+    await waitForIdle(30_000);
+    await browser.executeObsidian(async ({ app }) => {
+      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+      await plugins.disablePlugin("agentic-chat");
+      // As after a crash: the call is saved and no result is.
+      const dir = `${app.vault.configDir}/plugins/agentic-chat/sessions`;
+      for (const file of (await app.vault.adapter.list(dir)).files) {
+        const lines = (await app.vault.adapter.read(file)).split("\n");
+        const cut = lines.findIndex((line) => line.includes('"role":"toolResult"'));
+        if (cut >= 0) await app.vault.adapter.write(file, `${lines.slice(0, cut).join("\n")}\n`);
+      }
+      await plugins.enablePlugin("agentic-chat");
+    });
+    await openChat();
+    await waitForTranscript("write then reload", 30_000);
+    // Open it from the history, after another chat: that draws from the loaded messages.
+    await browser.executeObsidian(async ({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { startNewConversation(): Promise<void> };
+      await view.startNewConversation();
+    });
+    await submitComposer("/sessions");
+    await $(".agentic-chat-session-row*=write then reload").click();
+    await waitForTranscript("write then reload", 30_000);
+    const row = async (): Promise<string> => (await $$('[data-ac="step"]').map((step) => step.getProperty("textContent"))).join("|");
+    const opened = await row();
+    expect(opened).not.toContain("did not finish");
+    await redraw();
+    await expectUserSees('[data-ac="activity"]');
+    expect(await row()).toBe(opened);
+  });
+
   it("stops saying a question waits once it is answered", async () => {
     gateway = await useGateway([tool("ask_user", { question: "Which plan?", choices: ["Plan A", "Plan B"] }), text("Noted.")]);
     await submitComposer("ask me");
@@ -149,6 +184,8 @@ describe("the chat as it happens and as it is drawn again", () => {
     await redraw();
     await expectUserSees('.agentic-chat-user-attachments');
     expect(await label()).toBe("Attached: redraw-pic.png");
+    // And its thumbnail still opens the picture.
+    await expectUserSees(".agentic-chat-user img.is-openable");
     // The vault path is kept with the chat only; the provider gets the picture alone.
     expect(JSON.stringify(gateway.chatRequests[0].body)).toContain("data:image/png;base64,");
     const { messages } = gateway.chatRequests[0].body as { messages: unknown[] };
