@@ -47,8 +47,8 @@ export class SessionListModal extends Modal {
   private filterDirty = false;
   /** Monotonic counter incremented on every open and close to invalidate stale pending open/delete actions. */
   private openGeneration = 0;
-  /** True while a click-away Open is queued behind an in-flight rename so rapid clicks cannot open twice. */
-  private pendingOpen = false;
+  /** The row to open once the in-flight rename settles: the last one clicked. A new rename or delete drops it. */
+  private queuedOpen: SessionInfo | null = null;
   /** True while a delete confirm is open: a second tap must not stack another one. */
   private confirmingDelete = false;
   /** In-flight rename write, if any, so click-away Delete/Open waits for it to settle. */
@@ -69,7 +69,7 @@ export class SessionListModal extends Modal {
   onOpen(): void {
     const { contentEl, titleEl } = this;
     this.openGeneration += 1;
-    this.pendingOpen = false;
+    this.queuedOpen = null;
     this.filterDirty = false;
     this.query = "";
     titleEl.setText("Conversations");
@@ -99,7 +99,7 @@ export class SessionListModal extends Modal {
 
   onClose(): void {
     this.openGeneration += 1;
-    this.pendingOpen = false;
+    this.queuedOpen = null;
     this.filterDirty = false;
     if (this.searchTimer !== null) {
       window.clearTimeout(this.searchTimer);
@@ -219,28 +219,26 @@ export class SessionListModal extends Modal {
   }
 
   private openSession(session: SessionInfo): void {
-    const generation = this.openGeneration;
-    const loadNow = (): void => {
-      if (this.openGeneration !== generation) return;
-      this.pendingOpen = false;
-      const current = this.sessions.find((entry) => entry.path === session.path);
-      this.callbacks.load(current ?? session);
-      this.close();
-    };
+    if (this.confirmingDelete) return;
     if (!this.pendingRename) {
-      loadNow();
+      this.loadAndClose(session);
       return;
     }
-    if (this.pendingOpen) return;
-    this.pendingOpen = true;
-    void this.pendingRename.then(loadNow, () => {
-      if (this.openGeneration === generation) this.pendingOpen = false;
+    this.queuedOpen = session;
+    void this.pendingRename.then(() => {
+      if (this.queuedOpen === session) this.loadAndClose(session);
     });
+  }
+
+  private loadAndClose(session: SessionInfo): void {
+    this.callbacks.load(this.sessions.find((entry) => entry.path === session.path) ?? session);
+    this.close();
   }
 
   private async confirmDelete(session: SessionInfo, fallbackTitle: string): Promise<void> {
     if (this.confirmingDelete) return;
     const generation = this.openGeneration;
+    this.queuedOpen = null;
     this.confirmingDelete = true;
     let confirmed: boolean;
     try {
@@ -295,6 +293,7 @@ export class SessionListModal extends Modal {
         this.syncRowTitle(session);
       } catch (error) {
         console.error("Agentic chat: failed to rename session", error);
+        this.syncRowTitle(session);
         showErrorNotice("Failed to rename conversation.");
       }
     })().finally(() => {
@@ -328,6 +327,7 @@ export class SessionListModal extends Modal {
     // Do not open a second rename while this row already has an input or an in-flight rename save.
     if (titleEl.querySelector(".agentic-chat-session-rename-input")) return;
     if (this.inFlightRenameCounts.has(session.path)) return;
+    this.queuedOpen = null;
     const current = sessionRenameDraft(session);
     titleEl.empty();
     const input = titleEl.createEl("input", {
@@ -367,8 +367,8 @@ export class SessionListModal extends Modal {
       committed = true;
       release();
       const next = resolveSessionRename(session, input.value, save);
-      // Restore this row's title element immediately without re-rendering other rows.
-      titleEl.setText(sessionTitle(session));
+      // Set this row's title at once, without re-rendering other rows; a failed save puts the old one back.
+      titleEl.setText(sessionTitle(next === null ? session : applySessionRename(session, next)));
       if (next !== null) await this.persistRename(session, next);
       if (this.filterDirty && this.activeRenames.size === 0 && this.listEl) {
         this.filterDirty = false;

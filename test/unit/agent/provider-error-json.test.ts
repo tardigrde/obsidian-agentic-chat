@@ -23,6 +23,12 @@ describe("C-failure-paths-7 provider JSON errors", () => {
     expect(text).toContain("[redacted]");
   });
 
+  it("does not treat the placeholder key of a keyless server as a secret", () => {
+    const raw = "Connection error: http://ollama:11434/v1/chat/completions, no-key-model";
+    expect(shortProviderError(raw, "ollama")).toBe(raw);
+    expect(shortProviderError(raw, "no-key")).toBe(raw);
+  });
+
   it("redacts high-entropy opaque tokens in provider errors", () => {
     const opaqueToken = "a9F4kL2mN8pQ1rS6tV3wX7yZ0bC5dE9gH2jK";
     const text = shortProviderError(`502 Bad Gateway: upstream rejected https://proxy.example/cb?sig=${opaqueToken}`);

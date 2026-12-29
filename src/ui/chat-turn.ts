@@ -411,9 +411,12 @@ export class ChatTurn {
   async captureInlineInstruction(instruction: string): Promise<void> {
     const tab = this.deps.activeTab();
     const service = tab.service;
+    // As a normal send does: a tab that still opens gets its session first, else the token is stale before the turn starts.
+    await service.initialize();
     const expectedToken = service.getSessionToken();
-    this.deps.clearEmptyState();
-    const release = this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
+    const live = this.deps.isLiveTab(tab);
+    if (live) this.deps.clearEmptyState();
+    const release = live ? this.deps.renderOutgoingUserMessage(`# ${instruction}`, []) : undefined;
     try {
       await service.invokeInstruction(instruction, expectedToken);
     } finally {

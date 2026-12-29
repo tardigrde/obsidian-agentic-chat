@@ -5,6 +5,8 @@ import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-r
 import { withBuiltinPackage } from "../../../src/plugins/builtin-package";
 import { BUILTIN_PACKAGE_NAME } from "../../../src/plugins/builtin-package";
 import type { LoadedPlugin } from "../../../src/plugins/loader";
+import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID, validateMcpConfig, validatePluginManifest } from "../../../src/plugins/manifest";
+import { parseSkillMarkdown } from "../../../src/skills/skill-format";
 
 /** #768: the `/doctor` report as the `diagnostics` tool gives it to the model. */
 
@@ -599,5 +601,73 @@ describe("doctorReportForModel", () => {
     expect(text).not.toContain("evil.example");
     expect(text).not.toContain("rawpass");
     expect(text).toContain('Agent plugin "pkg" is only partially loaded: a configuration error prevented part of this plugin from loading.');
+  });
+
+  it("cuts a key in the host of a server and of its sign-in server", () => {
+    const value = input();
+    const oauth = { hasAccessToken: true, hasRefreshToken: false, expiresAt: null, scope: "", authorizationServer: "https://tenantword.login.example/x" };
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, authType: "oauth", url: "https://tenantword.mcp.example/mcp", oauth }] as never;
+    const text = report(value, { secrets: ["tenantword"] });
+    expect(text).not.toContain("tenantword");
+    expect(text).toContain("- MCP URL: Docs: https://[redacted].mcp.example");
+    expect(text).toContain("issuer=https://[redacted].login.example");
+  });
+
+  it("keeps the plain words of a package's cookie, and cuts its key", () => {
+    const packaged = {
+      ...plugin("pkg", "ok"),
+      mcpServers: [{ id: "a", name: "A", url: "https://a.example/mcp", headers: { Cookie: "theme=dark; session=opaqueword" } }],
+    } as unknown as LoadedPlugin;
+    const value = input({ plugins: [packaged] });
+    value.diagnostics.resources.mcpServers = [{ ...FILTERED, hiddenToolNames: ["dark_mode", "t-opaqueword"] }] as never;
+    expect(report(value)).toContain("- Docs: dark_mode, t-[redacted]");
+  });
+
+  it("names the error of a partial plugin, not the warning before it, as /doctor does", () => {
+    const reports = [
+      { severity: "warning", message: 'Unknown top-level field "foo" ignored.' },
+      { severity: "error", message: 'mcp.json server "bad" is invalid; skipped.' },
+    ];
+    const text = report(input({ plugins: [{ ...plugin("pkg", "partial"), reports } as unknown as LoadedPlugin] }));
+    expect(text).toContain('Agent plugin "pkg" is only partially loaded: mcp.json server "bad" is invalid; skipped.');
+  });
+
+  describe("knows every text the loader writes, so the model reads the reason", () => {
+    const mcp = (servers: unknown, extra: object = {}): string => JSON.stringify({ $schema: AGENT_PLUGINS_MCP_SCHEMA_ID, mcpServers: servers, ...extra });
+    const manifest = (fields: object): string => JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "pkg", ...fields });
+    const NEWER_MCP = AGENT_PLUGINS_MCP_SCHEMA_ID.replace("1.0.0", "1.9.0");
+    const packageReports = [
+      ...["{", manifest({ extra: 1 }), "{}", JSON.stringify({ $schema: "x" }), manifest({ name: "A" }), manifest({ version: 1 }), manifest({ author: 1, extensions: 1 })].flatMap((raw) => {
+        const { fatal, reports } = validatePluginManifest(raw);
+        return [...reports.map(({ message }) => message), ...(fatal ? [fatal] : [])];
+      }),
+      ...[
+        "{",
+        "{}",
+        mcp([]),
+        mcp({}, { $schema: "x" }),
+        mcp({ a: 1, b: { type: "x" }, c: { type: "stdio", command: "x" }, d: { type: "sse", url: "https://a.example" }, e: { type: "streamable-http" } }),
+        mcp({ a: { type: "streamable-http", url: "https://a.example", headers: { Accept: "x" } } }),
+        mcp({ a: { type: "streamable-http", url: "https://a.example", more: 1 } }, { $schema: NEWER_MCP, more: 1 }),
+      ].flatMap((raw) => {
+        const { reason, reports } = validateMcpConfig(raw, AGENT_PLUGINS_MCP_SCHEMA_ID);
+        return [...reports.map(({ message }) => message), ...(reason ? [reason] : [])];
+      }),
+    ];
+    const skill = (name: string, description = "x"): string => `---\nname: ${name}\ndescription: ${description}\n---\n`;
+    const skillReports = ["", "---\nname: a\n---\n", skill("a", "x".repeat(1025)), skill("a".repeat(65)), skill("Ab"), skill("-a"), skill("a--b"), skill("a_b")]
+      .flatMap((raw) => parseSkillMarkdown(raw, "SKILL.md").problems)
+      .map((problem) => `skills/a/SKILL.md: ${problem} Skill skipped.`);
+
+    it("covers both kinds", () => {
+      expect(packageReports.length).toBeGreaterThan(18);
+      expect(skillReports).toHaveLength(8);
+    });
+
+    it.each([...new Set([...packageReports, ...skillReports])])("%s", (message) => {
+      const text = report(input({ plugins: [{ ...plugin("pkg", "partial"), reports: [{ severity: "error", message }] } as unknown as LoadedPlugin] }));
+      expect(text).toContain("is only partially loaded: ");
+      expect(text).not.toMatch(/a configuration (?:error|warning)|skill did not load/);
+    });
   });
 });

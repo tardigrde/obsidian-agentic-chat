@@ -80,6 +80,8 @@ export default class AgenticChatPlugin extends Plugin {
   });
   /** False when data.json belongs to a newer build; saves must not overwrite it. */
   private settingsWritable = true;
+  /** The last settings this build could read. A newer-version file puts defaults in `settings`; those say nothing about a moved URL. */
+  private settingsBeforeNewerVersion: AgenticChatSettings | undefined;
   private secretStore!: ObsidianSecretStore;
   private settingTab?: AgenticChatSettingTab;
   /** Aborted on unload: a waiting OAuth sign-in ends and frees its port. */
@@ -389,11 +391,16 @@ export default class AgenticChatPlugin extends Plugin {
   async onExternalSettingsChange(): Promise<void> {
     try {
       const stored = (await this.loadData()) as Partial<AgenticChatSettings> | null;
+      const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;
+      // First, as in loadSettings: it repairs the stored IDs that mergeSettings
+      // copies, and the clear below must also see the keys it moved.
+      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
       let next: AgenticChatSettings;
       try {
         next = mergeSettings(stored);
       } catch (error) {
         if (!(error instanceof SettingsVersionError)) throw error;
+        this.settingsBeforeNewerVersion = previous;
         this.settings = structuredClone(DEFAULT_SETTINGS);
         this.settingsStore.replace(this.settings, { notify: true });
         this.settingsWritable = false;
@@ -403,10 +410,10 @@ export default class AgenticChatPlugin extends Plugin {
         console.warn(`Agentic chat: ${error.message}`);
         return;
       }
-      clearChangedOriginSecrets(this.settings, next, this.secretStore);
-      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
+      if (previous) clearChangedOriginSecrets(previous, next, this.secretStore);
       hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
       this.settingsWritable = true;
+      this.settingsBeforeNewerVersion = undefined;
       this.settings = next;
       this.settingsStore.replace(next, { notify: true });
       // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).

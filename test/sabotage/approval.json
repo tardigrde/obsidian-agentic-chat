@@ -143,8 +143,8 @@
     "claim": "APPR-18",
     "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      if (now.kind !== \"ask\" || !now.auto) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: \"overruled\" });",
-    "new": "      if (false) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: \"overruled\" });"
+    "old": "      if (now.kind !== \"ask\" || !now.auto) {",
+    "new": "      if (false) {"
   },
   {
     "id": "AUTO-deny-reason-lifts-the-denial",

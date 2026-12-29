@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
 import { MemorySecretStore, settingsForStorage } from "../../../src/secrets/secret-store";
 import { applyOpenAICompatiblePreset, OPENAI_COMPATIBLE_PRESETS } from "../../../src/settings-tab-models";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import { showNotice } from "../../../src/ui/notifications";
 import { urlWithUserinfo } from "../../../src/utils/url";
+
+vi.mock("../../../src/ui/notifications", async (original) => ({ ...(await original<object>()), showNotice: vi.fn() }));
 
 type Settings = typeof DEFAULT_SETTINGS;
 const PW = "rw13-pw";
@@ -88,8 +91,15 @@ describe("RW-13: stored URL credentials stay with their server", () => {
     await tab.setControlValue("openaiCompatibleBaseUrl", "https://old.example/v2");
     expect(settings.openaiCompatibleApiKey).toBe("sk-first-key");
 
-    // Switching to another origin clears the old key.
+    expect(showNotice).not.toHaveBeenCalled();
+
+    // Switching to another origin clears the old key, and says so.
     await tab.setControlValue("openaiCompatibleBaseUrl", "https://other.example/v1");
     expect(settings.openaiCompatibleApiKey).toBe("");
+    expect(showNotice).toHaveBeenCalledWith(expect.stringContaining("The API key was removed"), expect.any(Number));
+
+    // With no key there is nothing to tell.
+    await tab.setControlValue("openaiCompatibleBaseUrl", "https://third.example/v1");
+    expect(showNotice).toHaveBeenCalledTimes(1);
   });
 });

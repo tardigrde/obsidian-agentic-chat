@@ -19,7 +19,8 @@ import { apiKeyForModel, keyHeaders } from "../profile-settings";
 import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
-import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
+import { markRejectedField, rejectedFieldsOf, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
+import type { ProfiledModel } from "../llm/models";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -261,8 +262,7 @@ export class AgentStreamRuntime {
       streamOptions.onPayload = async (payload, payloadModel) => {
         const next = (await onPayload?.(payload, payloadModel)) ?? payload;
         if (typeof next === "object" && next !== null) seenPayload.keys = new Set(Object.keys(next));
-        const profileId = (model as { profileId?: string }).profileId;
-        return withoutRejectedFields(next, rejectedFields(model.provider, model.baseUrl, model.id, model.api, profileId), model.api);
+        return withoutRejectedFields(next, rejectedFieldsOf(model), model.api);
       };
       // A configured proxy carries every remote model request (OpenRouter,
       // self-hosted gateways, and a remote Ollama URL); noProxy keeps a local
@@ -312,8 +312,7 @@ export class AgentStreamRuntime {
     let attempt = 0;
     for (;;) {
       // What was known when this attempt left: a parallel turn may learn the refused field while it flies.
-      const profileId = (model as { profileId?: string }).profileId;
-      const known = new Set(rejectedFields(model.provider, model.baseUrl, model.id, model.api, profileId));
+      const known = new Set(rejectedFieldsOf(model));
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer, report);
       const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, known, signal, seenPayload.keys);
       if (!plan) {
@@ -438,8 +437,7 @@ export class AgentStreamRuntime {
         : rejectedFieldIn(classified, known, model.api, payloadKeys);
     if (field) {
       // Retry at once without it, and leave it out for this model from now on.
-      const profileId = (model as { profileId?: string }).profileId;
-      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field, profileId);
+      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field, (model as ProfiledModel).profileId);
       if (first && field === RESPONSES_REASONING_TOKEN) this.onRejectedField?.(model, field);
       return { classified, delay: 0, free: true };
     }

@@ -122,4 +122,57 @@ describe("P4 settings load and external changes", () => {
     await plugin.onExternalSettingsChange();
     expect(update).toHaveBeenCalledTimes(1);
   });
+
+  describe("stored keys on an external reload", () => {
+    const KEY_ID = DEFAULT_SETTINGS.openaiCompatibleApiKeySecretId;
+    const gateway = (host: string) => ({ ...structuredClone(DEFAULT_SETTINGS), openaiCompatibleBaseUrl: `https://${host}/v1` });
+    const reloadWith = async (plugin: AgenticChatPlugin, target: Record<string, unknown>, stored: unknown) => {
+      target.loadData = async () => structuredClone(stored);
+      await plugin.onExternalSettingsChange();
+    };
+    const pluginAt = (host: string) => {
+      const { plugin, target } = pluginWith({});
+      const store = target.secretStore as MemorySecretStore;
+      store.setSecret(KEY_ID, "sk-a");
+      plugin.settings = { ...gateway(host), openaiCompatibleApiKey: "sk-a" };
+      plugin.settingsStore.replace(plugin.settings);
+      return { plugin, target, store };
+    };
+
+    it("keeps the key when a file from a newer version comes and goes", async () => {
+      const { plugin, target, store } = pluginAt("gw-a.example");
+      await reloadWith(plugin, target, { settingsVersion: 999 });
+      await reloadWith(plugin, target, gateway("gw-a.example"));
+      expect(plugin.settings.openaiCompatibleApiKey).toBe("sk-a");
+      expect(store.getSecret(KEY_ID)).toBe("sk-a");
+    });
+
+    it("still drops the key when the URL moved while a newer-version file was loaded", async () => {
+      const { plugin, target } = pluginAt("gw-a.example");
+      await reloadWith(plugin, target, { settingsVersion: 999 });
+      await reloadWith(plugin, target, { settingsVersion: 999 });
+      await reloadWith(plugin, target, gateway("gw-b.example"));
+      expect(plugin.settings.openaiCompatibleApiKey).toBe("");
+    });
+
+    it("does not carry the old key to a new server through a legacy plaintext file", async () => {
+      const { plugin, target, store } = pluginAt("gw-a.example");
+      await reloadWith(plugin, target, { ...gateway("gw-b.example"), openaiCompatibleApiKey: "sk-a" });
+      expect(plugin.settings.openaiCompatibleBaseUrl).toBe("https://gw-b.example/v1");
+      expect(plugin.settings.openaiCompatibleApiKey).toBe("");
+      expect(store.getSecret(KEY_ID)).toBe("");
+    });
+
+    it("loads a legacy plaintext file whose secret ID is malformed", async () => {
+      const { plugin, target } = pluginAt("gw-a.example");
+      await reloadWith(plugin, target, {
+        ...gateway("gw-a.example"),
+        ollamaModel: "external-model",
+        openaiCompatibleApiKey: "sk-a",
+        openaiCompatibleApiKeySecretId: "!!!",
+      });
+      expect(plugin.settings.ollamaModel).toBe("external-model");
+      expect(plugin.settings.openaiCompatibleApiKey).toBe("sk-a");
+    });
+  });
 });

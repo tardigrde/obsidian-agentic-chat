@@ -328,6 +328,15 @@ describe("G3 more: # instruction slot", () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it("a # instruction typed while its tab still opens runs in the session the tab gets", async () => {
+    let token = 0;
+    const h = harness({ initialize: async () => void (token = 1) });
+    const invokeInstruction = vi.fn(async () => {});
+    Object.assign(h.service, { getSessionToken: () => token, invokeInstruction });
+    await h.turn.captureInlineInstruction("remember this");
+    expect(invokeInstruction).toHaveBeenCalledWith("remember this", 1);
+  });
+
   it("A01-M13: a # instruction whose call throws still gives the slot back", async () => {
     const release = vi.fn();
     const h = harness({});

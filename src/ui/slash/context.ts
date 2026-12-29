@@ -51,3 +51,27 @@ export interface SlashContext {
   deleteSessionFromList(path: string): Promise<void>;
   activeNotePath: string | null;
 }
+
+/**
+ * An async command can finish after its view closed. Its drawing members then
+ * do nothing. Members are replaced in place: `service` and the others stay live accessors.
+ */
+export function drawOnlyWhileOpen(ctx: SlashContext): SlashContext {
+  const whileOpen =
+    <A extends unknown[], R>(draw: (...args: A) => R, closed: R) =>
+    (...args: A): R => (ctx.isViewClosed?.() ? closed : draw(...args));
+  return Object.assign(ctx, {
+    clearEmptyState: whileOpen(ctx.clearEmptyState, undefined),
+    renderInfoMessage: whileOpen(ctx.renderInfoMessage, undefined),
+    renderDoctorReport: whileOpen(ctx.renderDoctorReport, undefined),
+    renderActionList: whileOpen(ctx.renderActionList, undefined),
+    renderErrorMessage: whileOpen(ctx.renderErrorMessage, undefined),
+    showServiceError: whileOpen(ctx.showServiceError, undefined),
+    renderOutgoingUserMessage: whileOpen(ctx.renderOutgoingUserMessage, undefined),
+    renderTranscript: whileOpen(ctx.renderTranscript, undefined),
+    showCompactionResult: whileOpen(ctx.showCompactionResult, false),
+    placeCompactionCard: whileOpen(ctx.placeCompactionCard, false),
+    syncChrome: whileOpen(ctx.syncChrome, undefined),
+    setComposerValue: whileOpen(ctx.setComposerValue, undefined),
+  });
+}

@@ -1,7 +1,7 @@
 import type { AgentService } from "../agent/agent-service";
 import { MAX_TABS, type ChatTabs } from "./chat-tabs";
 import { showNotice } from "./notifications";
-import { createViewLifetime } from "./ownership";
+import { createViewLifetime, type ViewLifetime } from "./ownership";
 import type { ViewTabState } from "./view-tab-state";
 import {
   parseSlashInput,
@@ -46,7 +46,7 @@ export interface ChatActionsDeps {
 export class ChatActions {
   private workflowOwner?: SessionWorkflowController;
   private readonly loadingPaths = new Set<string>();
-  private restoring = false;
+  private restoring: ViewLifetime | undefined;
 
   constructor(private readonly deps: ChatActionsDeps) {}
 
@@ -234,11 +234,12 @@ export class ChatActions {
    * first conversation; a conversation that no longer loads is left out.
    */
   async restoreTabs(state: ViewTabState): Promise<void> {
-    if (this.restoring) return;
+    // A restore of the view's earlier life may still wait for the disk; it draws nothing and must not block this one.
+    if (this.restoring?.isLive()) return;
     const lifetime = createViewLifetime(this.deps.isClosed, this.deps.openGeneration);
     const tabs = this.deps.tabs();
     if (!lifetime.isLive() || tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
-    this.restoring = true;
+    this.restoring = lifetime;
     try {
       // Only files of the history list: the layout must not make any file a conversation.
       const listed = await this.deps.service().listSessions();
@@ -259,7 +260,7 @@ export class ChatActions {
       const index = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === state.openTabs[state.activeTab]);
       if (index >= 0) await this.deps.switchToTab(index);
     } finally {
-      this.restoring = false;
+      if (this.restoring === lifetime) this.restoring = undefined;
     }
   }
 
@@ -267,7 +268,7 @@ export class ChatActions {
     tabs: ChatTabs,
     path: string,
     opened: number,
-    lifetime: ReturnType<typeof createViewLifetime>,
+    lifetime: ViewLifetime,
   ): Promise<boolean> {
     if (this.loadingPaths.has(path)) return false;
     const existing = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === path);

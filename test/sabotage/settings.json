@@ -117,5 +117,14 @@
     "path": "src/profile-settings.ts",
     "old": " || defaultProfileId(settings) === id) return false;",
     "new": ") return false;"
+  },
+  {
+    "id": "SETTINGS-newer-file-deletes-key",
+    "claim": "NONE",
+    "bug": "After a settings file from a newer version came and went, the reload compares URLs with the defaults and deletes the stored API key.",
+    "path": "src/main.ts",
+    "old": "const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;",
+    "new": "const previous = this.settings;",
+    "fix": "#PRNUM"
   }
 ]

@@ -172,5 +172,6 @@ export async function runUndo(ctx: SlashContext): Promise<void> {
   ctx.clearEmptyState();
   const scope = bindChatContext(ctx);
   const result = await scope.service.undoLastChange();
-  scope.ifCurrent(() => ctx.renderInfoMessage("Undo", [["result", result]]));
+  // The vault changed (or did not): say so even when the user has gone to another chat.
+  if (!scope.ifCurrent(() => ctx.renderInfoMessage("Undo", [["result", result]]))) showNotice(`Undo: ${result}`);
 }

@@ -1,8 +1,11 @@
 import type { ClassifiedError } from "./error-classifier";
+import { NO_API_KEY_PLACEHOLDER } from "../constants";
 import { REDACTED_VALUE, redactText } from "../privacy/redaction";
 
 const MAX_PROVIDER_ERROR_CHARS = 1_000;
 const MIN_SECRET_REDACT_LEN = 4;
+/** What a keyless server is sent instead of a key: not secret, and "ollama" is also a common host name. */
+const PLACEHOLDER_KEYS = new Set(["ollama", NO_API_KEY_PLACEHOLDER]);
 
 /**
  * A provider error as the chat shows and stores it: the status prefix stays
@@ -50,7 +53,7 @@ export function shortProviderError(message: string, secret?: string): string {
     redactHighEntropy: true,
   });
   const trimmedSecret = secret?.trim();
-  if (trimmedSecret && trimmedSecret.length >= MIN_SECRET_REDACT_LEN) {
+  if (trimmedSecret && trimmedSecret.length >= MIN_SECRET_REDACT_LEN && !PLACEHOLDER_KEYS.has(trimmedSecret)) {
     once = once.split(trimmedSecret).join(REDACTED_VALUE);
   }
   return once.length > MAX_PROVIDER_ERROR_CHARS ? `${once.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : once;

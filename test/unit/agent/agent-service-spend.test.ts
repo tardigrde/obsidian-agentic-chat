@@ -138,6 +138,26 @@ describe("AgentService", () => {
     warn.mockRestore();
   });
 
+  it("counts a paid reply once when its session write fails, saved later or never", async () => {
+    for (const failures of [1, Number.POSITIVE_INFINITY]) {
+      const tab = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });
+      tab.settings.spendLedger = { days: {} };
+      tab.settings.notifications = TOTAL_CAP(0.01);
+      const append = tab.sessionManager.appendMessage.bind(tab.sessionManager);
+      let left = failures;
+      vi.spyOn(tab.sessionManager, "appendMessage").mockImplementation(async (message) => {
+        if (message.role === "assistant" && left-- > 0) throw new Error("disk full");
+        return append(message);
+      });
+      await tab.service.sendPrompt("one");
+      expect(Object.values(tab.settings.spendLedger.days).reduce((sum, usd) => sum + usd, 0), `${failures} failed writes`).toBeCloseTo(SPENT, 6);
+      await tab.service.newSession();
+      await tab.service.sendPrompt("two");
+      expect(tab.service.getError()).toMatch(/across all conversations/i);
+      expect(tab.gateway.chatRequests).toHaveLength(1);
+    }
+  });
+
   it("keeps counting spend after a conversation is deleted", async () => {
     const tab = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });
     tab.settings.spendLedger = { days: {} };

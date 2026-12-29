@@ -44,7 +44,8 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   if (!prompt) return;
   const images = lastTurn?.text === prompt ? lastTurn.images : [];
   const display = state.lastSentDisplay ?? promptDisplayText(prompt);
-  if (failedIndex !== undefined && lastTurn?.text === prompt) {
+  // The transcript names the failed turn. The last sent prompt may be another one: a steer or a command came after it.
+  if (failedIndex !== undefined && lastTurn) {
     await retryFailedTurn(deps, tab, service, messages, failedIndex, sessionToken);
     return;
   }

@@ -561,6 +561,51 @@ describe("ChatView async lifecycle", () => {
     await Promise.all([r1, r2]);
     expect(loaded).toEqual(["a.jsonl"]);
   });
+
+  it("restores the tabs of a reopened view while the restore of its earlier life still waits for the disk", async () => {
+    const { ChatActions } = await import("../../../src/ui/chat-actions");
+    const releases: Array<() => void> = [];
+    const loaded: string[] = [];
+    const fakeService = {
+      getSessionInfo: () => ({ path: "empty.jsonl", messageCount: 0 }),
+      getMessages: () => [],
+      isStreaming: () => false,
+      loadSession: vi.fn(async (path: string) => { loaded.push(path); }),
+      listSessions: vi.fn(async () => {
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return [{ path: "a.jsonl", messageCount: 2 }];
+      }),
+    };
+    const tabs = { allTabs: () => [{ service: fakeService }], activeIndexValue: 0, findIndex: () => -1, addTabWith: vi.fn() };
+    let generation = 1;
+    const actions = new ChatActions({
+      slashCtx: () => ({} as never),
+      service: () => fakeService as never,
+      tabs: () => tabs as never,
+      switchToTab: vi.fn(async () => {}),
+      loadConversation: async (fn) => { await fn(); },
+      clearQueuedPrompt: vi.fn(),
+      clearEmptyState: vi.fn(),
+      isClosed: () => false,
+      openGeneration: () => generation,
+      renderErrorMessage: vi.fn(),
+      renderInfoMessage: vi.fn(),
+    });
+    const state = { openTabs: ["a.jsonl"], activeTab: 0 };
+    const earlier = actions.restoreTabs(state);
+    generation = 2;
+    const reopened = actions.restoreTabs(state);
+    expect(releases).toHaveLength(2);
+    releases[0]();
+    await earlier;
+    expect(loaded).toEqual([]);
+    // The earlier restore ended: the one of the reopened view still blocks a third.
+    await actions.restoreTabs(state);
+    expect(releases).toHaveLength(2);
+    releases[1]();
+    await reopened;
+    expect(loaded).toEqual(["a.jsonl"]);
+  });
 });
 
 interface FakeService {

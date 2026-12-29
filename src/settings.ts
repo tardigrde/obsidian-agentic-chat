@@ -20,19 +20,18 @@ import type { SettingsTabHost } from "./settings-tab-host";
 import {
   defaultProfileId,
   hasProfile,
-  isProfileSetupKey,
-  profilePatchForSetupKey,
-  readProfileSetupField,
   resolveProfile,
   updateProfile,
   type ProfilePatch,
 } from "./profile-settings";
+import { isProfileSetupKey, profilePatchForSetupKey, readProfileSetupField } from "./profile-setup-keys";
 import { modelsDefinitions } from "./settings-tab-models";
 import { pluginDefinitions } from "./settings-tab-plugins";
 import { ignoredFileDefinitions } from "./settings-tab-ignored-files";
 import { observabilityDefinitions, webDefinitions } from "./settings-tab-web";
 import { settingsField, type AgenticChatSettings } from "./settings-schema";
 import { sameUrlOrigin } from "./utils/url";
+import { showNotice } from "./ui/notifications";
 import { SETTINGS_TABS, type SettingsSectionId, type SettingsTabId } from "./settings-tabs";
 
 export {
@@ -74,7 +73,9 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         this.redraw();
       },
       updateProfile: async (patch, id = this.editedProfileId()) => {
+        const keyRemoved = patch.baseUrl !== undefined && patch.apiKey === "" && Boolean(resolveProfile(this.plugin.settings, id)?.apiKey);
         await this.plugin.settingsStore.update((settings) => updateProfile(settings, id, patch));
+        if (keyRemoved) showNotice("The API key was removed, because it belongs to the previous server. Enter the key of the new server.", 10_000);
       },
       redraw: () => this.redraw(),
       refresh: () => this.refresh(),

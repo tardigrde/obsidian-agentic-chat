@@ -1,7 +1,8 @@
 import { deprecated } from "../deprecations";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { textContent } from "../tools/result";
+import { tryShowNotice } from "../ui/notifications";
 import { messageForModel } from "./subagent-reports";
 
 /** Model fields needed to shape a synthetic assistant message. */
@@ -42,6 +43,27 @@ export function buildStopNoticeMessage(text: string, model?: StopNoticeModel): S
     stopReason: "stop",
     timestamp: Date.now(),
   };
+}
+
+/**
+ * Append the loop guard's plain-text explanation at the end of the transcript
+ * (JSONL and chat bubble), plus a transient Notice. The parent agent's
+ * `convertToLlm` drops the message, so the model never reads text it did not
+ * write (#283).
+ */
+export async function emitStopNotice(
+  text: string,
+  agent: Agent | null,
+  record: (message: AgentMessage) => Promise<unknown>,
+  emit: (event: AgentEvent) => void,
+): Promise<void> {
+  const message = buildStopNoticeMessage(text, agent?.state.model as StopNoticeModel | undefined);
+  // In the live transcript too, so the UI and a replay match.
+  agent?.state.messages.push(message);
+  await record(message);
+  emit({ type: "message_start", message });
+  emit({ type: "message_end", message });
+  tryShowNotice(text); // The chat bubble above already carries the note.
 }
 
 /**

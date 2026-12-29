@@ -224,22 +224,6 @@
     "new": "if (prepared.unsent.length < 0 && this.deps.isLiveTab(tab)) {"
   },
   {
-    "id": "TURN-agent-keeps-slot",
-    "claim": "NONE",
-    "bug": "A /agent that sends no prompt keeps its pending bubble slot (A01-M13).",
-    "path": "src/ui/slash/agents.ts",
-    "old": "    await scope.service.invokeAgent(name, task, scope.sessionToken);\n  } finally {\n    release?.();",
-    "new": "    await scope.service.invokeAgent(name, task, scope.sessionToken);\n  } finally {"
-  },
-  {
-    "id": "TURN-init-keeps-slot",
-    "claim": "NONE",
-    "bug": "An /init that sends no prompt keeps its pending bubble slot (A01-M13).",
-    "path": "src/ui/slash/agents.ts",
-    "old": "    await scope.service.invokeInit(instructions, scope.sessionToken);\n  } finally {\n    release?.();",
-    "new": "    await scope.service.invokeInit(instructions, scope.sessionToken);\n  } finally {"
-  },
-  {
     "id": "TURN-refresh-throw-keeps-ui-stale",
     "claim": "NONE",
     "bug": "A failed refresh does not tell the host the state changed, so the error stays unseen (A01-M14).",
@@ -359,5 +343,23 @@
     "path": "src/agent/message-content.ts",
     "old": "  return messages[messageId]?.role === \"assistant\" && messageId > lastUserIndex(messages);",
     "new": "  return messages[messageId]?.role === \"assistant\" && failedLastTurnIndex(messages) !== undefined && messageId > lastUserIndex(messages);"
+  },
+  {
+    "id": "TURN-slash-in-opening-tab-drops",
+    "claim": "NONE",
+    "bug": "A slash command sent while its tab still opens is checked against the token from before the session, so it never runs and shows no error.",
+    "path": "src/ui/slash/agents.ts",
+    "old": "  await service.initialize();\n  const scope = bindChatContext(ctx, service);",
+    "new": "  const scope = bindChatContext(ctx, service);\n  await service.initialize();",
+    "fix": "#PRNUM"
+  },
+  {
+    "id": "TURN-retry-after-steer-resends",
+    "claim": "NONE",
+    "bug": "Ask again on a failed turn that took a mid-turn message sends the first prompt again as a new turn, instead of a retry of the failed one.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "if (failedIndex !== undefined && lastTurn) {",
+    "new": "if (failedIndex !== undefined && lastTurn?.text === prompt) {",
+    "fix": "#PRNUM"
   }
 ]

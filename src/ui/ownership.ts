@@ -19,12 +19,14 @@ export interface ChatViewBinding {
   ifCurrent(action: () => void): boolean;
 }
 
-export function bindChatContext(ctx: {
-  readonly service: AgentService;
-  readonly isViewClosed?: () => boolean;
-  readonly openGeneration?: () => number;
-}): ChatViewBinding {
-  const service = ctx.service;
+export function bindChatContext(
+  ctx: {
+    readonly service: AgentService;
+    readonly isViewClosed?: () => boolean;
+    readonly openGeneration?: () => number;
+  },
+  service: AgentService = ctx.service,
+): ChatViewBinding {
   const lifetime = createViewLifetime(ctx.isViewClosed, ctx.openGeneration);
   const readToken = (): number | undefined =>
     typeof service.getSessionToken === "function" ? service.getSessionToken() : undefined;

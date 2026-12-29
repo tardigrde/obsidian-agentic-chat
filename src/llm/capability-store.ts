@@ -373,6 +373,11 @@ export function rejectedFields(
   return rejected.get(rejectedKey(provider, baseUrl, modelId, api, profileId)) ?? new Set();
 }
 
+/** The request fields a built model's server refused before. */
+export function rejectedFieldsOf(model: { provider: string; baseUrl: string; id: string; api: string; profileId?: string }): ReadonlySet<string> {
+  return rejectedFields(model.provider, model.baseUrl, model.id, model.api, model.profileId);
+}
+
 function rejectedKey(provider: string, baseUrl: string, modelId: string, api: string, profileId?: string): string {
   return `${cacheKey(provider, baseUrl, modelId, profileId)}|${api}`;
 }

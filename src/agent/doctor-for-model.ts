@@ -4,22 +4,15 @@ import type { PluginReportItem } from "../plugins/manifest";
 import { REDACTED_VALUE, redactText } from "../privacy/redaction";
 import { MIN_SECRET_LENGTH } from "../settings-secrets";
 import type { IgnoreMatcher } from "../vault/ignore";
-import {
-  projectPluginReport,
-  renderDoctorForModel,
-  type ModelSanitizer,
-  type ProjectedPlugin,
-  type ProjectedServer,
-} from "./doctor-for-model-render";
-import type { DoctorInput } from "./doctor-report";
+import type { LoadedPlugin } from "../plugins/loader";
+import { projectPluginReport, type ReportSanitizer } from "./doctor-plugin-report";
+import { buildDoctorReport, type DoctorInput } from "./doctor-report";
 
 /**
- * The `/doctor` report as text for the model (the `diagnostics` tool). Built as
- * a fail-closed structured projection from `DoctorInput`: every untrusted slot
- * (names, folders, tool ids, manifest items) is sanitized at the boundary before
- * interpolation into static templates, and private fields (session file/title,
- * raw errors, tool list, debug events, ignored plugins) are omitted by
- * construction rather than scrubbed post-hoc.
+ * The `/doctor` report as text for the model (the `diagnostics` tool). It goes to
+ * the model provider, so `forModel` first makes a clean copy of the input: it
+ * names each field it takes, and cleans every text from outside. A field it does
+ * not name is not sent. The report itself is the one the user sees.
  */
 export interface DoctorForModelOptions {
   /** Secret values the settings hold now. */
@@ -58,8 +51,13 @@ const ADDRESSES: readonly RegExp[] = [
 /** A shorter run that a name and a server's settings share is only a word (`mcp`, `region`). */
 const KEY_RUN_CHARS = 8;
 
-const CREDENTIAL_NAME_PATTERN = /(?:auth|token|key|secret|pass|cookie|session|cred|sig|bearer|private)/i;
-const URL_CREDENTIAL_PARAM_PATTERN = /(?:key|token|secret|pass|auth|sig|cred|session|jwt|bearer|cookie|api|pwd)/i;
+/** The name of a header, a URL parameter, or a cookie that holds a key. */
+const CREDENTIAL_NAME = /auth|token|key|secret|pass|pwd|cookie|session|cred|sig|jwt|bearer|csrf|private|api|(?:^|[._-])sid$/i;
+
+/** The model has its own tool list, and raw event names do not explain a problem. */
+const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
+/** The session file is in the plugin folder, which no tool can read; its name or id says nothing about a problem. */
+const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
 
 function collapseRelativeSegments(path: string): string {
   const segments: string[] = [];
@@ -78,7 +76,7 @@ function urlCredentialValues(address: string | undefined): string[] {
     const out: string[] = [];
     if (parsed.password) out.push(parsed.password);
     for (const [param, value] of parsed.searchParams.entries()) {
-      if (value && URL_CREDENTIAL_PARAM_PATTERN.test(param)) out.push(value);
+      if (value && CREDENTIAL_NAME.test(param)) out.push(value);
     }
     return out;
   } catch {
@@ -94,7 +92,8 @@ function headerCredentialValues(raw: string): string[] {
   if (withoutScheme) out.add(withoutScheme);
   for (const segment of trimmed.split(/[;,]+/)) {
     const eq = segment.indexOf("=");
-    if (eq < 0) continue;
+    // A cookie also holds plain settings: `theme=dark` must not cut every "dark".
+    if (eq < 0 || !CREDENTIAL_NAME.test(segment.slice(0, eq).trim())) continue;
     const value = segment.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
     if (value) out.add(value);
   }
@@ -111,10 +110,15 @@ function credentialValuesFromServer(server: {
     out.push(...urlCredentialValues(address));
   }
   for (const [key, raw] of Object.entries(server.headers ?? {})) {
-    if (!CREDENTIAL_NAME_PATTERN.test(key.trim()) || !raw) continue;
+    if (!CREDENTIAL_NAME.test(key.trim()) || !raw) continue;
     out.push(...headerCredentialValues(raw));
   }
   return out;
+}
+
+interface ModelSanitizer extends ReportSanitizer {
+  /** Free text: secrets are cut, and each address ends at its host. */
+  scrub: (raw: string) => string;
 }
 
 function createSanitizer(input: DoctorInput, options: DoctorForModelOptions): ModelSanitizer {
@@ -150,36 +154,44 @@ function createSanitizer(input: DoctorInput, options: DoctorForModelOptions): Mo
     isIgnored: options.isIgnored,
     scrub,
     name: (raw: string): string => scrub(visible(raw)),
-    failure,
   };
 }
 
-function projectPlugins(input: DoctorInput, sanitize: ModelSanitizer): { plugins: ProjectedPlugin[]; privateCount: number; hiddenServerIds: Set<string> } {
-  const hiddenServerIds = new Set<string>();
-  const plugins: ProjectedPlugin[] = [];
-  let privateCount = 0;
+interface ProjectedPlugins {
+  plugins: LoadedPlugin[];
+  privateCount: number;
+  hiddenServerIds: ReadonlySet<string>;
+}
 
+/** What is in an ignored folder is counted, not listed. */
+function projectPlugins(input: DoctorInput, sanitize: ModelSanitizer): ProjectedPlugins {
+  const hiddenServerIds = new Set<string>();
+  const plugins: LoadedPlugin[] = [];
+  let privateCount = 0;
   for (const plugin of input.plugins) {
     if (!plugin.builtin && sanitize.isIgnored(plugin.rootPath)) {
       privateCount += 1;
       for (const server of plugin.mcpServers) hiddenServerIds.add(server.id);
       continue;
     }
-    const mapReport = (item: PluginReportItem): string => projectPluginReport(item, plugin.rootPath, sanitize);
+    const report = (item: PluginReportItem): PluginReportItem => ({ severity: item.severity, message: projectPluginReport(item, plugin.rootPath, sanitize) });
     const name = plugin.builtin ? plugin.name : sanitize.name(plugin.name);
     plugins.push({
       name,
-      builtin: Boolean(plugin.builtin),
-      enabled: plugin.enabled !== false,
+      rootPath: "",
+      ...(plugin.builtin ? { builtin: true } : {}),
+      enabled: plugin.enabled,
       auditStatus: plugin.auditStatus,
-      skillNames: plugin.skills
+      manifestProblem: null,
+      mcpValidation: null,
+      mcpServers: [],
+      skills: plugin.skills
         .filter((skill) => !skill.filePath || !sanitize.isIgnored(skill.filePath))
-        .map((skill) => sanitize.name(skill.name)),
-      skillReports: (plugin.skillReports ?? []).map(mapReport),
-      reports: (plugin.reports ?? []).map(mapReport),
+        .map((skill) => ({ name: sanitize.name(skill.name), description: "", content: "", filePath: "" })),
+      skillReports: (plugin.skillReports ?? []).map(report),
+      reports: (plugin.reports ?? []).map(report),
     });
   }
-
   return { plugins, privateCount, hiddenServerIds };
 }
 
@@ -187,12 +199,13 @@ function projectServers(
   servers: readonly McpServerDiagnostic[],
   hiddenServerIds: ReadonlySet<string>,
   sanitize: ModelSanitizer,
-): ProjectedServer[] {
+): McpServerDiagnostic[] {
   return servers
     .filter((server) => !hiddenServerIds.has(server.serverId))
     .map((server) => ({
-      name: sanitize.name(server.serverName),
-      url: hostOnly(server.url),
+      serverId: "",
+      serverName: sanitize.name(server.serverName),
+      url: sanitize.scrub(hostOnly(server.url)),
       status: server.status,
       ...(server.status === "error" ? { error: failure(server.error, server.errorCategory) } : {}),
       authType: server.authType,
@@ -200,6 +213,7 @@ function projectServers(
       checkedAt: server.checkedAt,
       toolCount: server.toolCount,
       remoteToolCount: server.remoteToolCount,
+      toolNames: [],
       hiddenToolNames: (server.hiddenToolNames ?? []).map((tool) => sanitize.name(tool)),
       ...(server.oauth
         ? {
@@ -207,8 +221,9 @@ function projectServers(
               hasAccessToken: server.oauth.hasAccessToken,
               hasRefreshToken: server.oauth.hasRefreshToken,
               expiresAt: server.oauth.expiresAt,
-              hasScope: Boolean(server.oauth.scope),
-              issuer: server.oauth.authorizationServer ? hostOnly(server.oauth.authorizationServer) : undefined,
+              // The server writes the scope; that one is set is enough here.
+              scope: server.oauth.scope ? "(set)" : "",
+              authorizationServer: server.oauth.authorizationServer && sanitize.scrub(hostOnly(server.oauth.authorizationServer)),
             },
           }
         : {}),
@@ -216,29 +231,85 @@ function projectServers(
 }
 
 function projectLostProfile(raw: string | undefined, sanitize: ModelSanitizer): string | undefined {
-  if (!raw) return undefined;
-  const noKey = /^This chat's model profile "([\s\S]+)" has no API key\./.exec(raw);
-  if (noKey) {
-    return `This chat's model profile "${sanitize.name(noKey[1])}" has no API key. Add it in Settings → Models. Or: Pick a profile to continue: click the model name or run /model.`;
-  }
-  return "This chat's model profile no longer exists. Pick a profile to continue: click the model name or run /model.";
+  // A profile name can hold a quote, and this sentence has only one name in it.
+  return raw && raw.replace(/"([\s\S]+)"/, (_all, name: string) => `"${sanitize.name(name)}"`);
+}
+
+/** The input with only what the model may read. It names each field, so a new one stays out until someone adds it here. */
+function forModel(input: DoctorInput, plugins: LoadedPlugin[], mcpServers: McpServerDiagnostic[], sanitize: ModelSanitizer): DoctorInput {
+  const { diagnostics: d, catalog } = input;
+  return {
+    plugins,
+    pluginsFolder: sanitize.name(input.pluginsFolder),
+    lostProfile: projectLostProfile(input.lostProfile, sanitize),
+    catalog: {
+      fetchedAt: catalog.fetchedAt,
+      outdated: catalog.outdated,
+      models: catalog.models,
+      failedAttempts: catalog.failedAttempts,
+      lastError: catalog.lastError === null ? null : failure(catalog.lastError),
+    },
+    sessionCostUsd: input.sessionCostUsd,
+    subagentCostUsd: input.subagentCostUsd,
+    priceUnknown: input.priceUnknown,
+    hasApiKey: input.hasApiKey,
+    builtinSkillNames: input.builtinSkillNames,
+    deprecations: input.deprecations?.map((entry) => ({
+      id: entry.id,
+      what: sanitize.scrub(entry.what),
+      replacement: entry.replacement && sanitize.scrub(entry.replacement),
+      removeIn: entry.removeIn,
+    })),
+    capabilities: input.capabilities,
+    experimentsOn: input.experimentsOn?.map((label) => sanitize.scrub(label)),
+    now: input.now,
+    diagnostics: {
+      session: { id: null, path: null, name: null, messageCount: d.session.messageCount },
+      provider: d.provider,
+      model: sanitize.name(d.model),
+      contextWindow: d.contextWindow,
+      thinkingLevel: d.thinkingLevel,
+      mode: d.mode,
+      approval: d.approval,
+      tools: [],
+      resources: { ...d.resources, mcpServers },
+      observability: d.observability,
+      // The error of a run is the provider's text, and can quote a key that the settings no longer hold.
+      state: { ...d.state, lastError: null },
+      recentEvents: [],
+    },
+  };
 }
 
 export function doctorReportForModel(input: DoctorInput, options: DoctorForModelOptions): string {
   const sanitize = createSanitizer(input, options);
   const { plugins, privateCount, hiddenServerIds } = projectPlugins(input, sanitize);
   const servers = projectServers(input.diagnostics.resources.mcpServers, hiddenServerIds, sanitize);
-  return renderDoctorForModel({
-    input,
-    loadedAt: options.loadedAt,
-    pluginsFolder: sanitize.name(input.pluginsFolder),
-    model: sanitize.name(input.diagnostics.model),
-    lostProfile: projectLostProfile(input.lostProfile, sanitize),
-    plugins,
-    privateCount,
-    servers,
-    sanitize,
-  });
+  const report = buildDoctorReport(forModel(input, plugins, servers, sanitize));
+  const rows = (entries: ReadonlyArray<[string, string]>): string[] =>
+    entries.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")).map(([key, text]) => `- ${key}: ${text}`);
+
+  const lines = [
+    report.problems.length === 0 ? "Status: no problems found." : `Status: ${report.problems.length} problem(s).`,
+    ...report.problems.map((problem) => `- ${problem.severity}: ${problem.text} Fix: ${problem.fix}`),
+    "",
+    `Plugins and MCP servers as loaded at ${options.loadedAt ?? "(not loaded yet)"}. They load again when the user sends the next message, so a fix shows then, not in this turn.`,
+    "The error of an earlier message and the full error text of a server are not in this report. The chat and /doctor show them to the user, so ask for them if you need them.",
+    "",
+    "## Overview",
+    ...rows(report.essentials),
+    ...report.notes.map((note) => `- Note: ${note}`),
+    ...(privateCount > 0 ? [`- Note: ${privateCount} agent plugin(s) in an ignored folder are not shown.`] : []),
+  ];
+  // Before the details: the tool cuts a long report at its end.
+  const hidden = servers.filter((server) => server.hiddenToolNames?.length);
+  if (hidden.length > 0) {
+    lines.push("", "## MCP tools the user's filter hides", ...hidden.map((server) => `- ${server.serverName}: ${server.hiddenToolNames?.join(", ")}`));
+  }
+  for (const section of report.sections) {
+    if (!SKIPPED_SECTIONS.has(section.title)) lines.push("", `## ${section.title} (${section.summary})`, ...rows(section.rows));
+  }
+  return lines.join("\n");
 }
 
 /** Enough for every spelling a person or a server writes; a hostile one must not loop for long. */

@@ -1,6 +1,6 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
 import { parseSubagentTimeline } from "./subagent-tree";
-import { ItemView, Platform, Scope, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Platform, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
 import { trackKeyboardOverlap } from "./keyboard-overlap";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
@@ -45,10 +45,10 @@ import {
 } from "./info-panel-renderer";
 import type { ActionRow } from "./workflow-renderer";
 import { TranscriptView } from "./transcript-view";
-import type { SlashContext } from "./slash/context";
+import { drawOnlyWhileOpen, type SlashContext } from "./slash/context";
 import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
-import { deletePreviousWord } from "./composer-keys";
+import { wireComposerKeyScope } from "./composer-key-scope";
 import { switchMode, syncModeControl } from "./mode-control";
 import { refreshTranscriptOnCompactionRecord, renderChatTranscript as renderChatTranscriptView } from "./chat-transcript-refresh";
 
@@ -102,39 +102,6 @@ export class ChatView extends ItemView {
     private readonly plugin: AgenticChatHost,
   ) {
     super(leaf);
-  }
-  /**
-   * Obsidian binds Ctrl+W to "close tab" before the textarea sees the key.
-   * While the composer has focus, Ctrl+W deletes the previous word, as in a
-   * terminal (U3 #7). The scope exists only while the composer is focused, so
-   * Elsewhere Ctrl+W is Obsidian's again; on macOS, Cmd+W still closes the tab.
-   */
-  private wireComposerKeyScope(input: HTMLTextAreaElement): void {
-    const scope = new Scope(this.app.scope);
-    scope.register(["Ctrl"], "w", (event) => {
-      // Mid-composition (IME) the key belongs to the IME: neither delete nor close.
-      if (!event.isComposing) deletePreviousWord(input);
-      return false;
-    });
-    let pushed = false;
-    const pop = () => {
-      if (!pushed) return;
-      pushed = false;
-      this.app.keymap?.popScope(scope);
-    };
-    this.registerDomEvent(input, "focus", () => {
-      if (pushed) return;
-      if (!this.app.keymap) return;
-      pushed = true;
-      this.app.keymap.pushScope(scope);
-    });
-    this.registerDomEvent(input, "blur", pop);
-    // A popout window that loses OS focus keeps its DOM focus (no blur), and
-    // the keymap is one stack for all windows: pop on window blur too. The
-    // composer's focus event fires again when its window comes back.
-    const win = input.ownerDocument.defaultView;
-    if (win) this.registerDomEvent(win, "blur", pop);
-    this.register(pop);
   }
 
   getViewType(): string {
@@ -703,7 +670,7 @@ export class ChatView extends ItemView {
     this.chipsEl = layout.chipsEl;
     this.fieldEl = layout.fieldEl;
     this.inputEl = layout.inputEl;
-    this.wireComposerKeyScope(this.inputEl);
+    wireComposerKeyScope(this, this.inputEl);
     this.modeToggleEl = layout.modeToggleEl;
     this.modeIconEl = layout.modeIconEl;
     this.modeLabelEl = layout.modeLabelEl;
@@ -858,7 +825,7 @@ export class ChatView extends ItemView {
   private get slashCtx(): SlashContext {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- callbacks read live view state
     const view = this, boundService = this.service;
-    return {
+    return drawOnlyWhileOpen({
       get service() { return view.closed || view.tabs.length === 0 ? boundService : view.service; },
       isViewClosed: () => view.closed,
       openGeneration: () => view.openGeneration,
@@ -867,26 +834,29 @@ export class ChatView extends ItemView {
       get inputEl() { return view.inputEl; },
       get activeNotePath() { return view.activeNotePath; },
       register: (cleanup) => view.register(cleanup),
-      clearEmptyState: () => { if (!view.closed) view.clearEmptyState(); },
-      renderInfoMessage: (title, entries) => { if (!view.closed) view.renderInfoMessage(title, entries); },
-      renderDoctorReport: (report) => { if (!view.closed) { renderDoctorPanel(view.messagesEl, report); view.scrollToBottom({ force: true }); } },
-      renderActionList: (title, subtitle, items) => { if (!view.closed) view.renderActionList(title, subtitle, items); },
-      renderErrorMessage: (message) => { if (!view.closed) view.renderErrorMessage(message); },
-      showServiceError: () => { if (!view.closed) view.showServiceError(); },
+      clearEmptyState: () => view.clearEmptyState(),
+      renderInfoMessage: (title, entries) => view.renderInfoMessage(title, entries),
+      renderDoctorReport: (report) => {
+        renderDoctorPanel(view.messagesEl, report);
+        view.scrollToBottom({ force: true });
+      },
+      renderActionList: (title, subtitle, items) => view.renderActionList(title, subtitle, items),
+      renderErrorMessage: (message) => view.renderErrorMessage(message),
+      showServiceError: () => view.showServiceError(),
       renderOutgoingUserMessage: (text, attachments, images, pendingMessageEnd) =>
-        view.closed ? () => {} : view.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd),
-      renderTranscript: () => { if (!view.closed) renderChatTranscriptView(view); },
-      showCompactionResult: (result) => (view.closed ? false : view.transcript.showCompactionResult(result)),
-      placeCompactionCard: () => (view.closed ? false : view.transcript.placeLastCompactionCardAtEnd()),
-      syncChrome: () => { if (!view.closed) view.syncChrome(); },
-      setComposerValue: (text) => { if (!view.closed) view.setComposerValue(text); },
+        view.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd),
+      renderTranscript: () => renderChatTranscriptView(view),
+      showCompactionResult: (result) => view.transcript.showCompactionResult(result),
+      placeCompactionCard: () => view.transcript.placeLastCompactionCardAtEnd(),
+      syncChrome: () => view.syncChrome(),
+      setComposerValue: (text) => view.setComposerValue(text),
       createSessionWorkflow: () => view.actions.createSessionWorkflow(),
       createSessionActivationCoordinator: () => view.sessionActivation,
       workflowRenderer: () => view.actions.workflowRenderer(),
       clearAllSessions: () => view.actions.clearAllSessions(),
       loadSession: (path) => view.actions.loadSession(path),
       deleteSessionFromList: (path) => view.actions.deleteSessionFromList(path),
-    };
+    });
   }
 
   private get sessionActivation(): SessionActivationCoordinator {

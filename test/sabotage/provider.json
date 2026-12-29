@@ -312,5 +312,14 @@
     "path": "src/profile-settings.ts",
     "old": "profileId ? [profileId] : profileIds(settings)",
     "new": "profileIds(settings)"
+  },
+  {
+    "id": "PROVIDER-placeholder-key-redacted",
+    "claim": "NONE",
+    "bug": "The placeholder key of a keyless server counts as a secret, so a provider error shows http://[redacted]:11434 for a host named ollama.",
+    "path": "src/agent/provider-error-text.ts",
+    "old": " && !PLACEHOLDER_KEYS.has(trimmedSecret)",
+    "new": "",
+    "fix": "#PRNUM"
   }
 ]

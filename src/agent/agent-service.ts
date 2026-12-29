@@ -61,7 +61,8 @@ import {
 } from "./service-listeners";
 import { AgentStreamRuntime } from "./stream-runtime";
 import { AgentLoopGuard, DISABLED_LOOP_GUARD } from "./loop-guard";
-import { buildStopNoticeMessage, type StopNoticeModel } from "./stop-notice";
+import { emitStopNotice } from "./stop-notice";
+import { trackUntilSettled } from "../utils/async";
 import { AgentRuntimeResourceState } from "./runtime-resource-state";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
@@ -279,7 +280,8 @@ export class AgentService {
       confirmToolCall: options.confirmToolCall,
       checkCall: createAutoCheck({
         app: this.app, getSettings: this.getSettings, getProfileId: () => this.chatModel.activeContext().modelConfig.profileId ?? this.getActiveProfile().id,
-        getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(), getInputVersion: () => this.steering.getInputVersion(), isPreparingInput: () => this.steering.isPreparingInput(),
+        getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(),
+        getInputVersion: () => this.steering.getInputVersion(), isPreparingInput: () => this.steering.isPreparingInput(),
         recordCost: (usd) => this.recordSpend(usd), isCapped: () => spendCapBlockReason(this.spendCapInput()) !== undefined, onUnreachable: () => this.streamNotices.autoUnreachable(),
       }),
       getTools: () => this.agent?.state.tools ?? [],
@@ -790,7 +792,8 @@ export class AgentService {
       this.setError(message);
       return { compacted: false, message };
     }
-    this.chatModel.applyConfigurationIfIdle(); return this.manualCompaction.run(customInstructions);
+    this.chatModel.applyConfigurationIfIdle();
+    return this.manualCompaction.run(customInstructions);
   }
 
   abort(): void {
@@ -859,11 +862,7 @@ export class AgentService {
 
   /** Remember a stopped-child record until it lands, so dispose can wait for it. */
   private trackStopRecord(record: Promise<void>): void {
-    this.pendingStopRecords.add(record);
-    void record.then(
-      () => this.pendingStopRecords.delete(record),
-      () => this.pendingStopRecords.delete(record),
-    );
+    trackUntilSettled(this.pendingStopRecords, record);
   }
 
   /**
@@ -948,18 +947,17 @@ export class AgentService {
       this.capStop.noteMessageEnd(event.message);
       this.capStop.stripAbortError(event.message);
     }
+    // Money counts once, as the message ends, also when its session write fails: the provider was paid.
+    settleMessageUsage(event, this.sessionState);
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
+      if (hasUnknownUsage(event.message)) this.noticePriceUnknownCaps(true);
+    }
     this.observability.handleAgentEvent(event);
     await handleAgentRuntimeEvent(event, {
       recordMessageEnd: (message) => this.sessionEvents.recordMessageEnd(message),
-      onMessagePersisted: async (message) => {
-        // Settle usage, spend, and report delivery only after the message lands on disk.
-        settleMessageUsage({ type: "message_end", message }, this.sessionState);
-        if (message.role === "assistant") {
-          this.recordSpend((message as { usage?: Usage }).usage?.cost?.total ?? 0);
-          if (hasUnknownUsage(message)) this.noticePriceUnknownCaps(true);
-        }
-        await this.reports.markDelivered(message);
-      },
+      // A report counts as delivered only once it is on disk.
+      onMessagePersisted: (message) => this.reports.markDelivered(message),
       recordAgentEnd: async (messages) => {
         // Persist the run first so a guard-message failure can never drop the
         // transcript; the guard note is appended after, never injected mid-context.
@@ -1008,24 +1006,11 @@ export class AgentService {
     this.steering.stop(agent);
   }
 
-  /**
-   * When the loop guard fired, append the plain-text
-   * explanation at the end of the transcript (JSONL + chat bubble) plus a
-   * transient Notice. The message is transcript-only: the parent agent's
-   * `convertToLlm` drops it, so the model never reads text it did not write
-   * (#283). Runs once per fire; the guard clears its notice on the next prompt.
-   */
+  /** Runs once per fire of the loop guard; the guard clears its notice on the next prompt. */
   private async emitTurnGuardMessage(): Promise<void> {
     const text = this.loopGuard.noticeText;
     if (!text) return;
-    const message = buildStopNoticeMessage(text, this.agent?.state.model as StopNoticeModel | undefined);
-    // Keep it in the live transcript so the UI and replay match; toLlmMessages
-    // filters it out of every model request.
-    this.agent?.state.messages.push(message);
-    await this.sessionEvents.recordMessageEnd(message);
-    this.listeners.emitEvent({ type: "message_start", message });
-    this.listeners.emitEvent({ type: "message_end", message });
-    tryShowNotice(text); // The chat bubble above already carries the note.
+    await emitStopNotice(text, this.agent, (message) => this.sessionEvents.recordMessageEnd(message), (event) => this.listeners.emitEvent(event));
   }
 
   private effectiveObservabilityProxySettings(): ProxySettings {
