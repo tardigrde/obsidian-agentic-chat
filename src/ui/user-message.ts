@@ -18,6 +18,15 @@ export interface UserBubble {
 }
 
 /**
+ * What the "Attached:" line names. A stored prompt does not name its pictures, the
+ * images do, so they go last: the line reads the same sent and redrawn.
+ */
+function attachedWithImages(attachments: ContextAttachment[], images: MessageImageLite[] = []): ContextAttachment[] {
+  const paths = [...new Set(images.flatMap((image) => (image.path ? [image.path] : [])))];
+  return [...attachments.filter((entry) => typeof entry !== "string" || !paths.includes(entry)), ...paths];
+}
+
+/**
  * Call before a redraw, and the result after it: a message being edited stays
  * marked, so what sending removes stays hidden (#784).
  */
@@ -34,8 +43,9 @@ export function renderUserBubble(
   { text, attachments, editIndex, editText, historyImages }: UserBubble,
 ): void {
   const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
-  if (attachments.length > 0) {
-    const labels = attachments.map((entry) =>
+  const named = attachedWithImages(attachments, historyImages);
+  if (named.length > 0) {
+    const labels = named.map((entry) =>
       typeof entry === "string" && entry.startsWith(FOLDER_PREFIX)
         ? `${entry.slice(FOLDER_PREFIX.length)}/`
         : contextAttachmentLabel(entry),

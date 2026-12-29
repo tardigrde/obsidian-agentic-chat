@@ -112,6 +112,8 @@ export function toolResultText(result: unknown): string {
 export interface MessageImageLite {
   data: string;
   mimeType: string;
+  /** The vault path it was attached from, so a redraw can name it. Never sent to a provider. */
+  path?: string;
 }
 
 /** Image blocks contained in a message (user vision attachments). */
@@ -122,9 +124,14 @@ export function messageImages(message: AgentMessage): MessageImageLite[] {
     const data = block.data;
     if (typeof data !== "string" || !data) continue;
     const mimeType = typeof block.mimeType === "string" && block.mimeType ? block.mimeType : "image/png";
-    images.push({ data, mimeType });
+    images.push({ data, mimeType, ...imagePath(block) });
   }
   return images;
+}
+
+function imagePath(block: object): { path?: string } {
+  const path = (block as { path?: unknown }).path;
+  return typeof path === "string" && path ? { path } : {};
 }
 
 function stringFromPrimitive(value: unknown): string {
@@ -168,6 +175,7 @@ export function lastUserTurn(messages: AgentMessage[]): LastUserTurn | undefined
         type: "image" as const,
         data: stringFromPrimitive(block.data),
         mimeType: stringFromPrimitive(block.mimeType),
+        ...imagePath(block),
       }))
       .filter((image) => image.data !== "" && image.mimeType !== "");
     return { text, images };

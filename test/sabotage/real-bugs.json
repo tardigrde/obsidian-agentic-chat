@@ -4588,5 +4588,14 @@
     "path": "src/ui/retry-turn.ts",
     "old": "renderOutgoingUserMessage(display, attachmentsNamedIn(prompt), images",
     "new": "renderOutgoingUserMessage(display, [], images"
+  },
+  {
+    "id": "CHAT-redraw-drops-image-name",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "after a redraw a message with an attached picture lost its \"Attached:\" line: the chat did not keep the picture's vault path.",
+    "path": "src/ui/context-builder.ts",
+    "old": "mimeType: shrunk.mimeType, path: file.path };",
+    "new": "mimeType: shrunk.mimeType };"
   }
 ]

@@ -2,6 +2,7 @@ import { browser, expect, $, $$ } from "@wdio/globals";
 import { afterEach, describe, it } from "mocha";
 import { held, text, tool, tools, type FakeGateway } from "../../support/fake-gateway";
 import { allowApproval, dismissOpenApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { attachNote } from "../support/scenario";
 import { addTab, selectTab } from "../support/tabs";
 import { readTranscriptOrder } from "../support/transcript-order";
 import { expectUserSees } from "../support/visible";
@@ -132,4 +133,26 @@ describe("the chat as it happens and as it is drawn again", () => {
     await redraw();
     expect(await $(".agentic-chat-user-attachments").getText()).toBe(label);
   });
+
+  it("names an attached picture in the redrawn message too (#837)", async () => {
+    await browser.executeObsidian(async ({ app }) => {
+      const binary = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
+      await app.vault.createBinary("redraw-pic.png", binary.buffer);
+    });
+    gateway = await useGateway([text("A dot.")]);
+    await attachNote("redraw-pic.png");
+    await submitComposer("what is this?");
+    await waitForTranscript("A dot.", 30_000);
+    await waitForIdle();
+    const label = async () => $(".agentic-chat-user-attachments").getText();
+    expect(await label()).toBe("Attached: redraw-pic.png");
+    await redraw();
+    await expectUserSees('.agentic-chat-user-attachments');
+    expect(await label()).toBe("Attached: redraw-pic.png");
+    // The vault path is kept with the chat only; the provider gets the picture alone.
+    expect(JSON.stringify(gateway.chatRequests[0].body)).toContain("data:image/png;base64,");
+    const { messages } = gateway.chatRequests[0].body as { messages: unknown[] };
+    expect(JSON.stringify(messages.at(-1))).not.toContain('"path"');
+  });
+
 });

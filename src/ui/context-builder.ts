@@ -74,7 +74,9 @@ export async function loadImageAttachments(options: ImageAttachmentOptions): Pro
       const buffer = await options.app.vault.readBinary(file);
       // Shrink before base64: the model request and the session file both get the small copy (U5 #8).
       const shrunk = await shrinkImageForModel(buffer, imageMimeType(file.extension), options.imageCodec);
-      images.push({ type: "image", data: arrayBufferToBase64(shrunk.data), mimeType: shrunk.mimeType });
+      // The path stays with the stored message: a redraw names the picture from it (#837).
+      const image = { type: "image" as const, data: arrayBufferToBase64(shrunk.data), mimeType: shrunk.mimeType, path: file.path };
+      images.push(image);
     } catch {
       // A missing/unreadable image just drops out; the text prompt still sends.
     }

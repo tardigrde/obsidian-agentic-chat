@@ -44,6 +44,7 @@
     "AUTO-switch-sends-local-turn",
     "CAP-env-change-keeps-miss",
     "CHAT-ask-again-drops-label",
+    "CHAT-redraw-drops-image-name",
     "CHILD-cut-off-reports-done",
     "CHILD-guard-notice-ignored",
     "CHILD-guard-shared",
