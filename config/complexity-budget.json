@@ -9,7 +9,7 @@
     "src/settings-mcp-section.ts": 909,
     "src/tools/subagent-tool.ts": 658,
     "src/ui/chat-view.ts": 1015,
-    "src/ui/transcript-view.ts": 542
+    "src/ui/transcript-view.ts": 539
   },
   "mutableState": {
     "src/deprecations.ts": 1,

@@ -618,6 +618,7 @@
     "UI-retry-is-silent",
     "UI-rewind-hint-lost",
     "UI-rewind-keeps-dropped-report",
+    "UI-second-row-after-redraw",
     "UI-sessions-clear-name",
     "UI-skill-xml-names-the-session",
     "UI-slash-during-turn-errors",

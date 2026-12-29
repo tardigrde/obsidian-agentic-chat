@@ -1,4 +1,4 @@
-import { browser, expect, $ } from "@wdio/globals";
+import { browser, expect, $, $$ } from "@wdio/globals";
 import { afterEach, describe, it } from "mocha";
 import { held, text, tool, tools, type FakeGateway } from "../../support/fake-gateway";
 import { allowApproval, dismissOpenApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
@@ -65,6 +65,24 @@ describe("the chat as it happens and as it is drawn again", () => {
     const live = await readTranscriptOrder();
     await redraw();
     expect(await readTranscriptOrder()).toEqual(live);
+  });
+
+  it("keeps one row per call when a redraw comes while the first call waits for approval", async () => {
+    const calls = [
+      { name: "write", args: { path: "row-one.md", content: "x" } },
+      { name: "write", args: { path: "row-two.md", content: "x" } },
+    ];
+    gateway = await useGateway([tools(calls), text("Both written.")]);
+    await submitComposer("write both");
+    await waitForApproval();
+    await redraw();
+    // The second call's card takes the first's place at once: wait for it, not for no card.
+    await $('[data-ac="approval-allow"]').click();
+    await browser.waitUntil(async () => (await $('[data-ac="approval"]:not(.is-resolved)').getText()).includes("row-two.md"), { timeout: 10_000 });
+    await allowApproval();
+    await waitForTranscript("Both written.", 30_000);
+    await waitForIdle();
+    await expect($$('[data-ac="step"]')).toBeElementsArrayOfSize(2);
   });
 
   it("stops saying a question waits once it is answered", async () => {

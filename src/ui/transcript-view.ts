@@ -140,11 +140,6 @@ export class TranscriptView {
     return this.turnSegments.at(-1) ?? null;
   }
 
-  /** The open segment of the turn in flight, if any. */
-  get currentActivity(): ActivityLine | null {
-    return this.activity;
-  }
-
   /**
    * A waiting approval shows below the open segment, outside its block. A
    * settled one leaves the transcript: its step row keeps one line,
@@ -444,6 +439,8 @@ export class TranscriptView {
 
   /** tool_execution_start: the row goes to the live bubble; the text after the call follows it. */
   startStep(id: string, name: string, rawArgs: string): void {
+    // A redraw mid-run drew a row for every call of the reply: a later call's start finds its row there.
+    if (this.turnSegments.some((segment) => segment.isRunning(id))) return;
     const bubble = this.ensureBubble();
     bubble.startStep(id, name, rawArgs);
     const next = this.placeTextAfter(id, bubble);

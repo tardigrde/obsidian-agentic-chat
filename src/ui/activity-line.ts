@@ -324,6 +324,11 @@ export class ActivityLine {
     return this.steps.has(id);
   }
 
+  /** A provider may use an id again, so a settled row does not count. */
+  isRunning(id: string): boolean {
+    return this.steps.get(id)?.status === "running";
+  }
+
   /**
    * The user decided on this call's approval card: the card leaves the
    * transcript and the step row keeps one line, `Allowed by you` (U4 #4).
