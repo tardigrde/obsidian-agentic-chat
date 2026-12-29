@@ -454,6 +454,15 @@
     "new": ""
   },
   {
+    "id": "UI-export-shares-a-repeated-call-id",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "An export puts one call's result on another call that has the same id.",
+    "path": "src/session/export.ts",
+    "old": "resultsOfReply(messages, index), artifactText",
+    "new": "resultsOfReply(messages, -1), artifactText"
+  },
+  {
     "id": "UI-late-activation-on-closed-view",
     "claim": "NONE",
     "fix": "#837",
