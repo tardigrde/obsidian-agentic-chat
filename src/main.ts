@@ -44,6 +44,7 @@ import { selectedLines, type LineRange } from "./ui/context-attachments";
 import {
   ObsidianSecretStore,
   clearChangedOriginSecrets,
+  MemorySecretStore,
   hydrateSettingsSecrets,
   settingsForStorage,
 } from "./secrets/secret-store";
@@ -392,9 +393,11 @@ export default class AgenticChatPlugin extends Plugin {
     try {
       const stored = (await this.loadData()) as Partial<AgenticChatSettings> | null;
       const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;
-      // First, as in loadSettings: it repairs the stored IDs that mergeSettings
-      // copies, and the clear below must also see the keys it moved.
-      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
+      // A file of an old version can hold a key in plain text. That key belongs
+      // to the URL next to it, so it moves in only after the clear below.
+      const file = structuredClone(stored);
+      // First on a scratch store: mergeSettings copies the secret IDs that this repairs.
+      migrateLegacyPlaintextSecrets(stored, new MemorySecretStore());
       let next: AgenticChatSettings;
       try {
         next = mergeSettings(stored);
@@ -411,6 +414,7 @@ export default class AgenticChatPlugin extends Plugin {
         return;
       }
       if (previous) clearChangedOriginSecrets(previous, next, this.secretStore);
+      const unmigrated = migrateLegacyPlaintextSecrets(file, this.secretStore);
       hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
       this.settingsWritable = true;
       this.settingsBeforeNewerVersion = undefined;

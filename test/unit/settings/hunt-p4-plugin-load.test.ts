@@ -182,11 +182,23 @@ describe("P4 settings load and external changes", () => {
       expect(plugin.settings.openaiCompatibleApiKey).toBe("");
     });
 
-    it("does not carry the old key to a new server through a legacy plaintext file", async () => {
+    it("a legacy plaintext file brings its own key for its own server, and the stored key of the old server goes", async () => {
       const { plugin, target, store } = pluginAt("gw-a.example");
-      await reloadWith(plugin, target, { ...gateway("gw-b.example"), openaiCompatibleApiKey: "sk-a" });
-      expect(plugin.settings.openaiCompatibleBaseUrl).toBe("https://gw-b.example/v1");
-      expect(plugin.settings.openaiCompatibleApiKey).toBe("");
+      const file = { ...gateway("gw-b.example"), openaiCompatibleApiKey: "sk-b" };
+      // The same on each reload of that file, and as a start with it.
+      for (let reload = 0; reload < 2; reload += 1) {
+        await reloadWith(plugin, target, file);
+        expect(plugin.settings.openaiCompatibleBaseUrl).toBe("https://gw-b.example/v1");
+        expect(plugin.settings.openaiCompatibleApiKey).toBe("sk-b");
+        expect(store.getSecret(KEY_ID)).toBe("sk-b");
+      }
+    });
+
+    it("uses the file's own key also when secure storage refuses it, never the old one", async () => {
+      const { plugin, target, store } = pluginAt("gw-a.example");
+      store.setSecret = () => { throw new Error("keychain locked"); };
+      await reloadWith(plugin, target, { ...gateway("gw-b.example"), openaiCompatibleApiKey: "sk-b" });
+      expect(plugin.settings.openaiCompatibleApiKey).toBe("sk-b");
       expect(store.getSecret(KEY_ID)).toBe("");
     });
 
