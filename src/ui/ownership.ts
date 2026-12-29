@@ -16,7 +16,7 @@ export interface ChatViewBinding {
   readonly sessionToken: number;
   isSameConversation(): boolean;
   isCurrentView(): boolean;
-  ifCurrent(action: () => void): boolean;
+  ifCurrent: (action: () => void) => boolean;
 }
 
 export function bindChatContext(

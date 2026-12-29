@@ -47,6 +47,7 @@ const VERIFY_MODULES = [
   "check-test-manifest.mjs",
   "lib/glob.mjs",
   "lib/run-steps.mjs",
+  "lib/step-process.mjs",
 ];
 
 function makeVerifyRoot() {
