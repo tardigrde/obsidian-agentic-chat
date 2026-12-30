@@ -1,4 +1,4 @@
-import { App, Modal, Scope, setIcon } from "obsidian";
+import { App, Modal, Platform, Scope, setIcon } from "obsidian";
 import type { SessionInfo } from "../session/session-manager";
 import { confirmWithModal } from "./confirm-modal";
 import { showErrorNotice } from "./notifications";
@@ -81,7 +81,8 @@ export class SessionListModal extends Modal {
         cls: "agentic-chat-session-search",
         attr: { type: "search", placeholder: "Search conversations…" },
       });
-      search.focus();
+      // A phone opens its keyboard for a focused field, and it covers the list.
+      if (!Platform.isMobile) search.focus();
       search.addEventListener("input", () => {
         this.query = search.value;
         // Debounce so each keystroke doesn't rebuild the whole list.

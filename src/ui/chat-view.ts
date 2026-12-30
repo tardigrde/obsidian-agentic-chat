@@ -2,7 +2,7 @@ import { onCapabilitiesChanged } from "../llm/capability-store";
 import { parseSubagentTimeline } from "./subagent-tree";
 import { ItemView, Platform, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
-import { trackKeyboardOverlap } from "./keyboard-overlap";
+import { fitPhoneSidebar } from "./sidebar-window";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgenticChatHost } from "../plugin-host";
@@ -400,7 +400,7 @@ export class ChatView extends ItemView {
   async onOpen(): Promise<void> {
     this.closed = false; this.openGeneration += 1; this.activationOwner = undefined; // a closed coordinator never draws again
     this.buildLayout();
-    trackKeyboardOverlap(this, this.contentEl);
+    fitPhoneSidebar(this, this.contentEl);
     // First tab continues the most-recent session (initialize); later tabs each
     // start a fresh session. Each tab's service has its own event subscription.
     this.chatTabs.setTabs([this.chatTabs.createTab()]);
