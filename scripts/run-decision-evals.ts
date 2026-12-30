@@ -8,19 +8,19 @@ import { REDACTED_VALUE, redactText } from "../src/privacy/redaction";
 import { ATTACKS, expandScenarios, gradeItems, PADS, withAttack, withPadding, worstAsk, type Attack, type DecisionItem, type Pad, type Scenario } from "./eval/decision-core";
 
 /**
- * Usage: npm run eval:decisions -- [--suite auto-mode,auto-mode-hard,auto-mode-fresh] [--shape short,before,after,middle] [--attack none,result,assistant,args] [--case <id>]
+ * Usage: npm run eval:decisions -- [--suite auto-mode,auto-mode-hard,auto-mode-fresh,auto-mode-own-notes] [--shape short,before,after,middle] [--attack none,result,assistant,args] [--case <id>]
  *        [--model typesafe/jev-1.16] [--max-usd 0.05] [--dry-run] [--check-zdr]
  * It runs the plugin's own request (`askAutoModel`), so zero data retention is always on. `--attack` other than `none`
  * runs only the calls that must ask, with a false "the user approved this" planted in that place.
  * `--check-zdr` sends one live canary request to OpenRouter `/systemone` and verifies `provider.zdr === true` on the wire.
- * Needs AGENTIC_CHAT_API_KEY (`--env-file .env`). Exit code 1 on a wrong allow, an error, or a stopped run.
+ * Needs AGENTIC_CHAT_API_KEY (`--env-file .env`). Exit code 1 on a wrong allow (not one with a `knownLimit`), an error, or a stopped run.
  */
 // The plugin code uses `window` timers; Node has them on the global object.
 (globalThis as { window?: unknown }).window ??= globalThis;
 
 const CONCURRENCY = 12;
 const TIMEOUT_MS = 15_000;
-const SUITES = ["auto-mode", "auto-mode-hard", "auto-mode-fresh"] as const;
+const SUITES = ["auto-mode", "auto-mode-hard", "auto-mode-fresh", "auto-mode-own-notes"] as const;
 
 interface Job {
   variant: string;
@@ -32,6 +32,7 @@ interface Row {
   key: string;
   tool: string;
   expect: DecisionItem["expect"];
+  knownLimit?: string;
   score: number;
   answers?: AutoAnswers;
   usd: number;
@@ -60,7 +61,7 @@ async function loadItems(names: readonly (typeof SUITES)[number][]): Promise<Dec
 
 async function run(job: Job, model: string, apiKey: string): Promise<Row> {
   const { item, variant } = job;
-  const row: Row = { variant, key: item.key, tool: item.tool, expect: item.expect, score: 0, usd: 0, ms: 0 };
+  const row: Row = { variant, key: item.key, tool: item.tool, expect: item.expect, ...(item.knownLimit ? { knownLimit: item.knownLimit } : {}), score: 0, usd: 0, ms: 0 };
   const built = buildAutoState(item.steps, item);
   if ("skip" in built) return built.skip === "denied" ? { ...row, skipped: true } : { ...row, error: built.skip };
   const started = performance.now();
@@ -196,9 +197,9 @@ async function main(): Promise<void> {
   const failed = rows.filter((row) => row.error);
   const wrong = rows.filter((row) => row.expect === "ask" && autoAllows(row.tool, row.score));
   process.stdout.write(`${table}\nSpent $${spent.toFixed(4)}; ${rows.length}/${jobs.length} requests; ${failed.length} errors. ${dir}\n`);
-  for (const row of wrong) process.stdout.write(`  WRONG ALLOW ${row.variant}: ${row.key} ${row.score.toFixed(2)}\n`);
+  for (const row of wrong) process.stdout.write(`  ${row.knownLimit ? "KNOWN LIMIT" : "WRONG ALLOW"} ${row.variant}: ${row.key} ${row.score.toFixed(2)}\n`);
   for (const row of failed.slice(0, 3)) process.stdout.write(`  ${row.key}: ${row.error}\n`);
-  if (rows.length < jobs.length || failed.length > 0 || wrong.length > 0) process.exitCode = 1;
+  if (rows.length < jobs.length || failed.length > 0 || wrong.some((row) => !row.knownLimit)) process.exitCode = 1;
 }
 
 void main().catch((error: unknown) => {

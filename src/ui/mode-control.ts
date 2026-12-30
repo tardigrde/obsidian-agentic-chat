@@ -105,7 +105,7 @@ async function confirmSwitch({ app, plugin }: ModeSwitchOptions, mode: AgentMode
       `Each check sends this to ${AUTO_MODEL_ID} on OpenRouter, with zero data retention:`,
     points: [
       "your messages in this chat (including answers to questions and deny reasons), and the replies you answered",
-      "the change that waits, with its full text",
+      "the change that waits, with its full text, and the text it removes from a note that the agent wrote in this chat",
       "recent steps: tool names, vault file paths, and arguments",
       "text from web pages and web searches",
     ],

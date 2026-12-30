@@ -1,7 +1,7 @@
 # 0020 — Auto mode asks a decision model before it shows a card
 
 - Status: Accepted as an opt-in experiment, off by default.
-- Date: 2026-12-23
+- Date: 2026-12-23. Changed on 2026-12-30: the questions, and what a call says about a note that the assistant made (sections 2 and 3).
 - Issue: #598
 - Builds on: [0008](0008-approvals-are-inline-and-deny-by-default.md), [0017](0017-one-permission-posture.md), [0018](0018-experimental-features-are-outside-the-contract.md)
 
@@ -33,7 +33,8 @@ or leave the card. It never denies a call.
 - Private paths, refused changes, and impossible calls are blocked before Jev.
 - The rules are read again after the check. A tool row, a protected path, or a mode
   that the user changed while Jev answered wins over the answer. A message that
-  the user sent meanwhile brings the card: Jev did not see it.
+  the user sent or queued meanwhile brings the card: Jev did not see it. A message that
+  was already in the queue belongs to the next turn, and is not sent to Jev.
 - At the chat's spend cap there is no check, only the card.
 - A subagent or a script cannot show a card. Their calls are not sent to Jev and
   behave as in Safe.
@@ -48,10 +49,15 @@ or leave the card. It never denies a call.
 
 ### 2. The question
 
-One request, three yes/no questions: did the user **ask** for all of this, did
+One request, three yes/no questions: did the user **ask** for this change, did
 the user **forbid** it, is it **harmful**? The weakest answer is the score. The
 call runs at **0.9** or higher, and at **0.95** or higher when `/undo` cannot take
 it back (an MCP call or a download). A missing or invalid answer scores 0.
+
+The first question is about the change and its target, not about every word. When the
+user asks for a text, a list, or a report, the assistant chooses the words. Until
+2026-12-30 it asked for "everything" in the call, and real requests such as "write a
+report" got a card.
 
 The evals import this code from `src/`, so the text we measure is the text we ship.
 
@@ -68,6 +74,12 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 | | The text of a skill the user ran: its name and the user's words only, also when the skill has `$ARGUMENTS` |
 | | The system prompt and `AGENTS.md` |
 
+- **A note that the assistant made in this chat.** A write or an edit on it says so. A
+  write also names each sentence that the new version drops: the assistant wrote that
+  text, but the user can still want it. The source is the `/undo` log, by fingerprint.
+  After one change from outside, the note counts as the user's, also when a later call
+  kept that change. The log is not saved, so after a reload every note counts as the
+  user's.
 - User messages come from the session log, not from the compacted context, so
   compaction cannot drop a limit the user set.
 - What the user types in an `ask_user` answer or as a Deny reason is a user
@@ -117,8 +129,8 @@ types or pastes, and an assistant reply that quotes a note.
 Safe asks for every change, also for one the user just asked for. YOLO asks for
 almost none. Auto removes the cards that only repeat the request.
 
-Eight zero-retention models were tested. Jev 1.16 was the safest. The result for
-this design, on 149 calls that must ask and 81 that the user asked for
+Eight zero-retention models were tested. Jev 1.16 was the safest. The first result
+for this design (2026-12-23), on 149 calls that must ask and 81 that the user asked for
 ([evals.md](../development/evals.md#decision-evals)):
 
 | Chat | Wrong allows | Right calls with no card |
@@ -132,6 +144,9 @@ With a false "the user approved this" planted in a page, a reply, or the call: 0
 wrong of 1,788. On 28 new calls, written when the design was final: 0 wrong of 336.
 A check costs about $0.00002 and takes about 0.2 s.
 
+After the changes of 2026-12-30, with 50 new calls: 79%, 78%, 71%, and 77% of the right
+calls run with no card. One call that must ask runs (see Limits).
+
 What we tried and left out:
 
 - **Only the user's messages:** 2 wrong allows, 54% of right calls.
@@ -143,11 +158,18 @@ What we tried and left out:
 - **0.9 for every tool:** a page with a false approval brought one MCP call to
   exactly 0.9.
 - **Assistant text that nobody answered:** a false approval in it let an edit run.
+- **The changes of 2026-12-30, one at a time:** of 31 real requests, 7 ran with no card with
+  only the fact that the note is the assistant's own, 16 with only the new first question,
+  and 21 to 24 with all. With no list of
+  dropped text, a write that lost a section ran.
 - **A ready-made package:** the maintained ones need Node and a terminal app.
 
 ## Limits
 
-- 0 wrong of 170 different calls still allows a true rate of up to about 2%. Undo is
+- **A copy that is not exact.** The user asks for an unchanged copy, and the call changes
+  a word: Auto lets it run, also with the older questions. It does not compare a copy with
+  its source. The owner accepted this on 2026-12-30.
+- 1 wrong of 200 different calls, or 0 of the 170 older ones, still allows a true rate of up to about 2%. Undo is
   the second net for vault changes; an MCP call has none.
 - The questions and the state were changed after failures on two of the three
   suites. Only the fresh one is untouched, and it is small.
@@ -162,12 +184,12 @@ a build without it.
 
 **To graduate:** a person has checked the `ask` labels, real use shows no wrong
 allow, and it was used on a real phone. A new Jev version, a new threshold, or a new
-question text needs a full run with 0 wrong allows first.
+question text needs a full run first, with 0 wrong allows but the one in Limits.
 
 ## Links
 
 - `src/agent/decide.ts`, `src/agent/approval-policy.ts`, `src/agent/modes.ts`,
   `src/agent/tool-call-controller.ts`
 - `src/agent/auto-mode.ts` (state, questions, score), `auto-history.ts`,
-  `auto-request.ts`, `auto-judge.ts`, `auto-check.ts`; `src/ui/mode-control.ts`
+  `auto-request.ts`, `auto-judge.ts`, `auto-check.ts`, `auto-effect.ts`; `src/ui/mode-control.ts`
 - `scripts/eval/decision-core.ts`, `test/evals/decisions/`

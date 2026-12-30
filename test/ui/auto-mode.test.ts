@@ -57,6 +57,24 @@ async function autoOn(): Promise<void> {
   expect(ui.plugin.mode).toBe("auto");
 }
 
+describe("Auto mode: a message during a check", () => {
+  it("shows the card for a message sent with Enter and for one queued with the button", async () => {
+    for (const how of ["send", "queue"] as const) {
+      await mount([...writes(), replayTextTurn("Which one then?")], [() => {
+        void ui[how]("wait, not that note");
+        return SURE;
+      }]);
+      await autoOn();
+      await ui.send("save the plan");
+      await settle(50);
+      expect(ui.$('[data-ac="approval-auto"]')?.textContent, how).toBe("You wrote a message while Auto checked this.");
+      expect(ui.app.vault.contentOf(NOTE), how).toBeUndefined();
+      await ui.close();
+      document.body.replaceChildren();
+    }
+  });
+});
+
 describe("Auto mode: the control", () => {
   it("is the same Safe/YOLO switch while the experiment is off", async () => {
     await mount([], [SURE], { experiments: {} });
@@ -86,7 +104,7 @@ describe("Auto mode: the control", () => {
     for (const text of [
       "It can be wrong",
       "typesafe/jev-1.16 on OpenRouter, with zero data retention",
-      "the change that waits, with its full text",
+      "the change that waits, with its full text, and the text it removes from a note that the agent wrote in this chat",
       "text from web pages",
       "It does not get the text of notes the agent read",
     ]) {

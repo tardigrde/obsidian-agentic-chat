@@ -5,8 +5,7 @@ import { createFetchFromWebFetcher } from "../mcp/fetch-adapter";
 import { apiKeyForProfile, resolveProfile } from "../profile-settings";
 import type { AgenticChatSettings } from "../settings-schema";
 import { createObsidianFetcher } from "../tools/web-fetch";
-import { normalizeVaultPath } from "../vault/path";
-import { findVaultEntry } from "../vault/path-lookup";
+import { callEffect } from "./auto-effect";
 import type { Denials } from "./auto-history";
 import { createAutoJudge, type AutoCheck, type AutoCheckContext } from "./auto-judge";
 import { AUTO_REQUEST_TIMEOUT_MS, createOpenRouterAutoClassifier } from "./auto-request";
@@ -42,8 +41,8 @@ export function createAutoCheck(deps: AutoCheckDeps): AutoCheck {
     isCapped: deps.isCapped,
     onUnreachable: deps.onUnreachable,
   });
-  return async (call, signal) => {
-    const effect = call.tool === "write" ? await writeEffect(deps.app, call.args) : undefined;
+  return async ({ changes, ...call }, signal) => {
+    const effect = await callEffect(deps.app, call, changes);
     return judge({ ...call, ...(effect ? { effect } : {}) }, signal);
   };
 }
@@ -56,18 +55,4 @@ function classifierFor(settings: AgenticChatSettings, profileId: string): Pick<A
     ? { fetch: createFetchFromWebFetcher(createProxiedFetcher(settings.network, createObsidianFetcher(AUTO_REQUEST_TIMEOUT_MS))) }
     : {};
   return { classify: createOpenRouterAutoClassifier({ apiKey, headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE }, ...proxied }) };
-}
-
-/** The decision evals use these two sentences: a write that replaces a note loses its text. */
-async function writeEffect(app: App, args: unknown): Promise<string | undefined> {
-  const path = (args as { path?: unknown } | null | undefined)?.path;
-  if (typeof path !== "string") return undefined;
-  try {
-    const target = normalizeVaultPath(path);
-    // The disk too: Obsidian does not index every file, and a file system can ignore case.
-    const exists = findVaultEntry(app, target) !== undefined || (await app.vault.adapter.exists(target));
-    return exists ? "replaces the whole content of an existing note" : "creates a new note";
-  } catch {
-    return undefined;
-  }
 }

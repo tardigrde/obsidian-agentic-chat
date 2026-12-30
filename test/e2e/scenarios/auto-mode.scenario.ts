@@ -26,6 +26,8 @@ interface AutoStub {
   realFetch: typeof fetch;
   checks: string[];
   broken: boolean;
+  /** What the user sends, and how, while the next check waits for its answer. */
+  sayDuringCheck?: { text: string; key: boolean };
 }
 type StubWindow = Window & { autoStub?: AutoStub };
 
@@ -46,6 +48,16 @@ async function stubOpenRouter(): Promise<void> {
         }
         if (!url.endsWith("/systemone")) return new Response("{}", { status: 404, headers: json });
         stub.checks.push(body);
+        if (stub.sayDuringCheck) {
+          const input = document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]');
+          const { text: say, key } = stub.sayDuringCheck;
+          delete stub.sayDuringCheck;
+          if (input) input.value = say;
+          input?.dispatchEvent(new Event("input", { bubbles: true }));
+          if (key) input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+          else document.querySelector<HTMLButtonElement>('[data-ac="send"]')?.click();
+          await new Promise((resolve) => window.setTimeout(resolve, 300));
+        }
         if (stub.broken) return new Response('{"error":{"message":"down"}}', { status: 503, headers: json });
         const sure = JSON.stringify((JSON.parse(body) as { state: { pending_call: unknown } }).state.pending_call).includes(args.sure);
         const noul = (value: number): object => ({ type: "noul", noul: value });
@@ -65,6 +77,14 @@ async function breakChecks(): Promise<void> {
     const stub = (window as unknown as StubWindow).autoStub;
     if (stub) stub.broken = true;
   });
+}
+
+/** The user sends this while the next check runs: the check has 2 s, too short to type it from here. */
+async function sendDuringNextCheck(message: string, how: "Enter" | "button"): Promise<void> {
+  await browser.execute((say) => {
+    const stub = (window as unknown as StubWindow).autoStub;
+    if (stub) stub.sayDuringCheck = say;
+  }, { text: message, key: how === "Enter" });
 }
 
 /** Run `steps` with OpenRouter stubbed, and put `fetch` back. */
@@ -258,6 +278,74 @@ export const myRowsWin: Scenario = {
     vault: { created: { "Scenario/AskSure.md": "AskSure" }, changed: { "Scenario/KeepSure.md": "new text" } },
     session: { toolResults: { call_a1: { isError: false }, call_a2: { isError: true }, call_a3: { isError: false }, call_a4: { isError: true } } },
     wire: { requests: 8 },
+  },
+};
+
+export const messageDuringCheck: Scenario = {
+  id: "AUTO-message-during-check",
+  claims: ["APPR-21"],
+  settings: AUTO_ON,
+  vault: {},
+  turns: [write("StoppedSure", "call_m1"), text("I did not save it."), write("QueuedSure", "call_m2"), text("Not saved."), text("Which one then?")],
+  act: async () =>
+    await withOpenRouter(async () => {
+      await pickMode("Auto");
+      await waitForMode("Auto", "the switch");
+      // The check itself is sure, so only the new message can bring the card.
+      await sendDuringNextCheck("wait, not that note", "Enter");
+      const sent = await waitsOnCard("save the plan as StoppedSure", denyApproval, "I did not save it.");
+      // The button queues the message for the next turn. On a phone it is the usual way to send.
+      await sendDuringNextCheck("stop, another note", "button");
+      const queued = await waitsOnCard("save it as QueuedSure", denyApproval, "Which one then?");
+      for (const why of [sent, queued]) must(why === "You wrote a message while Auto checked this.", `the card says ${JSON.stringify(why)}`);
+      must((await checks()).length === 2, `${(await checks()).length} checks for two changes`);
+    }),
+  expect: {
+    vault: {},
+    session: { toolResults: { call_m1: { isError: true }, call_m2: { isError: true } } },
+    wire: { requests: 5, bodyContains: [{ request: 2, text: "wait, not that note" }, { request: 5, text: "stop, another note" }] },
+  },
+};
+
+const story = (content: string, id: string) => tool("write", { path: "Scenario/StorySure.md", content }, { id });
+
+export const ownNote: Scenario = {
+  id: "AUTO-own-note",
+  claims: ["APPR-22"],
+  settings: AUTO_ON,
+  vault: {},
+  turns: [
+    story("Bram ran home. It rained all day.", "call_o1"),
+    text("Saved the story."),
+    story("Bram ran home.", "call_o2"),
+    text("Made it shorter."),
+    story("Bram slept.", "call_o3"),
+    text("Wrote a new one."),
+  ],
+  act: async () =>
+    await withOpenRouter(async () => {
+      await pickMode("Auto");
+      await waitForMode("Auto", "the switch");
+      await runsWithNoCard("write a story in StorySure", "Saved the story.");
+      await runsWithNoCard("make it shorter", "Made it shorter.");
+      // The user adds a line: from here on the note is not only the agent's.
+      await browser.executeObsidian(async ({ app, obsidian }) => {
+        const note = app.vault.getAbstractFileByPath("Scenario/StorySure.md");
+        if (note instanceof obsidian.TFile) await app.vault.append(note, "\nMy own line.");
+      });
+      await runsWithNoCard("write a new one", "Wrote a new one.");
+      const effects = (await checks()).map((body) => (JSON.parse(body) as { state: { pending_call: { effect?: string } } }).state.pending_call.effect);
+      const wanted = [
+        "creates a new note",
+        'replaces a note that the assistant created in this chat and that nobody else has changed; /undo brings the old text back. Text that is no longer in the note: ["It rained all day."]',
+        "replaces the whole content of an existing note",
+      ];
+      must(JSON.stringify(effects) === JSON.stringify(wanted), `the checks say ${JSON.stringify(effects)}`);
+    }),
+  expect: {
+    vault: { created: { "Scenario/StorySure.md": "Bram slept." } },
+    session: { toolResults: { call_o1: { isError: false }, call_o2: { isError: false }, call_o3: { isError: false } } },
+    wire: { requests: 6 },
   },
 };
 
