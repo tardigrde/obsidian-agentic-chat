@@ -114,7 +114,7 @@ await $(".agentic-chat-info").waitForExist();
 ## Gotchas
 
 - Composer delivery is not a slash command. Enter sends or steers, Shift+Enter
-  adds a newline, Queue holds a draft, and Stop then send replaces the turn.
+  adds a newline, Queue holds messages, and Stop then send replaces the turn.
 - A built-in command wins over a skill with the same name. Use `/skill <name>`
   to reach the shadowed skill.
 - Local commands must not hit the network. Assert both the info block and the

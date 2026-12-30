@@ -342,6 +342,14 @@ export class ChatTabs {
     return false;
   }
 
+  /** Put `text` above the draft of `tab`, on screen or parked. */
+  returnText(tab: ChatTab, text: string): void {
+    const active = tab === this.activeTab;
+    const value = [text, active ? this.deps.composerValue() : tab.state.draft].filter((part) => part.trim()).join("\n\n");
+    if (active) this.deps.setComposerValueQuiet(value);
+    else tab.state.draft = value;
+  }
+
   /** Steered text the run never delivered goes back into that tab's composer draft. */
   private restoreUndeliveredSteers(tab: ChatTab): void {
     const texts = tab.service.takeUndeliveredSteers();

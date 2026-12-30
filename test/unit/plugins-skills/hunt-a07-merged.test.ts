@@ -286,8 +286,8 @@ describe("M17: queued message bounces off a report-started turn", () => {
       getSessionSwapState: () => "idle",
     };
     const state = freshChatTabState();
-    state.queuedPromptArmed = true;
-    const input = { value: "queued follow-up" };
+    state.queued = [{ text: "queued follow-up", attachments: [] }];
+    const input = { value: "" };
     const sendPrompt = vi.fn(async () => {});
     const tab = { service: fakeService, state } as unknown as ChatTab;
     const deps = {
@@ -325,8 +325,8 @@ describe("M17: queued message bounces off a report-started turn", () => {
     // It must stay queued for the next flush (after the report turn), not be
     // delivered into the already-starting guard and bounce back to the composer.
     expect(sendPrompt).not.toHaveBeenCalled();
-    expect(state.queuedPromptArmed).toBe(true);
-    expect(input.value).toBe("queued follow-up");
+    expect(state.queued.map((message) => message.text)).toEqual(["queued follow-up"]);
+    expect(input.value).toBe("");
   });
 });
 

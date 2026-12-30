@@ -4,8 +4,8 @@
     "claim": "NONE",
     "bug": "A blocked send drops its text when the user typed during preparation (A01-M1).",
     "path": "src/ui/chat-turn.ts",
-    "old": "setComposerValueQuiet(typed.trim() === \"\" ? text : (restoreUndeliveredText(\"\", [text, typed]) ?? typed));",
-    "new": "setComposerValueQuiet(typed.trim() === \"\" ? text : typed);"
+    "old": "takeBackQueued(tab.state, this.deps.inputEl().value, messages));",
+    "new": "takeBackQueued(tab.state, \"\", messages));"
   },
   {
     "id": "TURN-edit-truncates-blocked",
@@ -196,8 +196,8 @@
     "claim": "NONE",
     "bug": "An edit-resend whose text starts with / runs as a command instead of rewinding and resending (A01-M21).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments, resumeEdit, editToken); return; }\n    if (text === \"#\") {",
-    "new": "    if (text === \"#\") {"
+    "old": "    if (editIndex !== null) await this.editAndResend(",
+    "new": "    if (editIndex !== null && !text.startsWith(\"/\")) await this.editAndResend("
   },
   {
     "id": "TURN-edit-takes-staged-chips",

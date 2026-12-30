@@ -37,12 +37,8 @@ export function holdEditMark(pane: HTMLElement): () => void {
   };
 }
 
-export function renderUserBubble(
-  parent: HTMLElement,
-  host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
-  { text, attachments, editIndex, editText, historyImages }: UserBubble,
-): void {
-  const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
+/** What a user message shows, sent or queued: its attachments, its pictures, its text. */
+export function renderUserContent(el: HTMLElement, app: App, { text, attachments, historyImages }: UserBubble): void {
   const named = attachedWithImages(attachments, historyImages);
   if (named.length > 0) {
     const labels = named.map((entry) =>
@@ -52,8 +48,17 @@ export function renderUserBubble(
     );
     el.createDiv({ cls: "agentic-chat-user-attachments", text: `Attached: ${labels.join(", ")}` });
   }
-  renderUserImageThumbs(el, host.app, attachments, historyImages);
+  renderUserImageThumbs(el, app, attachments, historyImages);
   el.createDiv({ cls: "agentic-chat-user-text", text });
+}
+
+export function renderUserBubble(
+  parent: HTMLElement,
+  host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
+  { text, attachments, editIndex, editText, historyImages }: UserBubble,
+): void {
+  const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
+  renderUserContent(el, host.app, { text, attachments, historyImages });
   // Persisted turns are editable: click to reload the prompt and rewrite it.
   if (editIndex !== undefined) {
     el.addClass("is-editable");

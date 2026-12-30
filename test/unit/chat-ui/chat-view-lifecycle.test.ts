@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import type { ChatTabWorkingState } from "../../../src/ui/chat-tab-state";
 import { chatTab, chatViewHarness } from "../../helpers/chat-view-harness";
 
+/** The members of the composer field that putting a text back uses. */
+const composerInput = () => ({ value: "", style: {} as Record<string, string>, scrollHeight: 0, setSelectionRange: vi.fn() });
+
 describe("ChatView async lifecycle", () => {
   it("clears an armed queued prompt when the session changes", async () => {
     const sendPrompt = vi.fn(async () => {});
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      inputEl: { value: "stale queued draft" },
-      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live", sendPrompt },
+      state: { queued: [{ text: "stale queued draft", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live", getError: () => undefined, sendPrompt },
       activeTabIndex: 0,
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
@@ -20,53 +24,10 @@ describe("ChatView async lifecycle", () => {
     };
 
     view.resetSessionUiState({ queuedPrompt: true });
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(false);
+    expect(view.tabs[0].state.queued).toEqual([]);
 
     await view.flushQueuedPromptIfReady();
     expect(sendPrompt).not.toHaveBeenCalled();
-  });
-
-  it("keeps the queued chip in step with an input event the plugin dispatched itself", () => {
-    const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      chromeOwner: { syncSendAvailability: vi.fn() },
-      composerOwner: { pendingChipPreview: "see @No" },
-      renderChips: vi.fn(),
-    }) as unknown as { renderChips: ReturnType<typeof vi.fn>; reconcileQueuedInput(value: string, event: Event): void };
-
-    // Picking a mention sends a plain Event, which has none of Obsidian's UI event helpers.
-    view.reconcileQueuedInput("see @Note.md ", new Event("input"));
-    expect(view.renderChips).toHaveBeenCalledTimes(1);
-
-    // An IME composition still waits for its last event.
-    view.reconcileQueuedInput("see @Note.md に", Object.assign(new Event("input"), { isComposing: true }));
-    expect(view.renderChips).toHaveBeenCalledTimes(1);
-  });
-
-  it("cancels the queue when the draft text is cleared, and keeps it while text remains", () => {
-    vi.stubGlobal("InputEvent", class {});
-    const typing = { instanceOf: () => false } as unknown as UIEvent;
-    const make = () =>
-      chatViewHarness({
-        state: { queuedPromptArmed: true },
-        chromeOwner: { syncSendAvailability: vi.fn() },
-        composerOwner: { pendingChipPreview: "queued text" },
-        statusEl: { setText: vi.fn() },
-        renderChips: vi.fn(),
-        syncChrome: vi.fn(),
-      }) as unknown as {
-        tabs: { state: ChatTabWorkingState }[];
-        reconcileQueuedInput: (value: string, event: UIEvent) => void;
-      };
-
-    const edited = make();
-    edited.reconcileQueuedInput("queued text, edited", typing);
-    expect(edited.tabs[0].state.queuedPromptArmed).toBe(true);
-
-    const cleared = make();
-    cleared.reconcileQueuedInput("   ", typing);
-    expect(cleared.tabs[0].state.queuedPromptArmed).toBe(false);
-    vi.unstubAllGlobals();
   });
 
   it("propagates a failed delete so the history list can restore the row", async () => {
@@ -79,8 +40,9 @@ describe("ChatView async lifecycle", () => {
         },
       },
       activeTabIndex: 0,
-      state: { queuedPromptArmed: true },
-      inputEl: { value: "" },
+      state: { queued: [{ text: "queued", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
@@ -92,8 +54,9 @@ describe("ChatView async lifecycle", () => {
   it("does not flush a queued prompt while the session swap is not live", async () => {
     const sendPrompt = vi.fn(async () => {});
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      inputEl: { value: "stale queued draft" },
+      state: { queued: [{ text: "stale queued draft", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
       service: {
         isStreaming: () => false, isTurnInFlight: () => false,
         getSessionSwapState: () => "activating",
@@ -110,85 +73,91 @@ describe("ChatView async lifecycle", () => {
     await view.flushQueuedPromptIfReady();
 
     expect(sendPrompt).not.toHaveBeenCalled();
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(true);
+    expect(view.tabs[0].state.queued).toHaveLength(1);
   });
 
   it("flushes the queued prompt once the session swap is live", async () => {
-    const sendPrompt = vi.fn(async () => {});
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      inputEl: { value: "queued draft" },
+      state: { queued: [{ text: "queued draft", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
       service: {
         isStreaming: () => false, isTurnInFlight: () => false,
-        getSessionSwapState: () => "live",
+        getSessionSwapState: () => "live", getError: () => undefined,
       },
       activeTabIndex: 0,
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
-      sendPrompt,
     }) as ChatViewHarness & {
       flushQueuedPromptIfReady: () => Promise<void>;
+      turn: { dispatchPrompt: unknown };
     };
 
+    const dispatchPrompt = vi.fn(async () => {});
+    view.turn.dispatchPrompt = dispatchPrompt;
     await view.flushQueuedPromptIfReady();
 
-    expect(sendPrompt).toHaveBeenCalledWith("queued draft");
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(false);
+    expect(dispatchPrompt).toHaveBeenCalledWith("queued draft", "send", { attachments: [], queued: true });
+    expect(view.tabs[0].state.queued).toEqual([]);
   });
 
   it.each([
     ["/new", "handleSlashCommand", "/new"],
     ["# Prefer short answers", "captureInlineInstruction", "Prefer short answers"],
   ])("routes queued %s like a typed one, not to the model", async (draft, handler, argument) => {
-    const sendPrompt = vi.fn(async () => {});
+    const dispatchPrompt = vi.fn(async () => {});
     const handlers = {
       handleSlashCommand: vi.fn(async () => true),
       captureInlineInstruction: vi.fn(async () => {}),
     };
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      inputEl: { value: draft },
-      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live" },
+      state: { queued: [{ text: draft, attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live", getError: () => undefined },
       activeTabIndex: 0,
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
-      sendPrompt,
       actionsOwner: { handleSlashCommand: handlers.handleSlashCommand },
     }) as { flushQueuedPromptIfReady: () => Promise<void>; turn: Record<string, unknown> };
+    view.turn.dispatchPrompt = dispatchPrompt;
     if (handler === "captureInlineInstruction") view.turn.captureInlineInstruction = handlers.captureInlineInstruction;
 
     await view.flushQueuedPromptIfReady();
 
     expect(handlers[handler as keyof typeof handlers]).toHaveBeenCalledWith(argument);
-    expect(sendPrompt).not.toHaveBeenCalled();
+    expect(dispatchPrompt).not.toHaveBeenCalled();
   });
 
   it("rejects a bare # instead of sending it to the model", async () => {
-    const sendPrompt = vi.fn(async () => {});
+    const dispatchPrompt = vi.fn(async () => {});
     const renderErrorMessage = vi.fn();
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
-      inputEl: { value: "#" },
-      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live" },
+      state: { queued: [{ text: "#", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live", getError: () => undefined },
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
-      sendPrompt,
       renderErrorMessage,
-    }) as { flushQueuedPromptIfReady: () => Promise<void> };
+    }) as { flushQueuedPromptIfReady: () => Promise<void>; turn: { dispatchPrompt: unknown } };
+    view.turn.dispatchPrompt = dispatchPrompt;
 
     await view.flushQueuedPromptIfReady();
 
     expect(renderErrorMessage).toHaveBeenCalledWith("Add instruction text after #.");
-    expect(sendPrompt).not.toHaveBeenCalled();
+    expect(dispatchPrompt).not.toHaveBeenCalled();
   });
 
   it("clears a queued prompt before deleting the active session", async () => {
     const deleteSession = vi.fn(async () => {});
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
+      state: { queued: [{ text: "queued", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
@@ -203,14 +172,16 @@ describe("ChatView async lifecycle", () => {
 
     await view.deleteSessionFromList("sessions/active.jsonl");
 
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(false);
+    expect(view.tabs[0].state.queued).toEqual([]);
     expect(deleteSession).toHaveBeenCalledWith("sessions/active.jsonl");
   });
 
   it("clears a queued prompt before clearing all sessions", async () => {
     const clearSessions = vi.fn(async () => ({ deleted: ["sessions/active.jsonl"], visible: ["sessions/active.jsonl"] }));
     const view = chatViewHarness({
-      state: { queuedPromptArmed: true },
+      state: { queued: [{ text: "queued", attachments: [] }] },
+      inputEl: composerInput(),
+      menu: { hide: vi.fn() },
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),
@@ -222,7 +193,7 @@ describe("ChatView async lifecycle", () => {
 
     await view.clearAllSessions();
 
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(false);
+    expect(view.tabs[0].state.queued).toEqual([]);
     expect(clearSessions).toHaveBeenCalledTimes(1);
   });
 
@@ -242,6 +213,7 @@ describe("ChatView async lifecycle", () => {
       renderOutgoingUserMessage,
       showServiceError: vi.fn(),
       // Restoring the unsent text goes through the composer, which syncs chrome and hides the menu (#579).
+      renderChips: vi.fn(),
       syncChrome: vi.fn(),
       menu: { hide: vi.fn() },
     }) as ChatViewHarness;
@@ -391,6 +363,7 @@ describe("ChatView async lifecycle", () => {
       showServiceError: vi.fn(),
       statusEl: { setText: vi.fn() },
       // Restoring the undelivered steering goes through the composer (#579).
+      renderChips: vi.fn(),
       syncChrome: vi.fn(),
       menu: { hide: vi.fn() },
     }) as ChatViewHarness & {

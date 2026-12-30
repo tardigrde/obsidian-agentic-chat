@@ -13,13 +13,11 @@ import { ERROR_NOTICE_MS, highestUnnotifiedThreshold, type Notifier } from "./no
 import type { TranscriptView } from "./transcript-view";
 
 /** What the round button does now; also the send button's `data-ac-state` test hook. */
-export type SendAction = "send" | "stop" | "queue" | "update";
+export type SendAction = "send" | "stop" | "queue";
 
 export interface ComposerSendInput {
   /** A turn runs in this tab. */
   running: boolean;
-  /** A draft is held to send after the turn. */
-  queued: boolean;
   draftEmpty: boolean;
 }
 
@@ -33,12 +31,11 @@ export interface ComposerSendState {
 /**
  * The composer's one round button, as one table (U3 #12, U4 Stop/Queue):
  *
- * | running | queued | draft | action | enabled | label                       |
- * |---------|--------|-------|--------|---------|-----------------------------|
- * | no      | any    | any   | send   | yes     | Send                        |
- * | yes     | no     | empty | stop   | yes     | Stop (Esc)                  |
- * | yes     | no     | text  | queue  | yes     | Queue: send after this turn |
- * | yes     | yes    | any   | update | yes     | Update the queued message   |
+ * | running | draft | action | enabled | label                       |
+ * |---------|-------|--------|---------|-----------------------------|
+ * | no      | any   | send   | yes     | Send                        |
+ * | yes     | empty | stop   | yes     | Stop (Esc)                  |
+ * | yes     | text  | queue  | yes     | Queue: send after this turn |
  *
  * `stop` shows the Stop button in the same place; Escape in the composer stops
  * too, and Enter while a turn runs steers. Idle Send stays enabled with an
@@ -46,7 +43,6 @@ export interface ComposerSendState {
  */
 export function composerSendState(input: ComposerSendInput): ComposerSendState {
   if (!input.running) return { action: "send", enabled: true, label: "Send", icon: "arrow-up" };
-  if (input.queued) return { action: "update", enabled: true, label: "Update the queued message", icon: "list-plus" };
   if (input.draftEmpty) return { action: "stop", enabled: true, label: "Stop (Esc)", icon: "square" };
   return { action: "queue", enabled: true, label: "Queue: send after this turn", icon: "list-plus" };
 }
@@ -238,7 +234,6 @@ export class ChatChrome {
     const sendButton = this.deps.elements.sendButton();
     const state = composerSendState({
       running: this.running,
-      queued: this.deps.state().queuedPromptArmed,
       draftEmpty: !this.deps.elements.composerInput()?.value.trim(),
     });
     if (sendButton.getAttribute("data-ac-state") !== state.action) {

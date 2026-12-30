@@ -7,14 +7,14 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | ID | Claim | Status | Tests |
 |---|---|---|---|
 | TURN-1 | While a turn runs, Enter sends your text as steering for the active turn. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` |
-| TURN-2 | During a turn, an empty draft shows Stop, and typing turns the same button into Queue. | agreed 2026-12-04 | `test/e2e/specs/chat-timeline.e2e.ts#Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops`, `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn` |
+| TURN-2 | During a turn, an empty draft shows Stop, and typing turns the same button into Queue. | agreed 2026-12-04 | `test/e2e/specs/chat-timeline.e2e.ts#Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops`, `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the queued bubble is sent after the turn` |
 | TURN-3 | If you press Stop and then send a new message, the new turn replaces the stopped one, and the stopped answer is not shown. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn` |
-| TURN-4 | A draft queued during a turn waits until that turn ends, and the edited text is the text sent. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#holds the Queue action until the active turn ends` |
+| TURN-4 | A message queued during a turn shows in the chat as a dashed bubble. Queued messages are sent in order, one turn each, when the turn ends. | agreed 2026-12-30 | `test/e2e/specs/composer-queue.e2e.ts#sends three queued messages in order, one turn each`, `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the queued bubble is sent after the turn` |
 | TURN-5 | A slash command typed during a turn waits: the menu still shows, the command runs when the turn ends, and it is never sent to the model. | agreed 2026-12-14 | `test/e2e/specs/composer-queue.e2e.ts#shows the slash menu while a turn runs, and Enter queues the command with no error`, `test/e2e/specs/composer-queue.e2e.ts#runs a queued slash command as a command and never sends it to the model` |
 | TURN-6 | An `ask_user` question shows its choices; choosing one answers the question and removes the card. | agreed 2026-12-04 | `test/ui/chat-ask-user.test.ts#shows the question and choices, and a choice answers and removes the card` |
 | TURN-8 | Vault images show inline in a reply, and an attached image shows as a thumbnail that opens the image. | agreed 2026-12-04 | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched`, `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn` |
 | TURN-9 | An attached note chip clears from the composer when the message is sent. | agreed 2026-12-04 | `test/e2e/specs/composer-queue.e2e.ts#clears an attached chip when the message is sent` |
-| TURN-10 | Clear the text of a queued draft and the queue is cancelled. | agreed 2026-12-04 | `test/unit/chat-ui/chat-view-lifecycle.test.ts#cancels the queue when the draft text is cleared, and keeps it while text remains` |
+| TURN-10 | The pencil puts a queued message back in the composer, and the X deletes it. After Stop, an error or the spend cap, no queued message is sent and the texts go back to the composer. | agreed 2026-12-30 | `test/e2e/specs/composer-queue.e2e.ts#the pencil puts a queued message back in the composer, and the X deletes it`, `test/e2e/specs/composer-queue.e2e.ts#after Stop, no queued message is sent and the texts go back to the composer`, `test/ui/composer-queue.test.ts#a failed turn gives every queued text back, and says so`, `test/ui/composer-queue.test.ts#the spend cap gives every queued text back` |
 | TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn`, `test/unit/agent/agent-service-approval.test.ts#loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message`, `test/unit/agent/agent-service-spend.test.ts#aborts an in-flight turn once the running turn crosses the spend cap` |
 | TURN-12 | A gateway that rejects `stream_options` still has its tokens counted, so the spend cap sees the turn. | agreed 2026-12-08 | `test/acceptance/provider-contract.test.ts#L2: a gateway that rejects stream_options still reports the tokens, so the spend cap sees the turn` |
 | TURN-13 | An OpenAI-compatible stream with no `finish_reason` ends as a normal answer, not an error. | agreed 2026-12-08 | `test/acceptance/provider-contract.test.ts#L4: a gateway that streams anyway, without finish_reason, gives a normal answer` |
@@ -22,7 +22,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | TURN-15 | If a change did not run because you stopped, denied, or reloaded, the activity headline is not plain green, and it says how many did not run. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#does not show a finished turn as plain green when a write did not run`, `test/ui/denied-and-stopped-calls.test.ts#does not show a plain green headline when a write was stopped, and no Error label` |
 | TURN-16 | A script step shows its summary and tools; open, it shows the source and each call it made. While a script runs, the chat stays usable, and Stop ends it. | agreed 2026-12-21 | `test/ui/step-script.test.ts#shows the summary, the tools, the folded source, and each call`, `test/e2e/specs/codemode-worker.e2e.ts#ends a catastrophic regular expression by terminate while a main-thread timer ticks (P0-2)` |
 | TURN-17 | When you click a sent message, the chat hides what sending would remove and says so. Cancel brings it back. Changed files stay changed. | draft | `test/e2e/specs/composer-paths.e2e.ts#rewind to here hides what sending would remove, and Cancel brings it back (#784)`, `test/ui/rewind-hint.test.ts#says before the send how many later messages go, and Cancel keeps them`, `test/ui/rewind-hint.test.ts#keeps saying what the send removes when a settings save or a mode change redraws the bar`, `test/e2e/specs/chat-timeline.e2e.ts#shows the approval card of a turn that a report starts while a sent message is edited (#784)` |
-| TURN-18 | While a draft is queued, the attach button still opens the note list. | draft | `test/e2e/specs/composer-queue.e2e.ts#the attach button opens the note list while a draft is queued` |
+| TURN-18 | While a message is queued, the attach button still opens the note list. | draft | `test/e2e/specs/composer-queue.e2e.ts#the attach button opens the note list while a message is queued` |
 
 ## Sub-features
 
@@ -31,7 +31,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Inline tool-call step cards, edit diffs, and result rows.
 - Stop the active turn.
 - One composer delivery path: Enter sends or steers, Shift+Enter adds a newline,
-  Queue holds a draft, and Stop then send replaces the turn.
+  Queue holds messages, and Stop then send replaces the turn.
 - Inline `ask_user` question with choices and a free-text answer.
 - Per-turn actions: Copy response, Ask again.
 - Vault images (`![[pic.png]]`, vault-relative `![](path)`) render inline in
@@ -48,8 +48,9 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Type a prompt in the composer and press Enter, or click **Send**, while the
   agent is idle.
 - While the agent responds, Enter steers the active turn and the send button
-  changes to **Queue**. **Queue** holds the draft until the turn ends. **Stop**
-  appears next to it; stop, then send, replaces the turn.
+  changes to **Queue**. **Queue** holds the message as a dashed bubble until
+  the turn ends; its pencil edits it and its X deletes it. **Stop** shows while
+  the composer is empty; stop, then send, replaces the turn.
 - Assistant turns show their actions under the text.
 - `ask_user` renders a question card in the transcript.
 - Click a sent user message to load it back into the composer. Enter resends;
@@ -107,7 +108,7 @@ await browser.waitUntil(async () =>
 | Enter steers after the current model turn | `src/ui/composer-input.ts#resolveComposerAction` | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` | `covered` |
 | Undelivered steering returns to the composer | `src/ui/chat-tabs.ts#restoreUndeliveredSteers` | `test/unit/agent/agent-service-steering.test.ts#clears queued steering when the user stops the active run`, `test/unit/chat-ui/composer-input.test.ts#strips one leading context preamble for retry display` (unit only) | `partial` |
 | Shift+Enter inserts a newline | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/composer-paths.e2e.ts#inserts a newline with Shift+Enter without sending` | `covered` |
-| Queue holds a draft until the turn ends; an empty draft shows Stop in its place (one round button) | `src/ui/chat-chrome.ts#syncSendAvailability` | `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn`; `test/e2e/specs/composer-paths.e2e.ts#holds the Queue action until the active turn ends` | `covered` |
+| Queue holds a message until the turn ends; an empty draft shows Stop in its place (one round button) | `src/ui/chat-chrome.ts#syncSendAvailability` | `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the queued bubble is sent after the turn`; `test/e2e/specs/composer-paths.e2e.ts#holds the Queue action until the active turn ends` | `covered` |
 | A queued send is routed like a typed one: slash command, `# ` instruction, or prompt | `src/ui/chat-turn.ts#deliver` | `test/e2e/specs/composer-queue.e2e.ts#runs a queued slash command as a command and never sends it to the model`; `test/unit/chat-ui/chat-view-lifecycle.test.ts#routes queued %s like a typed one, not to the model` | `covered` |
 | Closing the pane mid-turn saves the stopped turn | `src/agent/agent-service.ts#disposeAfterStop` | `test/ui/chat-sessions.test.ts#U3 #13: closing the view mid-turn records the stopped turn, so the session has no turn without an end` (happy-dom; no real-app close) | `partial` |
 | Stop then send replaces the turn | `src/ui/chat-view.ts#stopActiveTurn` | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn` | `covered` |
@@ -136,6 +137,8 @@ await browser.waitUntil(async () =>
 | Background-tab completion notice | `src/ui/chat-tabs.ts#handleTabEvent` | no committed check | `NONE` |
 | Attached chips clear when the message is sent | `src/ui/chat-turn.ts#dispatchPrompt` | `test/e2e/specs/composer-queue.e2e.ts#clears an attached chip when the message is sent`; `test/ui/composer-attachments.test.ts#puts the chips back when a steered message comes back unsent` | `covered` |
 | A message queued during a queued turn still sends | `src/ui/chat-turn.ts#flushQueuedPromptIfReady` | `test/e2e/specs/composer-queue.e2e.ts#sends a message queued while an earlier queued message runs` | `covered` |
+| Queued messages: bubble, pencil, X, order | `src/ui/queued-messages.ts#MessageQueue` | `test/e2e/specs/composer-queue.e2e.ts#sends three queued messages in order, one turn each`; `test/e2e/specs/composer-queue.e2e.ts#the pencil puts a queued message back in the composer, and the X deletes it` | `covered` |
+| Queued texts come back in the composer after a reload | `src/ui/view-tab-state.ts#SavedTabs` | `test/ui/composer-queue.test.ts#after a reload the queued texts are in the composer, not sent` (happy-dom) | `partial` |
 | Script step row and its call list | `src/ui/step-card.ts#renderScriptRunStep` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stats-script`; `test/e2e/scenarios/codemode.scenario.ts#CODE-off-mid-chat`; `test/ui/step-script.test.ts` | `covered` |
 | Stop ends a frozen script; the composer still types | `src/codemode/script-runner.ts#runScript` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stop-frozen`; `test/e2e/specs/codemode-worker.e2e.ts` | `covered` |
 

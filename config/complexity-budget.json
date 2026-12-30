@@ -8,7 +8,7 @@
     "src/session/session-manager.ts": 869,
     "src/settings-mcp-section.ts": 909,
     "src/tools/subagent-tool.ts": 526,
-    "src/ui/chat-view.ts": 987,
+    "src/ui/chat-view.ts": 977,
     "src/ui/transcript-view.ts": 539
   },
   "mutableState": {

@@ -2,6 +2,7 @@ import type { AgentService } from "../agent/agent-service";
 import { MAX_TABS, type ChatTabs } from "./chat-tabs";
 import { showNotice } from "./notifications";
 import { createViewLifetime, type ViewLifetime } from "./ownership";
+import { takeBackQueued } from "./queued-messages";
 import type { ViewTabState } from "./view-tab-state";
 import {
   parseSlashInput,
@@ -181,7 +182,7 @@ export class ChatActions {
     const background = tabs.allTabs().filter((_tab, index) => index !== tabs.activeIndexValue);
     for (const tab of background) {
       const path = tab.service.getSessionInfo()?.path;
-      if (path && paths.has(path)) tab.state.queuedPromptArmed = false;
+      if (path && paths.has(path)) tab.state.draft = takeBackQueued(tab.state, tab.state.draft);
       try {
         await tab.service.releaseDeletedSession(paths);
       } catch (error) {
@@ -264,6 +265,10 @@ export class ChatActions {
         if (await this.restoreOneTab(tabs, path, opened, lifetime)) opened += 1;
       }
       if (!lifetime.isLive()) return;
+      for (const tab of tabs.allTabs()) {
+        const texts = state.queued?.[tab.service.getSessionInfo()?.path ?? ""];
+        if (texts) tabs.returnText(tab, texts.join("\n\n"));
+      }
       const index = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === state.openTabs[state.activeTab]);
       if (index >= 0) await this.deps.switchToTab(index);
     } finally {

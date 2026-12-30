@@ -112,8 +112,8 @@ describe("slash menu", () => {
     void view.service.sendPrompt("background turn");
     await settle();
     await press("Enter");
-    expect(ui.root.textContent).toContain("Queued. It sends when this turn ends.");
-    expect(composer().value).toContain("/help");
+    expect(ui.$('[data-ac="queued-message"]')?.textContent).toContain("/help");
+    expect(composer().value).toBe("");
     expect(helpShown()).toBe(false);
     await held.release();
     await ui.idle();

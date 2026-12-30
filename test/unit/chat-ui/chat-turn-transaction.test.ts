@@ -19,7 +19,8 @@ interface Opts {
   accept?: boolean;
   blockReason?: () => string | undefined;
   lostProfile?: () => string | undefined;
-  armed?: boolean;
+  queued?: string[];
+  error?: string;
   streaming?: boolean;
   inFlight?: boolean;
   live?: boolean;
@@ -31,7 +32,7 @@ interface Opts {
 
 function harness(opts: Opts = {}) {
   const state = freshChatTabState();
-  state.queuedPromptArmed = opts.armed ?? false;
+  state.queued = (opts.queued ?? []).map((text) => ({ text, attachments: [] }));
   const input = { value: opts.inputValue ?? "" } as unknown as HTMLTextAreaElement & { value: string };
   let accept = opts.accept ?? true;
   let streaming = opts.streaming ?? false;
@@ -48,6 +49,7 @@ function harness(opts: Opts = {}) {
     initialize: opts.initialize ?? (async () => {}),
     getSessionToken: () => 1,
     getSessionSwapState: () => "idle",
+    getError: () => opts.error,
     getMessages: () => opts.messages ?? [],
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
@@ -228,14 +230,10 @@ describe("ChatTurn: a bare @ is never sent", () => {
     expect(h.input.value).toBe("@");
   });
 
-  it("repeated bare @ tokens and a queued drain do not send", async () => {
+  it("repeated bare @ tokens do not send", async () => {
     const repeated = harness({ inputValue: "@ @" });
     await repeated.turn.submit("enter");
     expect(repeated.service.sendPrompt).not.toHaveBeenCalled();
-    const queued = harness({ inputValue: "@" });
-    queued.state.queuedPromptArmed = true;
-    await queued.turn.flushQueuedPromptIfReady();
-    expect(queued.service.sendPrompt).not.toHaveBeenCalled();
   });
 });
 
@@ -402,14 +400,14 @@ describe("ChatTurn: text restored after a blocked send", () => {
 });
 
 describe("ChatTurn: the queued prompt while a send prepares", () => {
-  it("stays armed and sends nothing while a send is still preparing", async () => {
+  it("keeps the queue and sends nothing while a send is still preparing", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const h = harness({ inputValue: "first", initialize: () => gate, armed: true });
+    const h = harness({ inputValue: "first", initialize: () => gate, queued: ["second"] });
     const pending = h.turn.submit("enter");
     await Promise.resolve();
     await h.turn.flushQueuedPromptIfReady();
-    expect(h.state.queuedPromptArmed).toBe(true);
+    expect(h.state.queued).toHaveLength(1);
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
     release();
     await pending;
@@ -609,10 +607,10 @@ describe("ChatTurn: a Stop during preparation", () => {
   });
 
   it("does not flush a queued prompt while a turn is still preparing", async () => {
-    const h = harness({ inputValue: "queued text", armed: true, inFlight: true });
+    const h = harness({ queued: ["queued text"], inFlight: true });
     await h.turn.flushQueuedPromptIfReady();
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
-    expect(h.state.queuedPromptArmed).toBe(true);
+    expect(h.state.queued).toHaveLength(1);
     h.setInFlight(false);
     await h.turn.flushQueuedPromptIfReady();
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);

@@ -24,10 +24,11 @@ import {
   isTextContextAttachment,
   type ContextAttachment,
 } from "./context-attachments";
-import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
+import { renderContextChips } from "./context-chip-renderer";
 import { parseDroppedVaultPaths } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
+import { MessageQueue } from "./queued-messages";
 import { visibleCommands } from "./commands";
 import { messageText } from "../agent/message-content";
 import { EditChips } from "./edit-attachments";
@@ -48,11 +49,15 @@ export interface ChatComposerDeps {
   inputEl: () => HTMLTextAreaElement;
   menu: () => AutocompleteMenu;
   chipsEl: () => HTMLElement;
+  messagesEl: () => HTMLElement;
   statusEl: () => HTMLElement;
   activeNotePath: () => string | null;
   setActiveNotePath: (path: string | null) => void;
   renderChips: () => void;
   syncChrome: () => void;
+  /** The queue may have changed: keep the saved layout in step. */
+  onQueueDrawn: () => void;
+  scrollToBottom: (options?: { force?: boolean }) => void;
 }
 
 /** How long the "can't read images" notice shows; repeats inside it are dropped. */
@@ -60,7 +65,7 @@ const NO_IMAGES_NOTICE_MS = 5000;
 
 /**
  * Owns composer editing, history recall, autocomplete, attachments, drop
- * handling, and the queued prompt. The view owns the DOM nodes; this class
+ * handling, and the queued messages. The view owns the DOM nodes; this class
  * owns the state and rules that drive them.
  */
 export class ChatComposer {
@@ -68,12 +73,24 @@ export class ChatComposer {
   private activeQuery: AcQuery | null = null;
   private mentionCache: MentionCandidate[] | null = null;
   private autocompleteTimer: number | null = null;
-  private pendingChipPreviewValue: string | null = null;
   private editingEl: HTMLElement | null = null;
   private readonly promptEdit = new PromptEditState();
   private editChips = new EditChips();
+  readonly queue: MessageQueue;
 
-  constructor(private readonly deps: ChatComposerDeps) {}
+  constructor(private readonly deps: ChatComposerDeps) {
+    this.queue = new MessageQueue({
+      app: deps.app,
+      state: deps.state,
+      messagesEl: deps.messagesEl,
+      inputEl: deps.inputEl,
+      setComposerValueQuiet: (value) => this.setComposerValueQuiet(value),
+      renderChips: deps.renderChips,
+      pushHistory: (text) => this.pushHistory(text),
+      scrollToBottom: deps.scrollToBottom,
+      onDrawn: deps.onQueueDrawn,
+    });
+  }
 
   get editIndex(): number | null {
     return this.promptEdit.index;
@@ -81,10 +98,6 @@ export class ChatComposer {
 
   get isEditing(): boolean {
     return this.promptEdit.isEditing;
-  }
-
-  get pendingChipPreview(): string | null {
-    return this.pendingChipPreviewValue;
   }
 
   /** Drop the cached mention list after the vault's file set changes. */
@@ -321,7 +334,6 @@ export class ChatComposer {
     if (!result.handled) return false;
     if (result.value !== undefined) {
       this.setComposerValueQuiet(result.value);
-      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();
     }
     return true;
   }
@@ -399,15 +411,7 @@ export class ChatComposer {
         },
       },
     );
-    if (state.queuedPromptArmed) {
-      const text = this.deps.inputEl().value.trim();
-      if (text) {
-        renderPendingQueueChip(this.deps.chipsEl(), { text }, { cancel: () => this.cancelQueuedPrompt() });
-      }
-      this.pendingChipPreviewValue = text || null;
-    } else {
-      this.pendingChipPreviewValue = null;
-    }
+    this.queue.render();
   }
 
   /**
@@ -474,25 +478,11 @@ export class ChatComposer {
   }
 
   queueComposerPrompt(): void {
-    this.deps.state().queuedPromptArmed = true;
-    this.deps.statusEl().setText("Queued. It sends when this turn ends.");
-    this.deps.renderChips();
-    this.deps.syncChrome();
+    this.queue.add();
   }
 
-  /** Un-arm a queued prompt, keeping the draft in the composer for editing. */
-  cancelQueuedPrompt(): void {
-    if (!this.deps.state().queuedPromptArmed) return;
-    this.clearQueuedPrompt();
-    this.deps.inputEl().focus();
-  }
-
-  /** Drop the queued state without moving focus (session changes keep the draft). */
+  /** Send nothing more: every queued text goes back to the composer, without moving focus. */
   clearQueuedPrompt(): void {
-    if (!this.deps.state().queuedPromptArmed) return;
-    this.deps.state().queuedPromptArmed = false;
-    this.deps.statusEl().setText("");
-    this.deps.renderChips();
-    this.deps.syncChrome();
+    this.queue.giveBack();
   }
 }

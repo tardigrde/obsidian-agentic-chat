@@ -9,6 +9,7 @@ import {
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "../../../src/agent/conversation";
 import type { SessionInfo } from "../../../src/session/session-manager";
 import { ChatActions, type ChatActionsDeps } from "../../../src/ui/chat-actions";
+import { freshChatTabState } from "../../../src/ui/chat-tab-state";
 
 function userMessage(text: string): AgentMessage {
   return { role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage;
@@ -751,7 +752,7 @@ function backgroundTab(sessions: GatedSessionRuntime) {
     releaseDeletedSession: (paths: ReadonlySet<string>) => actions.releaseDeletedSession(paths),
     loadSession: (path: string) => actions.loadSession(path),
   };
-  return { actions, tab: { service, state: { queuedPromptArmed: false } } };
+  return { actions, tab: { service, state: freshChatTabState() } };
 }
 
 function chatActionsWith(options: {

@@ -100,38 +100,34 @@ export const imagesInlineAndAttached: Scenario = {
   },
 };
 
-export const clearingQueuedDraftCancels: Scenario = {
-  id: "TURN-clear-queued-draft-cancels",
+export const deletingQueuedMessageCancels: Scenario = {
+  id: "TURN-delete-queued-message-cancels",
   claims: ["TURN-10"],
   vault: {},
-  turns: [held(text("First answer.")), text("The cleared draft must not run.")],
+  turns: [held(text("First answer.")), text("The deleted message must not run.")],
   act: async (gateway) => {
     await sendPrompt("first question");
     await gateway.waitForRequests(1);
     const input = await browser.$('[data-ac="composer-input"]');
     await input.click();
-    await input.setValue("queued draft to clear");
+    await input.setValue("queued message to delete");
     await browser.waitUntil(async () => (await browser.$('[data-ac="send"]').getAttribute("data-ac-state")) === "queue", {
       timeout: 5_000,
       timeoutMsg: "the send button never became Queue while the turn ran",
     });
     await (await browser.$('[data-ac="send"]')).click();
-    await (await browser.$(".agentic-chat-chip.is-pending")).waitForDisplayed({ timeout: 5_000, timeoutMsg: "the queued draft never showed as a chip" });
-    // The user clears the text with the keyboard: the queued draft is cancelled, not sent at turn end.
-    await input.click();
-    // Select all without a shortcut: Ctrl+A only moves to the line start on macOS.
-    await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.select());
-    await browser.keys("Backspace");
-    await (await browser.$(".agentic-chat-chip.is-pending")).waitForExist({ reverse: true, timeout: 5_000, timeoutMsg: "the queue chip stayed after the draft was cleared" });
+    await (await browser.$('[data-ac="queued-message"]')).waitForDisplayed({ timeout: 5_000, timeoutMsg: "the queued message never showed as a bubble" });
+    await (await browser.$('[data-ac="queued-delete"]')).click();
+    await (await browser.$('[data-ac="queued-message"]')).waitForExist({ reverse: true, timeout: 5_000, timeoutMsg: "the bubble stayed after the X" });
     gateway.release();
     await waitForTranscript("First answer.", 30_000);
   },
   expect: {
     sees: ["First answer."],
-    notSees: ["queued draft to clear", "The cleared draft must not run."],
+    notSees: ["queued message to delete", "The deleted message must not run."],
     vault: {},
     session: { roles: ["user", "assistant"] },
-    // One request only: the cancelled draft never started a second turn.
+    // One request only: the deleted message never started a second turn.
     wire: { requests: 1 },
   },
 };

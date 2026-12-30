@@ -30,7 +30,7 @@ function holds(): { wait: () => Promise<void>; release: () => Promise<void> } {
 
 const userBubbles = () => ui.$$('[data-ac="user-message"]').map((el) => el.textContent ?? "");
 const composer = () => ui.$<HTMLTextAreaElement>('[data-ac="composer-input"]') as HTMLTextAreaElement;
-const attachmentChips = () => ui.$$(".agentic-chat-chip:not(.is-pending):not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
+const attachmentChips = () => ui.$$(".agentic-chat-chip:not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
 
 async function attachNote(path = "Notes/Seed.md"): Promise<void> {
   await seedFile(ui.app, path, "seed body");
@@ -69,7 +69,7 @@ describe("attachments after a send", () => {
     await ui.send("first");
     await attachNote();
     await ui.queue("queued");
-    expect(attachmentChips()).toHaveLength(1);
+    expect(attachmentChips()).toEqual([]);
     await held.release();
     await ui.idle();
     expect(attachmentChips()).toEqual([]);

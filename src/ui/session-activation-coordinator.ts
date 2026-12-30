@@ -1,11 +1,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ChatTabStateReset } from "./chat-tab-state";
 
-/** Tab-state resets plus the view-only pieces (edit mode, live bubble, queue chip). */
+/** Tab-state resets plus the view-only pieces (edit mode, live bubble, queue). */
 export interface SessionUiResetOptions extends ChatTabStateReset {
   editing?: boolean;
   bubble?: boolean;
-  /** Disarm a queued prompt so it cannot fire into the new session. */
+  /** Give the queued messages back so none is sent into the new session. */
   queuedPrompt?: boolean;
 }
 
@@ -116,8 +116,8 @@ export class SessionActivationCoordinator {
 
   async startNewConversation(startSession: () => Promise<void>): Promise<void> {
     const token = this.capture();
-    // Disarm before the swap starts so a swap-time change notification cannot
-    // flush the old draft into the new session.
+    // Empty the queue before the swap starts so a swap-time change notification
+    // cannot send a queued message into the new session.
     this.options.resetUiState({ queuedPrompt: true });
     this.options.setMuteNotifications(true);
     let started = false;

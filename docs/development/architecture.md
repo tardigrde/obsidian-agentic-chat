@@ -164,7 +164,8 @@ dependencies through a constructor interface, so none imports `chat-view.ts`.
 | Owner | State | File |
 |---|---|---|
 | `ChatTabs` | Tabs, active index, parked drafts, tab strip | `src/ui/chat-tabs.ts` |
-| `ChatComposer` | Autocomplete query, mention cache, edit target, attachments, queue | `src/ui/composer-controller.ts` |
+| `ChatComposer` | Autocomplete query, mention cache, edit target, attachments | `src/ui/composer-controller.ts` |
+| `MessageQueue` | The queued messages of the tab on screen: bubbles, pencil, X, giving texts back | `src/ui/queued-messages.ts` |
 | `ChatChrome` | Notifier, model pill, context ring, running state | `src/ui/chat-chrome.ts` |
 | `ChatTurn` | Submit, staged context, send/steer, retry, edit-and-resend, event switch | `src/ui/chat-turn.ts` |
 | `ChatActions` | Slash dispatch, shared session and model actions | `src/ui/chat-actions.ts` |
