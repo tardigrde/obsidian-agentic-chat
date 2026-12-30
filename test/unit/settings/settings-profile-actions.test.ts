@@ -59,7 +59,7 @@ const settle = async () => { for (let i = 0; i < 10; i += 1) await Promise.resol
 describe("a profile picked while a save runs stays shown (#806 review)", () => {
   it.each(["Duplicate", "Add profile", "Delete"])("%s", async (action) => {
     const page = open();
-    buttons(page, action === "Add profile" ? "Edit profile" : "Manage profile").get(action)?.();
+    buttons(page, action === "Add profile" ? "Profile" : "Copy or delete").get(action)?.();
     if (action === "Add profile") modals.pick?.("ollama");
     await settle();
     // The new or fallback profile is shown at once; the user then picks another one.

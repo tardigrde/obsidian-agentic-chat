@@ -58,6 +58,8 @@ const CREDENTIAL_NAME = /auth|token|key|secret|pass|pwd|cookie|session|cred|sig|
 const SKIPPED_SECTIONS: ReadonlySet<string> = new Set(["Tools", "Debug"]);
 /** The session file is in the plugin folder, which no tool can read; its name or id says nothing about a problem. */
 const SKIPPED_ROWS: ReadonlySet<string> = new Set(["Session", "File"]);
+/** `(none)` would say that no request failed. */
+const REPLACED_ROWS: Readonly<Record<string, string>> = { "Last error": "not shown here" };
 
 function collapseRelativeSegments(path: string): string {
   const segments: string[] = [];
@@ -253,6 +255,7 @@ function forModel(input: DoctorInput, plugins: LoadedPlugin[], mcpServers: McpSe
     subagentCostUsd: input.subagentCostUsd,
     priceUnknown: input.priceUnknown,
     hasApiKey: input.hasApiKey,
+    webSearchWithoutKey: input.webSearchWithoutKey,
     builtinSkillNames: input.builtinSkillNames,
     deprecations: input.deprecations?.map((entry) => ({
       id: entry.id,
@@ -287,7 +290,7 @@ export function doctorReportForModel(input: DoctorInput, options: DoctorForModel
   const servers = projectServers(input.diagnostics.resources.mcpServers, hiddenServerIds, sanitize);
   const report = buildDoctorReport(forModel(input, plugins, servers, sanitize));
   const rows = (entries: ReadonlyArray<[string, string]>): string[] =>
-    entries.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")).map(([key, text]) => `- ${key}: ${text}`);
+    entries.filter(([key]) => !SKIPPED_ROWS.has(key) && !key.startsWith("MCP tools: ")).map(([key, text]) => `- ${key}: ${REPLACED_ROWS[key] ?? text}`);
 
   const lines = [
     report.problems.length === 0 ? "Status: no problems found." : `Status: ${report.problems.length} problem(s).`,

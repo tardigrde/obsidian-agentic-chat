@@ -4,7 +4,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { composeContext } from "../../src/agent/prompt-context";
 import { replayErrorTurn, replayMixedTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
 import { SubagentRegistry } from "../../src/tools/subagent-tool";
-import { stepRowParts } from "../../src/ui/activity-summary";
+import { stepRowParts } from "../../src/agent/step-row";
 import { formatCallBody } from "../../src/ui/format";
 import { TranscriptView, type TranscriptViewHost } from "../../src/ui/transcript-view";
 import { formatTextSlice, sliceTextByLines } from "../../src/vault/truncate";

@@ -182,7 +182,7 @@ export class ChatTurn {
       return;
     }
     if (text.startsWith("/") && (await this.deps.handleSlashCommand(text))) return;
-    if (queued) await this.dispatchPrompt(text, "send", { attachments: queued.attachments, queued: true });
+    if (queued) await this.dispatchPrompt(text, "send", { attachments: queued.attachments, queued });
     else await this.deps.sendPrompt(text);
   }
 
@@ -315,8 +315,9 @@ export class ChatTurn {
   }
 
   /** The context of one send: the tab's chips, or the ones an edit brought, or none. */
-  private stageFor(tab: ChatTab, options: { withChips?: boolean; attachments?: ContextAttachment[] }): StagedPromptContext {
-    const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
+  private stageFor(tab: ChatTab, options: { withChips?: boolean; attachments?: ContextAttachment[]; queued?: QueuedMessage }): StagedPromptContext {
+    const noted = options.queued?.activeNote;
+    const staged = stagePromptContext(tab.state, noted === undefined ? this.deps.effectiveActiveNote() : noted);
     if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
     return staged;
   }
@@ -326,7 +327,7 @@ export class ChatTurn {
    * turn ("steer"): stage context from the active tab, build the prompt (the
    * dedupe reads the session's own messages), and hand it to the service.
    */
-  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[]; queued?: boolean; rewind?: { index: number; done: boolean; token?: number } } = {}): Promise<void> {
+  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[]; queued?: QueuedMessage; rewind?: { index: number; done: boolean; token?: number } } = {}): Promise<void> {
     const tab = options.tab ?? this.deps.activeTab();
     const service = tab.service;
     const endPreparing = service.beginPreparingUserInput?.() ?? (() => undefined);

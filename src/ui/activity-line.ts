@@ -3,13 +3,13 @@ import { isDeclinedRecord, type ApprovalRecord } from "../agent/approval-outcome
 import { isDeniedOrStoppedResult } from "../agent/denied-results";
 import { renderStatusIcon, type ActivityState } from "./status-icon";
 import { APPROVAL_RECORD_TEXT, syncRowState, syncStepResult, type StepResult } from "./step-result";
-import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { SUBAGENT_TOOL_NAME, type SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
-import { failedCount, runningLabel, stepRowParts, summarizeSteps, type StepStatus } from "./activity-summary";
+import { failedCount, runningLabel, summarizeSteps, type StepStatus } from "./activity-summary";
+import { stepRowParts } from "../agent/step-row";
 import { renderAskUserStep, renderCallSection, renderScriptRunStep } from "./step-card";
 import { SubagentChildView, subagentChildren, type SubagentReportTarget } from "./subagent-tree";
-import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
 import { ReasoningEntry } from "./reasoning-entry";
 import { wireFullTextReveal } from "./path-reveal";
@@ -366,7 +366,7 @@ export class ActivityLine {
     this.refresh();
   }
 
-  /** The request behind this segment is being retried ("Server error (503), retry 1 of 2"). */
+  /** The request behind this segment is being retried ("Server error (503), retry 1 of 3"). */
   setNotice(notice: string | undefined): void {
     this.notice = notice;
     this.refresh();

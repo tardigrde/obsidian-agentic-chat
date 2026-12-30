@@ -8,7 +8,7 @@ import type { UndoEntry } from "./undo";
  * records them (#438). The recorder re-exports them for its callers.
  */
 
-export type ActionAuditCategory = "turn" | "tool_call" | "approval" | "checkpoint" | "compaction";
+export type ActionAuditCategory = "turn" | "cost" | "tool_call" | "approval" | "checkpoint" | "compaction";
 export type ActionAuditDecision = "requested" | "approved" | "denied" | "auto-approved";
 export type ActionAuditEgressKind = "web" | "mcp";
 
@@ -24,6 +24,22 @@ export interface ActionAuditTurnEvent extends ActionAuditEventBase {
   provider?: string;
   modelId?: string;
   thinkingLevel?: ThinkingChoice;
+  /** On `agent_end`, why the turn did not finish. A Retry removes the failed reply, but not this. Not set for a finished turn, or in an older file. */
+  ended?: ActionAuditTurnStop;
+}
+
+export interface ActionAuditTurnStop {
+  cause: "error" | "spend_cap" | "stopped" | "chat_closed";
+  /** The error text as the chat shows it, redacted. */
+  message?: string;
+}
+
+/** The chat's cost passed the "Cost alert" setting, and the user saw a notice. */
+export interface ActionAuditCostEvent extends ActionAuditEventBase {
+  category: "cost";
+  action: "alert";
+  costUsd: number;
+  alertUsd: number;
 }
 
 export interface ActionAuditToolCallEvent extends ActionAuditEventBase {
@@ -99,6 +115,7 @@ export interface ActionAuditCompactionEvent extends ActionAuditEventBase {
 
 export type ActionAuditEvent =
   | ActionAuditTurnEvent
+  | ActionAuditCostEvent
   | ActionAuditToolCallEvent
   | ActionAuditApprovalEvent
   | ActionAuditCheckpointEvent

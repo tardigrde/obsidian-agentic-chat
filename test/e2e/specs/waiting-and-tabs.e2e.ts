@@ -58,7 +58,7 @@ describe("waiting, not-run changes, and tabs", function () {
     await gateway.waitForRequests(2, { timeoutMs: 20_000 });
 
     await expectUserSees(`${ACTIVITY} .agentic-chat-activity-state`);
-    await expect($(`${ACTIVITY} .agentic-chat-activity-state`)).toHaveText("· Server error (503), retry 1 of 2");
+    await expect($(`${ACTIVITY} .agentic-chat-activity-state`)).toHaveText("· Server error (503), retry 1 of 3");
     await expectUserSees(`${ACTIVITY} .agentic-chat-activity-time`);
 
     gateway.release();

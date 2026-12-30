@@ -34,7 +34,7 @@ describe("ChatView tabs", () => {
     view.queueComposerPrompt();
     view.pushAttachment("Notes/B.md");
 
-    expect(view.tabs[0].state.queued).toEqual([{ text: "queued", attachments: ["Notes/A.md"] }]);
+    expect(view.tabs[0].state.queued).toEqual([{ text: "queued", attachments: ["Notes/A.md"], activeNote: null }]);
     expect(view.tabs[0].state.attachments).toEqual(["Notes/B.md"]);
     expect(view.tabs[1].state.queued).toEqual([]);
     expect(view.tabs[1].state.attachments).toEqual([]);

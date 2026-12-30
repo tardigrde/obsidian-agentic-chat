@@ -97,6 +97,55 @@ describe("session export", () => {
     expect(md).not.toContain("- `read` (error)");
   });
 
+  it("writes one Assistant section per turn, in the order things happened, and each step names its target", () => {
+    const reply = (...content: unknown[]): AgentMessage => ({ role: "assistant", content }) as unknown as AgentMessage;
+    const say = (text: string) => ({ type: "text", text });
+    const call = (id: string, name: string, args: Record<string, unknown>) => ({ type: "toolCall", id, name, arguments: args });
+    const md = sessionToMarkdown(
+      [
+        user("Tidy up"),
+        reply(say("First I look."), call("1", "read", { path: "Projects/Plan.md" })),
+        toolResult("1", false),
+        reply(call("2", "vault_inspect", { action: "search", query: "#todo [[Plan]]" }), call("3", "run_script", { summary: "Count open tasks", code: "secret-code" })),
+        toolResult("2", false),
+        toolResult("3", true),
+        reply(call("4", "mcp__notion__search", { query: "x" }), say("Between."), call("5", "rename", { path: "A.md", newPath: "B.md" })),
+        toolResult("4", false),
+        toolResult("5", false),
+        reply(say("All done.")),
+        user("Thanks"),
+        reply(say("Welcome.")),
+      ],
+      info,
+    );
+    expect(md.slice(md.indexOf("## You"))).toBe(
+      [
+        "## You", "", "Tidy up", "",
+        "## Assistant", "", "First I look.", "",
+        "- `read`: `Projects/Plan`",
+        // As code, so that the exported note adds no tag and no link.
+        "- `vault_inspect`: `#todo [[Plan]]`",
+        "- `run_script` (error): `Count open tasks`",
+        "- `mcp__notion__search`", "",
+        "Between.", "",
+        "- `rename`: `A → B`", "",
+        "All done.", "",
+        "## You", "", "Thanks", "",
+        "## Assistant", "", "Welcome.", "",
+      ].join("\n"),
+    );
+  });
+
+  it("marks a turn as failed by its last reply, and cuts a long target", () => {
+    const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "503" } as unknown as AgentMessage;
+    const long = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "web_search", arguments: { query: "q".repeat(500) } }] } as unknown as AgentMessage;
+    const md = sessionToMarkdown([user("Go"), long, toolResult("1", false), failed], info);
+    expect(md.match(/^## .*$/gm)).toEqual(["## You", "## Assistant (error)"]);
+    expect(md).toContain(`\`${"q".repeat(199)}…\``);
+    expect(md).toContain("Error: 503");
+    expect(sessionToMarkdown([user("Go"), failed, assistant("Fine now")], info)).toContain("## Assistant\n");
+  });
+
   it("keeps a failed empty assistant turn in the export", () => {
     const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 1 } as unknown as AgentMessage;
     const md = sessionToMarkdown([user("hi"), failed], info);

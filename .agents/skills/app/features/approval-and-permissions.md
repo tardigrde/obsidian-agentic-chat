@@ -25,6 +25,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | APPR-17 | With Auto mode on, a change that I clearly asked for runs with no card, and its step says "Allowed by Auto". If Auto is not sure, or cannot check, I get the card, and it says why. | agreed 2026-12-23 | `test/e2e/specs/auto-mode.e2e.ts#a change the check is sure of runs with no card, and its step says so`, `test/e2e/specs/auto-mode.e2e.ts#a change it is not sure of waits on a card that says why`, `test/ui/auto-mode.test.ts#shows normal cards when the check fails, with one notice after three` |
 | APPR-18 | In Auto, what I set wins: a tool set to Ask always shows its card, Deny blocks, Allow runs, and a recursive delete asks. | agreed 2026-12-23 | `test/e2e/specs/auto-mode.e2e.ts#a tool set to Ask shows its card with no check`, `test/unit/agent/auto-gate.test.ts#what the user set wins with no check, and a recursive delete asks` |
 | APPR-19 | The first switch to Auto tells me what is sent and to whom. The text of notes the agent read is not sent. | agreed 2026-12-23 | `test/e2e/specs/auto-mode.e2e.ts#the first switch says what Auto sends, and then the control shows Auto`, `test/unit/agent/auto-mode.test.ts#keeps note text, earlier edits, search lines and MCP results out` |
+| APPR-20 | A property change that would change nothing shows no approval card. | draft | `test/unit/agent/tool-precheck.test.ts#set_properties with the values the note has already shows no card and says so; any real change asks` |
 
 ## Sub-features
 

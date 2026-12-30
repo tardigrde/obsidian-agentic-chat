@@ -22,8 +22,8 @@ describe("retry notice", () => {
     // The scripted model skips the retry engine, so drive what the engine calls.
     const service = (ui.view as unknown as { service: AgentService }).service;
     const report = (notice: string | undefined) => (service as unknown as { streams: { onRetryStatus: (value: string | undefined) => void } }).streams.onRetryStatus(notice);
-    report("Server error (503), retry 1 of 2");
-    expect(ui.$(".agentic-chat-activity-state")?.textContent).toBe("· Server error (503), retry 1 of 2");
+    report("Server error (503), retry 1 of 3");
+    expect(ui.$(".agentic-chat-activity-state")?.textContent).toBe("· Server error (503), retry 1 of 3");
     report(undefined);
     expect(ui.$(".agentic-chat-activity-state")?.textContent).toBe("");
     release();

@@ -2191,8 +2191,8 @@
     "claim": "NONE",
     "bug": "Session export drops the provider error message of a failed assistant turn (A03-M15).",
     "path": "src/session/export.ts",
-    "old": "  if (error) lines.push(`Error: ${error}`, \"\");\n",
-    "new": "  if (false && error) lines.push(`Error: ${error}`, \"\");\n",
+    "old": "  if (error) addText(`Error: ${error}`);",
+    "new": "  if (false && error) addText(`Error: ${error}`);",
     "fix": "5e3cda0e (P4)"
   },
   {
@@ -4597,5 +4597,68 @@
     "path": "src/agent/message-content.ts",
     "old": " && !(map.has(message.toolCallId) && isHealedResult(message))",
     "new": ""
+  },
+  {
+    "id": "SESS-turn-end-reason-lost",
+    "claim": "TURN-19",
+    "fix": "follow-up to #872",
+    "bug": "after Retry nothing in the session file said why the turn before it had failed.",
+    "path": "src/agent/action-audit-log.ts",
+    "old": "      ...(ended ? { ended:",
+    "new": "      ...(ended && !ended ? { ended:"
+  },
+  {
+    "id": "SESS-closed-chat-says-aborted",
+    "claim": "SESS-15",
+    "fix": "follow-up to #872",
+    "bug": "a chat closed while it worked showed \"Request aborted\" when it opened again.",
+    "path": "src/agent/cap-stop.ts",
+    "old": "    else if (this.closing) message.errorMessage = CHAT_CLOSED_MESSAGE;",
+    "new": ""
+  },
+  {
+    "id": "TURN-busy-provider-short-waits",
+    "claim": "TURN-20",
+    "fix": "follow-up to #872",
+    "bug": "a busy provider got two retries within about 1.5 seconds, so the turn failed while the load was still there.",
+    "path": "src/agent/error-classifier.ts",
+    "old": "if (maxRetries <= 0 || !isProviderBusy(classified))",
+    "new": "if (maxRetries <= 0 || classified)"
+  },
+  {
+    "id": "CMD-doctor-cap-says-switch-model",
+    "claim": "CMD-20",
+    "fix": "follow-up to #872",
+    "bug": "/doctor told the user to switch the model after a spend cap stop.",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  if (!isCostCapError(error)) return",
+    "new": "  if (error) return"
+  },
+  {
+    "id": "CMD-export-section-per-reply",
+    "claim": "CMD-21",
+    "fix": "follow-up to #872",
+    "bug": "/export wrote a new Assistant heading for each model reply, so one answer became many sections.",
+    "path": "src/session/export.ts",
+    "old": "      turn ??= {",
+    "new": "      endTurn();\n      turn = {"
+  },
+  {
+    "id": "APPR-card-for-same-properties",
+    "claim": "APPR-20",
+    "fix": "follow-up to #872",
+    "bug": "a property change that changes nothing asked for approval.",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "return unchanged ?",
+    "new": "return unchanged && !unchanged ?"
+  },
+  {
+    "id": "TURN-queued-message-other-active-note",
+    "claim": "TURN-4",
+    "fix": "follow-up to #874",
+    "bug": "a queued message named the note that was open when it was sent, not the one it was written about.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "noted === undefined ?",
+    "new": "noted === undefined || noted ?"
   }
 ]

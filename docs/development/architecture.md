@@ -20,7 +20,9 @@ runtimes; the runtimes call `AgentSessionActions` for live-session changes. Only
 `AgentSessionActions` calls the mutating methods of `AgentConversation`, and only
 `AgentConversation` moves the pointer and rewrites the transcript. The recorders
 (`session-event-recorder.ts`, `file-checkpoints.ts`, `action-audit-log.ts`) and
-`agent-service.ts` append through `ObsidianSessionManager`.
+`agent-service.ts` append through `ObsidianSessionManager`. The `agent_end` audit
+event holds `ended`, the reason a turn did not finish, and a `cost` event holds a
+cost alert: a rewrite keeps both, so a Retry does not lose them.
 
 ## Layering
 

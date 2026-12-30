@@ -876,6 +876,7 @@ export class AgentService {
   }
   private async disposeAfterStop(): Promise<void> {
     if (this.conversation.isDisposed) return;
+    this.capStop.markClosing();
     this.compaction.abort();
     // A child belongs to its tab's agent: closing the tab stops it (its row says why after a reload).
     this.subagents.registry.abortAll("Stopped: the chat was closed or reloaded before it finished.");
@@ -940,13 +941,8 @@ export class AgentService {
     // A call that ended without executing must not leave its write preview (SON-5).
     if (event.type === "tool_execution_end") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);
     if (event.type === "agent_end") this.queuedMessages = [];
-    if (event.type === "agent_start") this.capStop.reset();
-    if (event.type === "turn_start") this.capStop.noteTurnStart();
-    if (event.type === "message_end") {
-      this.queuedMessages = this.queuedMessages.filter(({ message }) => message !== event.message);
-      this.capStop.noteMessageEnd(event.message);
-      this.capStop.stripAbortError(event.message);
-    }
+    if (event.type === "message_end") this.queuedMessages = this.queuedMessages.filter(({ message }) => message !== event.message);
+    this.capStop.noteEvent(event);
     // Money counts once, as the message ends, also when its session write fails: the provider was paid.
     settleMessageUsage(event, this.sessionState);
     if (event.type === "message_end" && event.message.role === "assistant") {
@@ -969,7 +965,7 @@ export class AgentService {
         }
         return recovered;
       },
-      recordAuditEvent: (agentEvent) => this.actionAudit.recordAgentEvent(agentEvent),
+      recordAuditEvent: (agentEvent) => this.actionAudit.recordAgentEvent(agentEvent, this.capStop.endedBy(agentEvent)),
       enforceSpendCap: () => this.enforceSpendCap(),
       setError: (error) => this.sessionState.setError(error),
       emitEvent: (agentEvent) => this.listeners.emitEvent(agentEvent),
@@ -978,6 +974,8 @@ export class AgentService {
       notifyChange: () => this.notifyChange(),
     });
   }
+
+  recordCostAlert(costUsd: number, alertUsd: number): void { void this.actionAudit.recordCostAlert(costUsd, alertUsd).catch(() => undefined); } // best effort, like the notice
 
   private recordSpend(usd: number): void { recordSpendUsd(this.getSettings(), this.persistSettings, usd); }
 
@@ -997,7 +995,7 @@ export class AgentService {
     if (!reason) return;
     // Children spend model tokens: they stop at once.
     if (childrenRunning) this.subagents.registry.abortAll("Stopped by the spend cap");
-    if (this.capStop.announceOnce()) this.sessionState.setErrorMessage(reason);
+    if (this.capStop.announceOnce(reason)) this.sessionState.setErrorMessage(reason);
     if (!agent?.state.isStreaming) return;
     // Tools cost no model tokens: let the running tools of this reply finish and
     // stop at the next model call. Their `toolResult` message ends call this again.

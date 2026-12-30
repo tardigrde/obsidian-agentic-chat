@@ -47,11 +47,11 @@ describe("Default profile in Settings → Models (#806 CI)", () => {
     expect(rows.drawnAfterSave()).toBe(true);
   });
 
-  it.each(["another profile", "the profile already shown"])("keeps %s picked under Edit profile while the default was being saved", async (which) => {
+  it.each(["another profile", "the profile already shown"])("keeps %s picked under Profile while the default was being saved", async (which) => {
     const rows = openProfileRows();
     if (which === "the profile already shown") rows.host.showProfile(rows.work);
     const saving = rows.change("Default profile")("openai-compatible");
-    rows.change("Edit profile")(rows.work);
+    rows.change("Profile")(rows.work);
     rows.endSave();
     await saving;
     expect(rows.host.editedProfileId()).toBe(rows.work);

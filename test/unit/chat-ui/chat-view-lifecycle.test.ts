@@ -98,7 +98,7 @@ describe("ChatView async lifecycle", () => {
     view.turn.dispatchPrompt = dispatchPrompt;
     await view.flushQueuedPromptIfReady();
 
-    expect(dispatchPrompt).toHaveBeenCalledWith("queued draft", "send", { attachments: [], queued: true });
+    expect(dispatchPrompt).toHaveBeenCalledWith("queued draft", "send", { attachments: [], queued: { text: "queued draft", attachments: [] } });
     expect(view.tabs[0].state.queued).toEqual([]);
   });
 

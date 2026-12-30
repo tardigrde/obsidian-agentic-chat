@@ -29,6 +29,7 @@ export interface MessageQueueDeps {
   messagesEl: () => HTMLElement;
   inputEl: () => HTMLTextAreaElement;
   setComposerValueQuiet: (value: string) => void;
+  effectiveActiveNote: () => string | null;
   /** Redraw the chips and the queue. */
   renderChips: () => void;
   pushHistory: (text: string) => void;
@@ -48,7 +49,7 @@ export class MessageQueue {
     if (!text) return;
     // A command and a standing instruction take no chips: those wait for the next message.
     const withChips = !text.startsWith("/") && parseInlineInstruction(text) === null;
-    state.queued.push({ text, attachments: withChips ? state.attachments : [] });
+    state.queued.push({ text, attachments: withChips ? state.attachments : [], activeNote: this.deps.effectiveActiveNote() });
     if (withChips) state.attachments = [];
     this.deps.pushHistory(text);
     this.deps.setComposerValueQuiet("");

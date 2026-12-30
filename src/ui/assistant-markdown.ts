@@ -1,4 +1,4 @@
-import { noteDisplayPath } from "./activity-summary";
+import { noteDisplayPath } from "../agent/step-row";
 import { type App, type Component, loadMermaid, MarkdownRenderer, setIcon, TFile } from "obsidian";
 import { openSystemUrl } from "../platform/system-browser";
 import type { AskUserDetails } from "../tools/ask-user-tool";

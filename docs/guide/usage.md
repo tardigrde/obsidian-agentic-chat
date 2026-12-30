@@ -100,8 +100,9 @@ are skipped and one notice names how many.
 
 `/export` saves the conversation in the `Agentic Chat Exports` folder:
 
-- `/export` or `/export text`: a Markdown note that you can read. A subagent
-  report has its own section.
+- `/export` or `/export text`: a Markdown note that you can read. Each answer is
+  one section, with its text and steps in order; a step names its note, search or
+  script. A subagent report has its own section.
 - `/export json`: the raw transcript, a `.jsonl` file. It holds the full text of
   every note the agent read. It is in a normal vault folder, so the agent can
   read it again. Obsidian hides `.jsonl` files unless **Detect all file
