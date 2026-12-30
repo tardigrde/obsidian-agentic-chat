@@ -62,9 +62,9 @@ async function ownNoteText(app: App, path: string, changes: ChatChanges): Promis
     if (typeof change === "string") own.clear();
     else for (const entry of change.entries) await follow(own, entry);
   }
-  const left = own.get(file.path);
+  const left = own.get(nameKey(file.path));
   if (left === undefined) return undefined;
-  const text = await app.vault.cachedRead(file);
+  const text = await app.vault.read(file);
   return (await sha256HexAsync(text)) === left ? text : undefined;
 }
 
@@ -72,16 +72,23 @@ async function ownNoteText(app: App, path: string, changes: ChatChanges): Promis
 async function follow(own: Map<string, string>, entry: UndoEntry): Promise<void> {
   if (entry.kind === "rename") {
     // The entry of a folder stands for every note in it.
-    const moved = take(own, entry.from);
-    take(own, entry.to);
-    for (const [path, left] of moved) own.set(entry.to + path.slice(entry.from.length), left);
+    const from = nameKey(entry.from), to = nameKey(entry.to);
+    const moved = take(own, from);
+    take(own, to);
+    for (const [path, left] of moved) own.set(to + path.slice(from.length), left);
     return;
   }
-  const left = own.get(entry.path);
-  own.delete(entry.path);
+  const path = nameKey(entry.path);
+  const left = own.get(path);
+  own.delete(path);
   if (entry.kind !== "content" || entry.after?.kind !== "body") return;
   const wasOwn = entry.before === null || (left !== undefined && (await sha256HexAsync(entry.before)) === left);
-  if (wasOwn) own.set(entry.path, entry.after.sha256);
+  if (wasOwn) own.set(path, entry.after.sha256);
+}
+
+/** One spelling for an accent: a call can name a note in another one than the vault. */
+function nameKey(path: string): string {
+  return path.normalize("NFC");
 }
 
 /** Removes a path, and all paths under it, and returns what was there. */

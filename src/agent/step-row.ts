@@ -51,7 +51,7 @@ export function sharedText(text: string): string {
 }
 
 function eachWord(text: string, change: (word: string) => string): string {
-  return text.split(/(\s+)/).map(change).join("");
+  return text.split(/(\s+)/).map((word) => change(word)).join("");
 }
 
 function holdsAddress(word: string): boolean {
@@ -65,14 +65,15 @@ function mayHoldAddress(word: string): boolean {
 
 /** Cut by hand and not parsed: a half-written address must lose the same parts. */
 function bareAddress(address: string): string {
-  const path = address.split(/[?#]/, 1)[0];
+  // `;jsessionid=` is an old way to put a session in the path.
+  const path = address.split(/[?#]|;\w+=/, 1)[0];
   // One word can hold more than one address, so each part after a scheme or "//" loses its sign-in.
-  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map(withoutSignIn).join("/")).join("");
+  // After the first "/", an "@" alone is a name in a path: `medium.com/@name`.
+  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map((piece, index) => (index === 0 || /[:,]/.test(piece) ? withoutSignIn(piece) : piece)).join("/")).join("");
 }
 
-/** After the first "/", an "@" alone is a name in a path: `medium.com/@name`. */
-function withoutSignIn(piece: string, index: number): string {
-  return index === 0 || piece.includes(":") ? piece.slice(piece.lastIndexOf("@") + 1) : piece;
+function withoutSignIn(piece: string): string {
+  return piece.slice(piece.lastIndexOf("@") + 1);
 }
 
 type StepRow = { verb: string; arg: string; path: string };
