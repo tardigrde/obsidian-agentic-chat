@@ -76,6 +76,10 @@ describe("CapStopGate", () => {
     expect(gate.endedBy(end(assistant([], { stopReason: "stop" })))).toBeUndefined();
     expect(gate.endedBy(end(assistant([], { stopReason: "error", errorMessage: "503" })))).toEqual({ cause: "error", message: "503" });
     expect(gate.endedBy(cut)).toEqual({ cause: "stopped" });
+    // Stop during a tool call: its result is the last message.
+    const result = (text: string) => end({ role: "toolResult", toolCallId: "1", content: [{ type: "text", text }] } as unknown as AgentMessage);
+    expect(gate.endedBy(result("Operation aborted"))).toEqual({ cause: "stopped" });
+    expect(gate.endedBy(result("Wrote the note."))).toBeUndefined();
     gate.announceOnce("Spend cap of $1 reached");
     expect(gate.endedBy(cut)).toEqual({ cause: "spend_cap", message: "Spend cap of $1 reached" });
     gate.reset();

@@ -1,5 +1,7 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ActionAuditTurnStop } from "./action-audit-types";
+import { isDeniedOrStoppedResult } from "./denied-results";
+import { messageText } from "./message-content";
 
 export const CHAT_CLOSED_MESSAGE = "Stopped: this chat was closed while it worked.";
 
@@ -41,6 +43,8 @@ export class CapStopGate {
     if (event.type !== "agent_end") return undefined;
     if (this.phase !== "under") return { cause: "spend_cap", message: this.capMessage };
     const last = event.messages.at(-1);
+    // Stop during a tool call: the turn ends on that call's result, with no reply after it.
+    if (last?.role === "toolResult" && (this.closing || isDeniedOrStoppedResult(messageText(last)))) return { cause: this.closing ? "chat_closed" : "stopped" };
     if (last?.role !== "assistant") return undefined;
     if (last.stopReason === "error") return { cause: "error", message: last.errorMessage };
     if (last.stopReason !== "aborted") return undefined;
@@ -96,5 +100,6 @@ export class CapStopGate {
   reset(): void {
     this.pending.clear();
     this.phase = "under";
+    this.closing = false;
   }
 }

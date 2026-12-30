@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
 import { resultsOfReply, messageText, textAroundToolCalls, toolCalls } from "../agent/message-content";
 import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
-import { stepRowParts } from "../agent/step-row";
+import { sharedStepTarget } from "../agent/step-row";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
 
@@ -141,7 +141,7 @@ function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType
   const answered = askedAndAnswered(result);
   if (answered) return `- \`${call.name}\`${errored}${answered}`;
   // The name of an MCP tool says it all.
-  const { arg } = call.name.startsWith("mcp__") ? { arg: "" } : stepRowParts(call.name, JSON.stringify(call.arguments));
+  const arg = call.name.startsWith("mcp__") ? "" : sharedStepTarget(call.name, JSON.stringify(call.arguments));
   // As code: a `#` or a `[[` in it must not add a tag or a link to the vault.
   const target = arg.replace(/\s+/g, " ").replaceAll("`", "'").trim();
   const shown = target.length > MAX_TARGET_CHARS ? `${target.slice(0, MAX_TARGET_CHARS - 1)}…` : target;

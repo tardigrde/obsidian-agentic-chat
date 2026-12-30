@@ -447,6 +447,7 @@
     "SESS-closed-chat-says-aborted",
     "SESS-first-turn-tab-lost",
     "SESS-heal-compaction-cut",
+    "SESS-left-chat-has-no-end",
     "SESS-turn-end-reason-lost",
     "SESSION-append-after-torn-tail",
     "SESSION-checkpoint-slims-against-other-session",

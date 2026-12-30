@@ -1089,6 +1089,7 @@ describe("AgentCompactionRuntime", () => {
         currentAgent: null,
         prepareResources: async () => {},
         detachAgent: () => {},
+        leaveAgent: async () => {},
         activate: async () => {},
         installTranscript: () => {
           fail("installTranscript");

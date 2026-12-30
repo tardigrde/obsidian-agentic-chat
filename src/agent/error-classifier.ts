@@ -237,7 +237,7 @@ export function modelRetry(classified: ClassifiedError, attempt: number, maxRetr
   const { retryAfterMs } = classified;
   if (maxRetries <= 0 || !isProviderBusy(classified)) return { limit: maxRetries, delayMs: backoffDelayMs(attempt, retryAfterMs) };
   const wait = BUSY_RETRY_DELAYS_MS[Math.min(attempt, BUSY_RETRY_DELAYS_MS.length - 1)] ?? 0;
-  // The provider knows its own load: its Retry-After replaces our wait, shorter or longer.
+  // The provider knows its own load: its Retry-After replaces our wait, shorter or longer. A zero says nothing: keep our wait.
   const delayMs = retryAfterMs ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS) : Math.round(withJitter(wait));
   return { limit: BUSY_RETRY_DELAYS_MS.length, delayMs };
 }

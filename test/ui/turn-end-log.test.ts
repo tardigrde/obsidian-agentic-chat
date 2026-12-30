@@ -75,4 +75,27 @@ describe("why a turn ended, in the session file", () => {
     expect(ui.$('[aria-label="Retry the failed request"]')).not.toBeNull();
     expect(await turnEnds()).toContainEqual({ cause: "chat_closed" });
   });
+
+  it("leaving the only chat while it works (close, /new) writes the reason in the old chat, and nothing in the new one", async () => {
+    for (const leave of ["close", "/new"]) {
+      ui = await mountChatView({ turns: [{ ...replayTextTurn("never shown"), hold: true }], waitForRelease: () => new Promise<void>(() => {}) });
+      await ui.send("write a long story");
+      await settle();
+      const service = (ui.view as unknown as { service: { getSessionInfo(): { path?: string } | undefined } }).service;
+      const path = service.getSessionInfo()?.path ?? "";
+      if (leave === "/new") await ui.view.startNewConversation();
+      else ui.view.closeTab(0);
+      await settle();
+      expect(service.getSessionInfo()?.path, leave).not.toBe(path);
+      expect(ui.$(".agentic-chat-user"), leave).toBeNull();
+      expect(await turnEnds(), leave).toEqual([{ cause: "chat_closed" }]);
+      await (ui.view as unknown as { loadSession: (path: string) => Promise<void> }).loadSession(path);
+      await settle();
+      expect(ui.$(".agentic-chat-user")?.textContent, leave).toContain("write a long story");
+      expect(ui.root.textContent, leave).toContain("Stopped: this chat was closed while it worked.");
+      expect(ui.$('[aria-label="Retry the failed request"]'), leave).not.toBeNull();
+      await ui.close();
+      document.body.empty();
+    }
+  });
 });

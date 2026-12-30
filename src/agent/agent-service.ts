@@ -304,6 +304,7 @@ export class AgentService {
       getDefaults: () => newSessionDefaults(this.getSettings()),
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
+      onChatClosing: () => this.capStop.markClosing(),
       sessionEvents: this.sessionEvents,
       sessionState: this.sessionState,
       toolCalls: {
@@ -876,7 +877,6 @@ export class AgentService {
   }
   private async disposeAfterStop(): Promise<void> {
     if (this.conversation.isDisposed) return;
-    this.capStop.markClosing();
     this.compaction.abort();
     // A child belongs to its tab's agent: closing the tab stops it (its row says why after a reload).
     this.subagents.registry.abortAll("Stopped: the chat was closed or reloaded before it finished.");

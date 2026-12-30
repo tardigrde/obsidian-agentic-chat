@@ -4649,8 +4649,8 @@
     "fix": "follow-up to #872",
     "bug": "a property change that changes nothing asked for approval.",
     "path": "src/tools/vault/graph-tools.ts",
-    "old": "return unchanged ?",
-    "new": "return unchanged && !unchanged ?"
+    "old": "        if (unchanged) noChange",
+    "new": "        if (unchanged && !unchanged) noChange"
   },
   {
     "id": "TURN-queued-message-other-active-note",
@@ -4660,5 +4660,14 @@
     "path": "src/ui/chat-turn.ts",
     "old": "noted === undefined ?",
     "new": "noted === undefined || noted ?"
+  },
+  {
+    "id": "SESS-left-chat-has-no-end",
+    "claim": "SESS-15",
+    "fix": "follow-up to #872",
+    "bug": "/new during a turn left the old chat with a message, no reason and no Retry.",
+    "path": "src/agent/conversation.ts",
+    "old": "      await this.stopRunningTurn();\n    } finally {",
+    "new": "      await Promise.resolve();\n    } finally {"
   }
 ]

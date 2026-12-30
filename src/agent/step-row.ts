@@ -1,4 +1,4 @@
-import { redactUrlUserinfo } from "../utils/url";
+import { noticeSafeUrl, redactUrlUserinfo } from "../utils/url";
 
 /** What one tool call works on, in plain words: a row in the chat and a line in an export. */
 
@@ -33,6 +33,13 @@ export function stepRowParts(name: string, rawArgs: string): StepRow {
   // The arg is a vault path when the row links one, or for a delete (no link: the file is gone).
   if (!parts.path && name !== "delete") return parts;
   return { ...parts, arg: parts.arg.split(" → ").map(noteDisplayPath).join(" → ") };
+}
+
+/** The target of a call for a note that the user may share: a web address without its query, which can hold a token. */
+export function sharedStepTarget(name: string, rawArgs: string): string {
+  const { arg } = stepRowPartsRaw(name, rawArgs);
+  if (/^https?:/i.test(arg)) return noticeSafeUrl(textArg(parseArgs(rawArgs).url));
+  return stepRowParts(name, rawArgs).arg;
 }
 
 type StepRow = { verb: string; arg: string; path: string };

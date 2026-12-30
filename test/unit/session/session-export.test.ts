@@ -146,6 +146,11 @@ describe("session export", () => {
     expect(sessionToMarkdown([user("Go"), failed, assistant("Fine now")], info)).toContain("## Assistant\n");
   });
 
+  it("writes a web address without its sign-in and its query, which can hold a token", () => {
+    const fetched = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "fetch_url", arguments: { url: "https://me:pw@example.com/report.pdf?token=SIGNED#part" } }] } as unknown as AgentMessage;
+    expect(sessionToMarkdown([user("Go"), fetched, toolResult("1", false)], info)).toContain("- `fetch_url`: `https://example.com/report.pdf`");
+  });
+
   it("keeps a failed empty assistant turn in the export", () => {
     const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 1 } as unknown as AgentMessage;
     const md = sessionToMarkdown([user("hi"), failed], info);

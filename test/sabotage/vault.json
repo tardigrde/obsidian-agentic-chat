@@ -121,8 +121,8 @@
     "fix": "7c0ac95 (#593)",
     "bug": "set_properties on a note that is not there shows an approval card for a call that must fail",
     "path": "src/tools/vault/graph-tools.ts",
-    "old": "      const refused = await refusal(() => textTarget(raw));",
-    "new": "      const refused = null as string | null;\n      if (await refusal(() => textTarget(raw))) return null;"
+    "old": "      return refused ?? noChange;",
+    "new": "      return refused ? null : noChange;"
   },
   {
     "id": "SEARCH-caps-unclamped",

@@ -74,11 +74,13 @@ export function createSetPropertiesTool(
     precheck: async (args) => {
       const { path: raw, properties } = (args ?? {}) as { path?: unknown; properties?: unknown };
       if (typeof raw !== "string") return null;
-      const refused = await refusal(() => textTarget(raw));
-      if (refused || !properties || typeof properties !== "object") return refused;
-      const { path, file } = target(raw);
-      const unchanged = hasProperties(await app.vault.cachedRead(file), properties as Record<string, unknown>);
-      return unchanged ? `No change: ${path} already has these properties.` : null;
+      let noChange: string | null = null;
+      const refused = await refusal(async () => {
+        const { path, file } = await textTarget(raw);
+        const unchanged = properties && typeof properties === "object" && hasProperties(await app.vault.cachedRead(file), properties as Record<string, unknown>);
+        if (unchanged) noChange = `No change: ${path} already has these properties.`;
+      });
+      return refused ?? noChange;
     },
     execute: async (_id, params) => {
       const { path, file } = await textTarget(params.path);
