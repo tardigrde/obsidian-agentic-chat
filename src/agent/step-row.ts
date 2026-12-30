@@ -60,16 +60,16 @@ function holdsAddress(word: string): boolean {
 
 /** In free text a lost "?" or "#" costs little and a token costs a lot. A note's path keeps both. */
 function mayHoldAddress(word: string): boolean {
-  return /[?#@]/.test(word) && /[./:=]/.test(word);
+  return /[?#@;]/.test(word) && /[./:=]/.test(word);
 }
 
 /** Cut by hand and not parsed: a half-written address must lose the same parts. */
 function bareAddress(address: string): string {
   // `;jsessionid=` is an old way to put a session in the path.
-  const path = address.split(/[?#]|;\w+=/, 1)[0];
+  const path = address.split(/[?#]|;[\w-]+=/, 1)[0];
   // One word can hold more than one address, so each part after a scheme or "//" loses its sign-in.
   // After the first "/", an "@" alone is a name in a path: `medium.com/@name`.
-  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map((piece, index) => (index === 0 || /[:,]/.test(piece) ? withoutSignIn(piece) : piece)).join("/")).join("");
+  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map((piece, index) => (index === 0 || /[:,]/.test(piece.slice(0, piece.lastIndexOf("@") + 1)) ? withoutSignIn(piece) : piece)).join("/")).join("");
 }
 
 function withoutSignIn(piece: string): string {

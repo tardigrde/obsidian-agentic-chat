@@ -96,6 +96,13 @@ describe("Auto mode: a note that the assistant made in this chat", () => {
     expect(vault.contentOf("Plan.md")).toBe("One.\nMy own line.");
   });
 
+  it("still says that a note is replaced when its text cannot be read", async () => {
+    const { vault, write } = chat();
+    await write("Plan.md", "One.");
+    vault.read = async () => { throw new Error("locked"); };
+    expect(await write("Plan.md", "Two.")).toBe(REPLACES);
+  });
+
   it("knows a note by its name in either spelling of an accent", async () => {
     const { vault, call, write, edit } = chat();
     const nfd = "Kávé.md".normalize("NFD"), nfc = "Kávé.md".normalize("NFC");
