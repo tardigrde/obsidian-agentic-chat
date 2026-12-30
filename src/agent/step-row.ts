@@ -68,8 +68,8 @@ function bareAddress(address: string): string {
   // `;jsessionid=` is an old way to put a session in the path.
   const path = address.split(/[?#]|;[\w-]+=/, 1)[0];
   // One word can hold more than one address, so each part after a scheme or "//" loses its sign-in.
-  // After the first "/", an "@" alone is a name in a path: `medium.com/@name`.
-  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map((piece, index) => (index === 0 || /[:,]/.test(piece.slice(0, piece.lastIndexOf("@") + 1)) ? withoutSignIn(piece) : piece)).join("/")).join("");
+  // After the first "/", an "@" at the start is a name in a path: `medium.com/@name`.
+  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map((piece, index) => (index > 0 && piece.lastIndexOf("@") === 0 ? piece : withoutSignIn(piece))).join("/")).join("");
 }
 
 function withoutSignIn(piece: string): string {

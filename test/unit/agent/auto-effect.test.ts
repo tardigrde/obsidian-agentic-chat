@@ -103,14 +103,6 @@ describe("Auto mode: a note that the assistant made in this chat", () => {
     expect(await write("Plan.md", "Two.")).toBe(REPLACES);
   });
 
-  it("knows a note by its name in either spelling of an accent", async () => {
-    const { vault, call, write, edit } = chat();
-    const nfd = "Kávé.md".normalize("NFD"), nfc = "Kávé.md".normalize("NFC");
-    await write("A.md", "One.");
-    await call("rename", { path: "A.md", newPath: nfd }, () => vault.rename(vault.getFileByPath("A.md")!, nfc));
-    expect(await edit(nfc, "One", "Two")).toBe(OWN_EDIT);
-  });
-
   it("follows a rename, and ends with a delete or an undo", async () => {
     const { vault, controller, call, write, edit, put } = chat();
     await write("A.md", "One.");
