@@ -4678,5 +4678,32 @@
     "old": "await app.vault.read(entry) : null;",
     "new": "await app.vault.cachedRead(entry) : null;",
     "fix": "1.7.0-rc.4 review follow-ups"
+  },
+  {
+    "id": "APPR-phone-mode-menu-closes-sidebar",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "The phone's mode menu is an in-page menu, so Obsidian 1.16 closes the sidebar and the note is left on screen.",
+    "path": "src/ui/mode-control.ts",
+    "old": "if (!Platform.isMobile) menu.setUseNativeMenu(false);",
+    "new": "menu.setUseNativeMenu(false);"
+  },
+  {
+    "id": "SESS-phone-window-over-note",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "A window opened from the phone sidebar shows over the note page, because Obsidian still marks that page as active.",
+    "path": "src/ui/sidebar-window.ts",
+    "old": "    Object.assign(window, { activeWindow: doc.defaultView, activeDocument: doc });\n",
+    "new": ""
+  },
+  {
+    "id": "SESS-phone-history-opens-keyboard",
+    "claim": "SESS-8",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "History opens the phone keyboard over the list and its close button.",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "if (!Platform.isMobile) search.focus();",
+    "new": "search.focus();"
   }
 ]

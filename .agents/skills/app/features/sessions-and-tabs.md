@@ -124,6 +124,7 @@ await $(".agentic-chat-session-list").waitForExist();
 | Open from history in a new tab; switch when already open | `src/ui/chat-actions.ts#loadSession` | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload` | `covered` |
 | Open tabs come back after a reload | `src/ui/chat-actions.ts#restoreTabs` | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload`; `test/e2e/specs/waiting-and-tabs.e2e.ts#brings back a new tab whose first turn still waits for approval when the plugin reloads` | `covered` |
 | History modal at phone width | `src/ui/session-list-modal.ts#onOpen` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
+| History opens with no screen keyboard; only the rows scroll | `src/ui/session-list-modal.ts#onOpen` | `test/ui/native-sidebar.test.ts#focuses the history search only where no screen keyboard opens`; `test/ui/css-touch-and-wrap.test.ts#scrolls only the history rows, so the search stays on top` | `partial` |
 | Delete asks to confirm | `src/ui/session-list-modal.ts#confirmDelete` | `test/e2e/specs/session-delete-tabs.e2e.ts#asks before it deletes a conversation`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
 
 ## Gotchas

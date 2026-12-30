@@ -465,6 +465,27 @@ describe("agentic-chat mobile viewport", function () {
     expect(gap.room).toBeLessThanOrEqual(40);
   });
 
+  it("adds no keyboard room in Obsidian 1.16's own sidebar page", async function () {
+    // There Obsidian pads the view above the keyboard itself. CI has no such page,
+    // so the classes and a measured overlap stand in for it.
+    const room = await browser.execute(() => {
+      const view = document.querySelector<HTMLElement>('.workspace-drawer [data-ac="view"]');
+      const composer = view?.querySelector<HTMLElement>('[data-ac="composer-card"]')?.parentElement;
+      if (!view || !composer) return null;
+      const classes = ["is-sidebar-web-view", "has-native-chrome"].filter((name) => !document.body.classList.contains(name));
+      const before = view.style.getPropertyValue("--ac-keyboard-overlap");
+      view.style.setProperty("--ac-keyboard-overlap", "300px");
+      const old = Number.parseFloat(getComputedStyle(composer).paddingBottom);
+      document.body.classList.add(...classes);
+      const native = Number.parseFloat(getComputedStyle(composer).paddingBottom);
+      document.body.classList.remove(...classes);
+      view.style.setProperty("--ac-keyboard-overlap", before);
+      return { old, native };
+    });
+    expect(room?.old).toBeGreaterThanOrEqual(300);
+    expect(room?.native).toBeLessThanOrEqual(24);
+  });
+
   it("keeps the settings tab UI usable at phone width", async function () {
     await openAgenticChatSettings();
     await selectSettingsTab("Models");

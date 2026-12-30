@@ -156,6 +156,13 @@ body:not(.is-phone) .agentic-chat-view {
   --ac-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--ac-keyboard-overlap, 0px));
 }
 
+/* Obsidian 1.16, phone "Native interface": the sidebar is a page of its own and
+   Obsidian itself pads the view above the keyboard and its bottom bar. Any room
+   added here would be there twice, and the composer would jump up. */
+body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer .agentic-chat-view {
+  --ac-safe-bottom: 0px;
+}
+
 /* Obsidian hides the navbar while the user scrolls ("auto full screen"). The
    composer takes the freed space back; the class change alone does it. */
 .is-phone.is-hidden-nav .mod-root .agentic-chat-view {
@@ -2782,7 +2789,14 @@ body.is-mobile,
 /* --- Session list modal --- */
 
 .agentic-chat-session-list {
+  display: flex;
+  flex-direction: column;
   max-height: 60vh;
+}
+
+/* Only the rows scroll: the search stays on top. */
+.agentic-chat-session-rows {
+  min-height: 0;
   overflow-y: auto;
 }
 

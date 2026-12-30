@@ -1,4 +1,4 @@
-import { Menu, setIcon, type App } from "obsidian";
+import { Menu, Platform, setIcon, type App } from "obsidian";
 import { autoCanCheck } from "../agent/auto-check";
 import { AUTO_MODEL_ID } from "../agent/auto-mode";
 import { MODES, validateModeTransition, type AgentMode } from "../agent/modes";
@@ -73,7 +73,9 @@ function openModeMenu(options: ModeSwitchOptions): void {
   const { plugin, anchor, apply } = options;
   const autoWorks = autoCanCheck(plugin.settings, options.profileId);
   const menu = new Menu();
-  menu.setUseNativeMenu(false);
+  // Desktop keeps the in-page menu. On a phone, Obsidian 1.16 closes the sidebar for
+  // an in-page menu, so the chat would be gone; its own menu keeps it open.
+  if (!Platform.isMobile) menu.setUseNativeMenu(false);
   for (const mode of MODE_ORDER) {
     const disabled = mode === "auto" && !autoWorks;
     menu.addItem((item) =>
