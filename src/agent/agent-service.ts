@@ -304,7 +304,7 @@ export class AgentService {
       getDefaults: () => newSessionDefaults(this.getSettings()),
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
-      onChatClosing: () => this.capStop.markClosing(),
+      onChatClosing: () => this.capStop.markClosing(), onTurnStuck: () => this.promptTurns.abandon(),
       sessionEvents: this.sessionEvents,
       sessionState: this.sessionState,
       toolCalls: {
@@ -957,7 +957,7 @@ export class AgentService {
       recordAgentEnd: async (messages) => {
         // Persist the run first so a guard-message failure can never drop the
         // transcript; the guard note is appended after, never injected mid-context.
-        const recovered = await this.sessionEvents.recordAgentEnd(messages);
+        const recovered = await this.sessionEvents.recordAgentEnd(this.capStop.withClosingReply(messages));
         try {
           await this.emitTurnGuardMessage();
         } catch {

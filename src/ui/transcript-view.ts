@@ -3,6 +3,7 @@ import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
+import { CHAT_CLOSED_MESSAGE } from "../agent/cap-stop";
 import { attachedPaths } from "../agent/prompt-context";
 import { type ContextAttachment, attachmentsNamedIn } from "./context-attachments";
 import { placeLastCompactionCardAtEnd, renderChatTranscriptHistory, showCompactionResult } from "./chat-transcript-renderer";
@@ -54,10 +55,9 @@ export class TranscriptView {
   turnBubbles: AssistantBubble[] = [];
   // Settled approvals by tool call id, so a re-render (tab switch) keeps the record line.
   approvalOutcomes = new Map<string, ApprovalRecord>();
-  private turnError = false;
+  private turnEnd: "done" | "partial" | "error" = "done";
   readonly pendingUserSlots = new PendingUserSlots();
-  // Usage of the current turn (every assistant message since the last user
-  // message), shown as the per-answer meta. A live run also times itself.
+  // Usage of every reply since the last user message: the per-answer meta. A live run also times itself.
   turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
   private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string; messageId?: number } | null = null;
@@ -91,7 +91,7 @@ export class TranscriptView {
   private startTurn(live: boolean): ActivityLine {
     this.finishTurn();
     this.turnBubbles = [];
-    this.turnError = false;
+    this.turnEnd = "done";
     this.turnLive = live;
     return this.openSegment();
   }
@@ -126,7 +126,7 @@ export class TranscriptView {
     for (const id of [...(this.textAfter?.texts.keys() ?? [])]) this.placeTextAfter(id);
     this.turnSegments = [];
     this.segmentBubbles = [];
-    segments.forEach((segment, index) => segment.finish({ error: this.turnError && index === segments.length - 1 }));
+    segments.forEach((segment, index) => segment.finish(index === segments.length - 1 ? this.turnEnd : "done"));
     const sources = new Set<string>([...this.attachedSources, ...this.reportSources]);
     this.attachedSources.clear();
     this.reportSources.clear();
@@ -413,7 +413,7 @@ export class TranscriptView {
     }
     const errorMessage = (message as { errorMessage?: string }).errorMessage;
     if (errorMessage) {
-      this.turnError = true;
+      this.turnEnd = errorMessage === CHAT_CLOSED_MESSAGE ? "partial" : "error"; // the user left: nothing failed
       bubble.showError(errorMessage, { canRetry: options.canRetry });
     }
   }

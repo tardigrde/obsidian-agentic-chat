@@ -4,6 +4,7 @@ import { isDeniedOrStoppedResult } from "./denied-results";
 import { messageText } from "./message-content";
 
 export const CHAT_CLOSED_MESSAGE = "Stopped: this chat was closed while it worked.";
+const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 /**
  * When a spend cap is reached after a model reply that asked for tools, the
@@ -41,7 +42,7 @@ export class CapStopGate {
   /** Why the turn of this `agent_end` did not finish; undefined when it did. */
   endedBy(event: AgentEvent): ActionAuditTurnStop | undefined {
     if (event.type !== "agent_end") return undefined;
-    if (this.phase !== "under") return { cause: "spend_cap", message: this.capMessage };
+    if (this.phase === "stopped" || (this.phase === "announced" && !this.closing)) return { cause: "spend_cap", message: this.capMessage };
     const last = event.messages.at(-1);
     // Stop during a tool call: the turn ends on that call's result, with no reply after it.
     if (last?.role === "toolResult" && (this.closing || isDeniedOrStoppedResult(messageText(last)))) return { cause: this.closing ? "chat_closed" : "stopped" };
@@ -49,6 +50,18 @@ export class CapStopGate {
     if (last.stopReason === "error") return { cause: "error", message: last.errorMessage };
     if (last.stopReason !== "aborted") return undefined;
     return { cause: this.closing ? "chat_closed" : "stopped" };
+  }
+
+  /**
+   * The messages of a finished run, for the session file. A chat that closes while a
+   * tool or its card waits ends on that call's result, and no reply is left to say
+   * why. An empty reply is added, as the one a cut model request leaves: the chat
+   * then shows the reason and Retry when it opens again.
+   */
+  withClosingReply(messages: AgentMessage[]): AgentMessage[] {
+    const owner = [...messages].reverse().find((message) => message.role === "assistant");
+    if (!this.closing || this.phase === "stopped" || !owner || messages.at(-1)?.role !== "toolResult") return messages;
+    return [...messages, { ...owner, content: [], usage: NO_USAGE, stopReason: "aborted", errorMessage: CHAT_CLOSED_MESSAGE, timestamp: Date.now() }];
   }
 
   /** Feed every `message_end`: an assistant reply opens its tool calls, a tool result closes one. */

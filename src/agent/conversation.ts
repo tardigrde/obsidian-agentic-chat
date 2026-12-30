@@ -56,6 +56,8 @@ export interface AgentConversationOptions extends ConversationSessionState {
   buildConfiguration: () => ParentAgentConfiguration;
   /** The chat closes while a turn runs: called before the turn is stopped. */
   onChatClosing?: () => void;
+  /** The turn of a chat that the user left did not end after the stop: the next chat must not wait for it. */
+  onTurnStuck?: () => void;
   /** Injected for tests; production creates a pi parent agent. */
   createAgent?: (options: ParentAgentOptions) => ParentAgentHandle;
 }
@@ -139,10 +141,12 @@ export class AgentConversation {
 
   /** The user leaves this chat: its running turn ends in its own file, with the reason, before another chat takes its place. */
   async leaveAgent(): Promise<void> {
+    const agent = this.currentAgent;
     try {
       await this.stopRunningTurn();
     } finally {
       this.detachAgent();
+      if (agent?.state.isStreaming) this.options.onTurnStuck?.();
     }
   }
 

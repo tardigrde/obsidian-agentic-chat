@@ -149,6 +149,11 @@ describe("session export", () => {
   it("writes a web address without its sign-in and its query, which can hold a token", () => {
     const fetched = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "fetch_url", arguments: { url: "https://me:pw@example.com/report.pdf?token=SIGNED#part" } }] } as unknown as AgentMessage;
     expect(sessionToMarkdown([user("Go"), fetched, toolResult("1", false)], info)).toContain("- `fetch_url`: `https://example.com/report.pdf`");
+    const line = (name: string, args: object) => sessionToMarkdown([user("Go"), { role: "assistant", content: [{ type: "toolCall", id: "1", name, arguments: args }] } as unknown as AgentMessage, toolResult("1", false)], info);
+    expect(line("fetch_url", { url: "  https://me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
+    expect(line("fetch_url", { url: "ftp://example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `ftp://example.com/a`");
+    expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
+    expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");
   });
 
   it("keeps a failed empty assistant turn in the export", () => {

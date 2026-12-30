@@ -86,7 +86,7 @@ export class ActivityLine {
    * terminal. `refresh` only derives what the head shows from it (`partial`,
    * or a child that outlives the turn).
    */
-  private phase: Exclude<ActivityState, "partial"> = "running";
+  private phase: ActivityState = "running";
   private open = false;
   private readonly startedAt: number;
   private timer: number | null = null;
@@ -128,7 +128,7 @@ export class ActivityLine {
   }
 
   private get finished(): boolean {
-    return this.phase === "done" || this.phase === "error";
+    return this.phase !== "running" && this.phase !== "needs-you";
   }
 
   get isOpen(): boolean {
@@ -302,8 +302,8 @@ export class ActivityLine {
     this.refresh();
   }
 
-  /** The turn ended. `error` marks a turn that ended in an error. */
-  finish(options: { error?: boolean } = {}): void {
+  /** The turn ended: well, in an error, or `partial` when the user left the chat while it worked. */
+  finish(end: "done" | "partial" | "error" = "done"): void {
     if (this.finished) return;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
@@ -317,7 +317,7 @@ export class ActivityLine {
         this.syncStepIcon(step);
       }
     }
-    this.phase = options.error ? "error" : "done";
+    this.phase = end;
     this.refresh();
   }
 

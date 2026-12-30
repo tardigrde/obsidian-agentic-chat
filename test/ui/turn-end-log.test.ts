@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { replayErrorTurn, replayTextTurn } from "../../src/agent/replay-stream";
+import { replayErrorTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
 import { mountChatView, settle, type MountedChatView } from "./support/mount-chat-view";
 
 /** The session file keeps why a turn did not finish, and each cost alert (rc.3 owner test, F7, F10 and F14). */
@@ -97,5 +97,43 @@ describe("why a turn ended, in the session file", () => {
       await ui.close();
       document.body.empty();
     }
+  });
+
+  const openAgain = async (path: string) => {
+    await (ui.view as unknown as { loadSession: (path: string) => Promise<void> }).loadSession(path);
+    await settle();
+  };
+  const activePath = () => (ui.view as unknown as { service: { getSessionInfo(): { path?: string } | undefined } }).service.getSessionInfo()?.path ?? "";
+  const write = replayToolCallTurn("w1", "write", { path: "New.md", content: "text" });
+
+  it("leaving a chat while a card waits writes nothing, and says why the turn ended, with Retry", async () => {
+    ui = await mountChatView({ turns: [write, replayTextTurn("Went on.")] });
+    await ui.send("write a note");
+    await settle(50);
+    expect(ui.$('[data-ac="approval"]')).not.toBeNull();
+    const path = activePath();
+    await ui.view.startNewConversation();
+    await settle();
+    expect(ui.root.textContent).not.toContain("this chat was closed");
+    await openAgain(path);
+    expect(ui.app.vault.contentOf("New.md")).toBeUndefined();
+    expect(ui.root.textContent).toContain("Stopped: this chat was closed while it worked.");
+    expect(ui.$('[data-ac="activity"]')?.getAttribute("data-ac-state")).toBe("partial");
+    expect(await turnEnds()).toEqual([{ cause: "chat_closed" }]);
+    ui.$<HTMLButtonElement>('[aria-label="Retry the failed request"]')?.click();
+    await ui.idle();
+    expect(ui.root.textContent).toContain("Went on.");
+    expect(ui.root.textContent).not.toContain("this chat was closed");
+  });
+
+  it("a turn that ignores its stop does not block the next chat", async () => {
+    ui = await mountChatView({ turns: [write, replayTextTurn("The new chat answers.")], approve: () => new Promise(() => {}) });
+    await ui.send("write a note");
+    await settle(50);
+    await ui.view.startNewConversation();
+    await settle();
+    await ui.send("hello");
+    await ui.idle();
+    expect(ui.root.textContent).toContain("The new chat answers.");
   });
 });

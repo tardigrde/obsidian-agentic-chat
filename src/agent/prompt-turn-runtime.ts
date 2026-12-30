@@ -60,6 +60,12 @@ export class AgentPromptTurnRuntime {
     return this.turn !== null;
   }
 
+  /** Stop waiting for a turn that ignored its stop: its chat is gone, and a late end changes nothing here. */
+  abandon(): void {
+    this.turn = null;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
+  }
+
   /** Resolve once no turn is starting or running. Used by internal continuations. */
   async waitForIdle(): Promise<void> {
     if (!this.turn) return;
@@ -123,15 +129,14 @@ export class AgentPromptTurnRuntime {
         this.options.notifyChange();
         await run(this.options.conversation.requireAgent(), waiting);
       } catch (error) {
-        this.options.errors.setError(error);
+        if (this.turn === preparation) this.options.errors.setError(error);
       } finally {
         this.options.notifyChange();
       }
     } finally {
-      this.turn = null;
+      if (this.turn === preparation) this.abandon();
       // Repaint after the turn clears (aborted preparation or turn end).
       this.options.notifyChange();
-      for (const resolve of this.idleWaiters.splice(0)) resolve();
     }
   }
 
