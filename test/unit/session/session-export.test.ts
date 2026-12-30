@@ -159,7 +159,7 @@ describe("session export", () => {
     expect(line("run_script", { summary: "Why C# and F#? Get (https://example.com/a?token=SIGNED)" })).toContain("- `run_script`: `Why C# and F#? Get (https://example.com/a`");
     expect(line("web_search", { query: "open example.com/a#token=SIGNED or me:pw@example.com/b or example.com/c?SIGNED docs" })).toContain("- `web_search`: `open example.com/a or example.com/b or example.com/c docs`");
     expect(line("vault_inspect", { action: "search", path: "Notes", query: "example.com/a#SIGNED" })).toContain("- `vault_inspect`: `example.com/a`");
-    expect(line("web_search", { query: "https://example.com/a,https://me:pw@example.com/b https:/me:pw@example.com/c" })).toContain("- `web_search`: `https://example.com/a,https://example.com/b https:/example.com/c`");
+    expect(line("web_search", { query: "https://example.com/a,https://me:pw@example.com/b https:/me:pw@example.com/c a.com/b,me:pw@example.com/d" })).toContain("- `web_search`: `https://example.com/a,https://example.com/b https:/example.com/c a.com/example.com/d`");
     expect(line("read", { path: "C#/me@work v1.2 #3.md" })).toContain("- `read`: `C#/me@work v1.2 #3`");
     expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
     expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");

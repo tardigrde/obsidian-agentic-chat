@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
 import { resultsOfReply, messageText, textAroundToolCalls, toolCalls } from "../agent/message-content";
 import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
-import { sharedStepTarget } from "../agent/step-row";
+import { sharedStepTarget, sharedText } from "../agent/step-row";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
 
@@ -153,7 +153,7 @@ function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType
 function askedAndAnswered(result: unknown): string {
   const details = (result as { details?: { kind?: unknown; status?: unknown; question?: unknown; answer?: unknown } } | undefined)?.details;
   if (details?.kind !== "ask_user" || details.status !== "answered" || typeof details.question !== "string" || typeof details.answer !== "string") return "";
-  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+  const oneLine = (value: string) => sharedText(value.replace(/\s+/g, " ").trim());
   return `: ${oneLine(details.question)} → ${oneLine(details.answer)}`;
 }
 

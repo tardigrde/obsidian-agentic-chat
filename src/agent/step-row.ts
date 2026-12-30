@@ -40,8 +40,18 @@ export function sharedStepTarget(name: string, rawArgs: string): string {
   const args = parseArgs(rawArgs);
   const isNote = targetPath(args) !== "" && !textArg(args.query);
   const isAddress = name === "fetch_url" || (textArg(args.url) !== "" && !isNote);
-  const cut = (word: string) => isAddress || holdsAddress(word) || (!isNote && mayHoldAddress(word));
-  return stepRowParts(name, rawArgs).arg.trim().split(/(\s+)/).map((word) => (cut(word) ? bareAddress(word) : word)).join("");
+  const { arg } = stepRowParts(name, rawArgs);
+  if (isAddress) return eachWord(arg.trim(), bareAddress);
+  return isNote ? eachWord(arg.trim(), (word) => (holdsAddress(word) ? bareAddress(word) : word)) : sharedText(arg.trim());
+}
+
+/** The same cut for free text, such as a question and its answer. */
+export function sharedText(text: string): string {
+  return eachWord(text, (word) => (holdsAddress(word) || mayHoldAddress(word) ? bareAddress(word) : word));
+}
+
+function eachWord(text: string, change: (word: string) => string): string {
+  return text.split(/(\s+)/).map(change).join("");
 }
 
 function holdsAddress(word: string): boolean {
@@ -57,7 +67,12 @@ function mayHoldAddress(word: string): boolean {
 function bareAddress(address: string): string {
   const path = address.split(/[?#]/, 1)[0];
   // One word can hold more than one address, so each part after a scheme or "//" loses its sign-in.
-  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.slice(part.split("/", 1)[0].lastIndexOf("@") + 1)).join("");
+  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.split("/").map(withoutSignIn).join("/")).join("");
+}
+
+/** After the first "/", an "@" alone is a name in a path: `medium.com/@name`. */
+function withoutSignIn(piece: string, index: number): string {
+  return index === 0 || piece.includes(":") ? piece.slice(piece.lastIndexOf("@") + 1) : piece;
 }
 
 type StepRow = { verb: string; arg: string; path: string };
