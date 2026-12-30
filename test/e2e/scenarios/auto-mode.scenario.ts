@@ -303,7 +303,7 @@ export const messageDuringCheck: Scenario = {
   expect: {
     vault: {},
     session: { toolResults: { call_m1: { isError: true }, call_m2: { isError: true } } },
-    wire: { requests: 5, bodyContains: [{ request: 2, text: "wait, not that note" }, { request: 5, text: "stop, another note" }] },
+    wire: { requests: 5, bodyContains: [{ request: 1, text: "wait, not that note" }, { request: 4, text: "stop, another note" }] },
   },
 };
 

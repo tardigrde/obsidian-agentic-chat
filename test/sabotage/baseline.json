@@ -40,6 +40,7 @@
     "AUTO-no-zero-retention",
     "AUTO-own-note-hides-removed-text",
     "AUTO-parallel-denial-unseen",
+    "AUTO-queued-message-unseen",
     "AUTO-reused-call-id-erases-a-denial",
     "AUTO-save-clears-chat-grants",
     "AUTO-skill-arguments-lost",
