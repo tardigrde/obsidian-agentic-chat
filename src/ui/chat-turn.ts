@@ -97,6 +97,8 @@ export class ChatTurn {
   private readonly prep = new TabPrepTracker();
   /** A queued message is on its way: the next one waits, also behind a command that starts no turn. */
   private readonly flushing = new WeakSet<object>();
+  /** Takes away the early bubble of the send that still prepares, per tab state. */
+  private readonly sending = new WeakMap<object, () => void>();
   /** One Ask again per tab state at a time, including while its failed-turn rewind is landing. */
   private readonly retrying = new WeakSet<object>();
 
@@ -194,6 +196,7 @@ export class ChatTurn {
     // A queued message must not auto-send after a stop. The next Enter sends
     // the returned text as a replacement turn.
     this.deps.composer().clearQueuedPrompt();
+    this.sending.get(this.deps.state())?.();
     this.prep.cancel(this.deps.state());
     this.deps.service().abort();
   }
@@ -337,6 +340,10 @@ export class ChatTurn {
     if (!service.beginPreparingUserInput) service.noteUserInput?.();
     const staged = this.stageFor(tab, options);
     this.deps.clearEmptyState();
+    // Preparing connects to every MCP server, which can take a second: the message shows at once
+    // and gives way to the accepted one, or goes back to the composer (#579).
+    const dropSending = kind === "send" && !options.rewind && this.deps.isLiveTab(tab) ? this.deps.transcript()?.renderOutgoingUserMessage?.(text, staged.attachments, undefined, false) : undefined;
+    if (dropSending) this.sending.set(tab.state, dropSending);
     let accepted = false;
     const lease = this.prep.acquire(tab.state, kind === "send");
     try {
@@ -349,6 +356,7 @@ export class ChatTurn {
         // From here the service's own in-flight flag guards the next send.
         endPreparing();
         lease.release();
+        dropSending?.();
         if (acceptedKind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, nextUserMessageIndex(service) + waitingReports);
         if (acceptedKind === "send") { tab.state.lastSentPrompt = prepared.prompt; tab.state.lastSentDisplay = text; }
         accepted = true;
@@ -377,6 +385,7 @@ export class ChatTurn {
       this.deps.renderErrorMessage(errorMessage(error));
       return;
     } finally {
+      dropSending?.();
       endPreparing();
       lease.release();
       // Other chips never left the composer; a queued message brings its own back.

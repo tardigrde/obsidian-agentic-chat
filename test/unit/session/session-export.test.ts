@@ -31,6 +31,15 @@ function toolResult(id: string, isError: boolean): AgentMessage {
   return { role: "toolResult", toolCallId: id, isError, content: [{ type: "text", text: "result" }] } as unknown as AgentMessage;
 }
 
+describe("export of a step that changed nothing", () => {
+  it("says so instead of calling it an error", () => {
+    const result = { role: "toolResult", toolCallId: "p1", isError: true, content: [{ type: "text", text: "No change: a.md already has these properties." }] } as unknown as AgentMessage;
+    const markdown = sessionToMarkdown([user("set it"), assistant("", [{ id: "p1", name: "set_properties" }]), result], info);
+    expect(markdown).toContain("`set_properties` (no change)");
+    expect(markdown).not.toContain("(error)");
+  });
+});
+
 function reportMessage(options: {
   status?: "done" | "error" | "aborted";
   text: string;

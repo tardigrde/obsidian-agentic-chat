@@ -4705,5 +4705,41 @@
     "path": "src/ui/session-list-modal.ts",
     "old": "if (!Platform.isMobile) search.focus();",
     "new": "search.focus();"
+  },
+  {
+    "id": "SESS-new-tab-chip-late",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "The new tab shows in the tab strip only after its conversation is made.",
+    "path": "src/ui/chat-tabs.ts",
+    "old": "    this.syncTabStrip();\n    await this.deps.initializeFreshTab(tab);",
+    "new": "    await this.deps.initializeFreshTab(tab);"
+  },
+  {
+    "id": "TURN-message-waits-for-mcp",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "A sent message shows only after the turn connected to every MCP server, up to a second later.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "this.deps.transcript()?.renderOutgoingUserMessage?.(text, staged.attachments, undefined, false)",
+    "new": "undefined"
+  },
+  {
+    "id": "CMD-export-no-change-is-error",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "The export marks a property change that changed nothing as an error.",
+    "path": "src/session/export.ts",
+    "old": "\" (no change)\" : \" (error)\"",
+    "new": "\" (error)\" : \" (error)\""
+  },
+  {
+    "id": "TURN-stop-leaves-sending-bubble",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "Stop while a turn prepares leaves the early bubble of a message that was not sent.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    this.sending.get(this.deps.state())?.();\n",
+    "new": ""
   }
 ]

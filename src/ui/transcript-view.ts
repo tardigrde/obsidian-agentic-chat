@@ -464,7 +464,7 @@ export class TranscriptView {
   /**
    * Render a user bubble already known to the view. A chat prompt counts as a
    * pending local render so its message_end does not draw it twice; a slash
-   * command that never sends a user message must not leave a slot behind.
+   * command that sends none leaves no slot; the result then removes the bubble.
    */
   renderOutgoingUserMessage(
     text: string,
@@ -473,7 +473,7 @@ export class TranscriptView {
     pendingMessageEnd = true, editIndex?: number,
   ): () => void {
     this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });
-    return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};
+    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);
   }
 
   applyStreamDelta(event: { type: string; delta?: string }): void {

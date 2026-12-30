@@ -140,7 +140,7 @@ const MAX_TARGET_CHARS = 200;
 
 /** One step: the tool, how it ended, and its note, query, or the script's summary. */
 function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType<ToolResultLookup["get"]>, failed: boolean): string {
-  const errored = failed || result?.isError ? " (error)" : "";
+  const errored = stepEnd(result, failed);
   const answered = askedAndAnswered(result);
   if (answered) return `- \`${call.name}\`${errored}${answered}`;
   // The name of an MCP tool says it all.
@@ -150,6 +150,12 @@ function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType
   const shown = target.length > MAX_TARGET_CHARS ? `${[...target].slice(0, MAX_TARGET_CHARS - 1).join("")}…` : target;
   const step = `- \`${call.name}\`${errored}`;
   return shown ? `${step}: \`${shown}\`` : step;
+}
+
+/** A change that changed nothing is refused for the model; for the user nothing went wrong. */
+function stepEnd(result: ReturnType<ToolResultLookup["get"]>, failed: boolean): string {
+  if (!failed && !result?.isError) return "";
+  return !failed && result?.text.startsWith("No change:") ? " (no change)" : " (error)";
 }
 
 /** What `ask_user` asked and what the user picked, on one line; empty for every other tool. */

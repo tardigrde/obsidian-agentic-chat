@@ -82,6 +82,31 @@ describe("composer queue", () => {
     expect(await $(QUEUED).isExisting()).toBe(false);
   });
 
+  it("shows a sent message while the turn still prepares", async () => {
+    gateway = await useGateway([text("Prepared answer.")]);
+    // Preparing connects to every MCP server: hold it, as a slow server would.
+    await browser.executeObsidian(({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as {
+        service: { runtimeResources: { reload(signal?: AbortSignal): Promise<unknown> } };
+      };
+      const resources = view.service.runtimeResources;
+      const reload = resources.reload.bind(resources);
+      resources.reload = async (signal) => {
+        await new Promise<void>((resolve) => ((window as unknown as { releaseReload: () => void }).releaseReload = resolve));
+        resources.reload = reload;
+        return await reload(signal);
+      };
+    });
+    await submitComposer("slow to prepare");
+    await expectUserSees(".agentic-chat-user");
+    expect((await userBubbles()).filter((bubble) => bubble.includes("slow to prepare"))).toHaveLength(1);
+    expect(gateway.chatRequests).toHaveLength(0);
+    await browser.execute(() => (window as unknown as { releaseReload: () => void }).releaseReload());
+    await waitForTranscript("Prepared answer.", 10_000);
+    await waitForIdle();
+    expect((await userBubbles()).filter((bubble) => bubble.includes("slow to prepare"))).toHaveLength(1);
+  });
+
   it("sends three queued messages in order, one turn each", async () => {
     gateway = await useGateway([held(text("Answer 0.")), held(text("Answer 1.")), text("Answer 2."), text("Answer 3.")]);
     await submitComposer("start");
