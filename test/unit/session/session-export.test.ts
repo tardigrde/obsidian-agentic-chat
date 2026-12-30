@@ -152,7 +152,11 @@ describe("session export", () => {
     const line = (name: string, args: object) => sessionToMarkdown([user("Go"), { role: "assistant", content: [{ type: "toolCall", id: "1", name, arguments: args }] } as unknown as AgentMessage, toolResult("1", false)], info);
     expect(line("fetch_url", { url: "  https://me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
     expect(line("fetch_url", { url: "ftp://example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `ftp://example.com/a`");
-    expect(line("fetch_url", { url: "https:example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
+    expect(line("fetch_url", { url: "https:example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https:example.com/a`");
+    expect(line("fetch_url", { url: "//me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `//example.com/a`");
+    expect(line("fetch_url", { url: "example.com/a#token=SIGNED" })).toContain("- `fetch_url`: `example.com/a`");
+    expect(line("web_search", { query: "find https://me:pw@example.com/a?token=SIGNED and example.com/b?token=SIGNED docs" })).toContain("- `web_search`: `find https://example.com/a and example.com/b docs`");
+    expect(line("run_script", { summary: "Why C# and F#? Get (https://example.com/a?token=SIGNED)" })).toContain("- `run_script`: `Why C# and F#? Get (https://example.com/a`");
     expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
     expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");
   });
