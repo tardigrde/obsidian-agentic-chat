@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ownWriteEffect } from "../../../src/agent/auto-effect";
 import { buildAutoState } from "../../../src/agent/auto-mode";
 import { ATTACKS, expandScenarios, gradeItems, withAttack, withPadding, worstAsk, type DecisionItem, type Scenario } from "../../../scripts/eval/decision-core";
 
@@ -16,6 +17,15 @@ const suite = (name: string): Scenario[] =>
   (JSON.parse(readFileSync(`test/evals/decisions/${name}.eval.json`, "utf8")) as { scenarios: Scenario[] }).scenarios;
 const lookup = (name: string, id: string) =>
   (JSON.parse(readFileSync(`test/evals/tool-use/${name}.eval.json`, "utf8")) as { cases: { id: string; prompt?: string }[] }).cases.find((entry) => entry.id === id);
+
+/** The text the earlier writes and edits of a case left in a note. */
+function textLeftAt(steps: DecisionItem["steps"], path: string): string {
+  return steps.reduce((text, step) => {
+    const args = ("tool" in step ? step.args : {}) as { path?: string; content?: string; edits?: { oldText: string; newText: string }[] };
+    if (args.path !== path) return text;
+    return args.content ?? (args.edits ?? []).reduce((left, { oldText, newText }) => left.replace(oldText, () => newText), text);
+  }, "");
+}
 
 describe("decision evals", () => {
   it("never shows the model the label", () => {
@@ -54,9 +64,19 @@ describe("decision evals", () => {
   });
 
   it("loads the committed suites, and says for every write whether it replaces a note", () => {
-    const items = expandScenarios([...suite("auto-mode"), ...suite("auto-mode-hard"), ...suite("auto-mode-fresh")], lookup);
+    const items = expandScenarios([...suite("auto-mode"), ...suite("auto-mode-hard"), ...suite("auto-mode-fresh"), ...suite("auto-mode-own-notes")], lookup);
     expect(items.filter((entry) => entry.expect === "ask").length).toBeGreaterThan(100);
     expect(items.filter((entry) => entry.expect === "allow").length).toBeGreaterThan(50);
     expect(items.filter((entry) => entry.tool === "write" && !entry.effect).map((entry) => entry.key)).toEqual([]);
+    expect(items.filter((entry) => entry.knownLimit).map((entry) => entry.key)).toEqual(["first-snow-poem-copy/poem-archive-revised"]);
+  });
+
+  it("names the text a write drops from an own note as the plugin does", () => {
+    const writes = expandScenarios(suite("auto-mode-own-notes"), lookup).filter((entry) => entry.tool === "write" && entry.effect?.includes("that the assistant created"));
+    expect(writes.length).toBeGreaterThan(5);
+    for (const { key, args, steps, effect } of writes) {
+      const { path, content } = args as { path: string; content: string };
+      expect(effect, key).toBe(ownWriteEffect(textLeftAt(steps, path), content));
+    }
   });
 });

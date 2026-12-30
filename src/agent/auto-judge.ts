@@ -12,6 +12,7 @@ import {
   type AutoSkipCause,
   type AutoState,
 } from "./auto-mode";
+import type { ChatChanges } from "./auto-effect";
 import { autoHistory, type Denials } from "./auto-history";
 
 const FAILURES_BEFORE_NOTICE = 3;
@@ -38,7 +39,8 @@ export interface AutoVerdict {
   costUsd?: number;
 }
 
-export type AutoCheck = (call: AutoCall & { id: string }, signal?: AbortSignal) => Promise<AutoVerdict>;
+/** `changes`: what the calls of this chat changed so far. */
+export type AutoCheck = (call: AutoCall & { id: string; changes?: ChatChanges }, signal?: AbortSignal) => Promise<AutoVerdict>;
 
 /** What a check reads at that moment. */
 export interface AutoCheckContext {

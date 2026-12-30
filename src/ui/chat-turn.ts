@@ -125,6 +125,8 @@ export class ChatTurn {
     }
     switch (action) {
       case "queue":
+        // It waits for the next turn, but Auto must not run a change right after "wait, not that note".
+        service.noteUserInput?.();
         composer.queueComposerPrompt();
         return;
       case "steer":
@@ -134,6 +136,7 @@ export class ChatTurn {
         }
         // A command cannot steer a turn: it waits, and runs when the turn ends.
         if (text.startsWith("/")) {
+          service.noteUserInput?.();
           composer.queueComposerPrompt();
           return;
         }

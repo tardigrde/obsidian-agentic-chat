@@ -361,7 +361,7 @@ export class AgentToolCallController {
       return this.decisionForChoice(choice, decision.declined);
     };
     const inputVersion = this.getInputVersion?.() ?? 0;
-    const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
+    const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args, changes: this.undoStack }, signal) : undefined;
     if (!verdict) return card(undefined, overruled);
 
     // While Auto waits, the user can change a tool row, a protected path or the

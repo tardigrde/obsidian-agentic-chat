@@ -323,7 +323,7 @@
     "claim": "TURN-5",
     "bug": "A slash command during a turn adds an error panel on every Enter.",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (text.startsWith(\"/\")) {\n          composer.queueComposerPrompt();\n          return;\n        }",
+    "old": "if (text.startsWith(\"/\")) {\n          service.noteUserInput?.();\n          composer.queueComposerPrompt();\n          return;\n        }",
     "new": "if (text.startsWith(\"/\")) {\n          this.deps.renderErrorMessage(\"Wait for the agent to finish.\");\n          return;\n        }",
     "fix": "post-1.3.0 chaos run"
   },

@@ -282,5 +282,38 @@
     "old": "gate: gate ?? (await this.stoppedAfterApproval(facts, signal))",
     "new": "gate",
     "fix": "#872"
+  },
+  {
+    "id": "AUTO-user-text-counts-as-own",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, a line the user added to the agent's note counts as the agent's own text after the agent writes the note again.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "(left !== undefined && (await sha256HexAsync(entry.before)) === left)",
+    "new": "left !== undefined"
+  },
+  {
+    "id": "AUTO-own-note-hides-removed-text",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, the check does not hear which text a new version of the agent's own note drops.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "return at < 0;",
+    "new": "return at < -1;"
+  },
+  {
+    "id": "AUTO-changed-note-still-own",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, a note that the user changed after the agent's last write still counts as the agent's own.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "return (await sha256HexAsync(text)) === left ? text : undefined;",
+    "new": "return text;"
+  },
+  {
+    "id": "AUTO-queued-message-unseen",
+    "claim": "APPR-21",
+    "fix": "acceptance test for 1.7.0-rc.4",
+    "bug": "In Auto mode, a message queued with the button while Auto checks a change does not bring the card.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        service.noteUserInput?.();\n        composer.queueComposerPrompt();",
+    "new": "        composer.queueComposerPrompt();"
   }
 ]
