@@ -38,21 +38,26 @@ export function stepRowParts(name: string, rawArgs: string): StepRow {
 /** The target of a call for a note that the user may share: no web address in it keeps its sign-in or its query, which can hold a token. */
 export function sharedStepTarget(name: string, rawArgs: string): string {
   const args = parseArgs(rawArgs);
-  const isAddress = name === "fetch_url" || (textArg(args.url) !== "" && !textArg(args.path));
-  return stepRowParts(name, rawArgs).arg.trim().split(/(\s+)/).map((word) => (isAddress || holdsAddress(word) ? bareAddress(word) : word)).join("");
+  const isNote = targetPath(args) !== "" && !textArg(args.query);
+  const isAddress = name === "fetch_url" || (textArg(args.url) !== "" && !isNote);
+  const cut = (word: string) => isAddress || holdsAddress(word) || (!isNote && mayHoldAddress(word));
+  return stepRowParts(name, rawArgs).arg.trim().split(/(\s+)/).map((word) => (cut(word) ? bareAddress(word) : word)).join("");
 }
 
-/** A word that is, or holds, a web address, also one with no scheme but with a query. */
 function holdsAddress(word: string): boolean {
   return /\/\/|https?:/i.test(word) || (word.includes("?") && word.includes("="));
+}
+
+/** In free text a lost "?" or "#" costs little and a token costs a lot. A note's path keeps both. */
+function mayHoldAddress(word: string): boolean {
+  return /[?#@]/.test(word) && /[./:=]/.test(word);
 }
 
 /** Cut by hand and not parsed: a half-written address must lose the same parts. */
 function bareAddress(address: string): string {
   const path = address.split(/[?#]/, 1)[0];
-  const host = path.includes("//") ? path.indexOf("//") + 2 : 0;
-  const signIn = path.slice(host).split("/", 1)[0].lastIndexOf("@");
-  return path.slice(0, host) + path.slice(host + signIn + 1);
+  // One word can hold more than one address, so each part after a scheme or "//" loses its sign-in.
+  return path.split(/(https?:\/*|\/\/)/i).map((part) => part.slice(part.split("/", 1)[0].lastIndexOf("@") + 1)).join("");
 }
 
 type StepRow = { verb: string; arg: string; path: string };
