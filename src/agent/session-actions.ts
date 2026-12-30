@@ -49,6 +49,7 @@ export interface AgentSessionActivationRuntime {
   readonly currentAgent: Agent | null;
   prepareResources(): Promise<void>;
   detachAgent(): void;
+  leaveAgent(): Promise<void>;
   activate(messages: AgentMessage[], options?: ActivateSessionOptions): Promise<void>;
   /** Put a transcript the session file already holds on a fresh agent. */
   installTranscript(messages: AgentMessage[]): unknown;
@@ -165,10 +166,9 @@ export class AgentSessionActions {
       await this.options.activation.prepareResources();
       // Commit only after the resource reload succeeds. A failed reload leaves
       // the old session live, so its token must stay valid for queued prompts.
+      // Leave the old agent before the session pointer moves: its message_end/agent_end belong in the old file.
+      await this.options.activation.leaveAgent();
       this.commitSessionChange();
-      // Stop the old agent before the session pointer moves, so a late
-      // message_end/agent_end cannot land in the new file.
-      this.options.activation.detachAgent();
       setPhase("loading");
       let messages: AgentMessage[];
       try {
@@ -197,7 +197,7 @@ export class AgentSessionActions {
       // Reload before detaching: a failed reload must leave the previous agent
       // and its session-local state intact.
       await this.options.activation.prepareResources();
-      this.options.activation.detachAgent();
+      await this.options.activation.leaveAgent();
       setPhase("loading");
       let messages: AgentMessage[];
       let skippedLines: number | undefined;

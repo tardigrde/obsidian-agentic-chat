@@ -3,13 +3,13 @@ import { isDeclinedRecord, type ApprovalRecord } from "../agent/approval-outcome
 import { isDeniedOrStoppedResult } from "../agent/denied-results";
 import { renderStatusIcon, type ActivityState } from "./status-icon";
 import { APPROVAL_RECORD_TEXT, syncRowState, syncStepResult, type StepResult } from "./step-result";
-import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { SUBAGENT_TOOL_NAME, type SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
-import { failedCount, runningLabel, stepRowParts, summarizeSteps, type StepStatus } from "./activity-summary";
+import { failedCount, runningLabel, summarizeSteps, type StepStatus } from "./activity-summary";
+import { stepRowParts } from "../agent/step-row";
 import { renderAskUserStep, renderCallSection, renderScriptRunStep } from "./step-card";
 import { SubagentChildView, subagentChildren, type SubagentReportTarget } from "./subagent-tree";
-import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
 import { ReasoningEntry } from "./reasoning-entry";
 import { wireFullTextReveal } from "./path-reveal";
@@ -86,7 +86,7 @@ export class ActivityLine {
    * terminal. `refresh` only derives what the head shows from it (`partial`,
    * or a child that outlives the turn).
    */
-  private phase: Exclude<ActivityState, "partial"> = "running";
+  private phase: ActivityState = "running";
   private open = false;
   private readonly startedAt: number;
   private timer: number | null = null;
@@ -128,7 +128,7 @@ export class ActivityLine {
   }
 
   private get finished(): boolean {
-    return this.phase === "done" || this.phase === "error";
+    return this.phase !== "running" && this.phase !== "needs-you";
   }
 
   get isOpen(): boolean {
@@ -302,8 +302,8 @@ export class ActivityLine {
     this.refresh();
   }
 
-  /** The turn ended. `error` marks a turn that ended in an error. */
-  finish(options: { error?: boolean } = {}): void {
+  /** The turn ended: well, in an error, or `partial` when the user left the chat while it worked. */
+  finish(end: "done" | "partial" | "error" = "done"): void {
     if (this.finished) return;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
@@ -317,7 +317,7 @@ export class ActivityLine {
         this.syncStepIcon(step);
       }
     }
-    this.phase = options.error ? "error" : "done";
+    this.phase = end;
     this.refresh();
   }
 
@@ -366,7 +366,7 @@ export class ActivityLine {
     this.refresh();
   }
 
-  /** The request behind this segment is being retried ("Server error (503), retry 1 of 2"). */
+  /** The request behind this segment is being retried ("Server error (503), retry 1 of 3"). */
   setNotice(notice: string | undefined): void {
     this.notice = notice;
     this.refresh();

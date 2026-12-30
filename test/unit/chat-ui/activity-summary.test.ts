@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { failedCount, runningLabel, stepRowParts, summarizeSteps, type SummaryStep } from "../../../src/ui/activity-summary";
+import { failedCount, runningLabel, summarizeSteps, type SummaryStep } from "../../../src/ui/activity-summary";
+import { stepRowParts } from "../../../src/agent/step-row";
 
 const step = (name: string, args: Record<string, unknown> = {}, status: SummaryStep["status"] = "done"): SummaryStep => ({
   name,

@@ -107,7 +107,7 @@ export function retryReason(classified: ClassifiedError): string {
   if (status >= 400) return `Request failed (${status})`;
   const text = classified.message;
   if (/rate.?limit/i.test(text)) return "Rate limited";
-  if (/overload/i.test(text)) return "Server overloaded";
+  if (/overload|high demand|capacity/i.test(text)) return "Server overloaded";
   if (/timed out|timeout/i.test(text)) return "No answer in time";
   return /network|fetch|socket|connection|ECONN|ENOTFOUND/i.test(text) ? "Network error" : "Temporary error";
 }

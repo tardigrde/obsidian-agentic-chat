@@ -71,9 +71,16 @@ export function createSetPropertiesTool(
   };
   return {
     ...vaultToolDefinition("set_properties"),
-    precheck: (args) => {
-      const raw = (args as { path?: unknown } | null)?.path;
-      return typeof raw === "string" ? refusal(() => textTarget(raw)) : null;
+    precheck: async (args) => {
+      const { path: raw, properties } = (args ?? {}) as { path?: unknown; properties?: unknown };
+      if (typeof raw !== "string") return null;
+      let noChange: string | null = null;
+      const refused = await refusal(async () => {
+        const { path, file } = await textTarget(raw);
+        const unchanged = properties && typeof properties === "object" && hasProperties(await app.vault.cachedRead(file), properties as Record<string, unknown>);
+        if (unchanged) noChange = `No change: ${path} already has these properties.`;
+      });
+      return refused ?? noChange;
     },
     execute: async (_id, params) => {
       const { path, file } = await textTarget(params.path);
@@ -158,6 +165,18 @@ async function readFrontmatter(app: App, file: TFile): Promise<Record<string, un
   }
   const content = await app.vault.cachedRead(file);
   return parseFrontmatterBlock(content);
+}
+
+/**
+ * Whether a note has exactly these values already (`null`: the property is not there).
+ * A value of another type or in another order counts as a change, and so does a note
+ * whose properties cannot be read: the tool itself then says what is wrong.
+ */
+function hasProperties(content: string, wanted: Record<string, unknown>): boolean {
+  const { data, parseProblem } = splitFrontmatter(content, { flavor: "yaml", objectOnly: true, reportParseProblem: true });
+  if (parseProblem) return false;
+  return Object.entries(wanted).every(([key, value]) =>
+    value === null ? !Object.keys(data).includes(key) : JSON.stringify(data[key]) === JSON.stringify(value));
 }
 
 /** Parse the leading `---` YAML block of a note into structured data. */

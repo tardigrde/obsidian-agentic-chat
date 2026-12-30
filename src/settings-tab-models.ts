@@ -151,9 +151,9 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   } else {
     items.push(...ollamaDefinitions(host));
   }
-  // The proxy is rarely needed: it comes last, after the provider's own settings.
+  // Shared by all profiles and rarely needed: it comes last, after the provider's own settings.
   items.push(
-    headingRow("Network proxy (advanced)"),
+    headingRow("Network proxy (all profiles, advanced)"),
     proxyUrlControlDef(
       host,
       "network.proxyUrl",
@@ -228,7 +228,7 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
           }),
         );
     }),
-    headingRow("Provider data policy"),
+    headingRow("Provider data policy (all OpenRouter profiles)"),
     controlDef(
       "Deny prompt logging and training",
       fieldControl("privacy.denyDataCollection"),

@@ -10,6 +10,8 @@ import type { ContextAttachment } from "./context-attachments";
 export interface QueuedMessage {
   text: string;
   attachments: ContextAttachment[];
+  /** The active note when it was queued: the user may have opened another one before it is sent. */
+  activeNote?: string | null;
 }
 
 /**

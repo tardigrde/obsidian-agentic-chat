@@ -92,7 +92,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   private readonly host: SettingsTabHost;
-  /** The profile picked under "Edit profile"; empty or gone means the default one. */
+  /** The profile picked under "Manage profiles"; empty or gone means the default one. */
   private shownProfile = "";
 
   private editedProfileId(): string {

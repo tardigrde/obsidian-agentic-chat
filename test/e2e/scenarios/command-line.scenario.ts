@@ -5,7 +5,7 @@ import { readSessionJsonl, type Scenario } from "../support/scenario";
 import { must } from "../support/settings-scenario";
 import { clickConfirmModalButton, closeAgenticChatSettings, openAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
 import { expectUserSees } from "../support/visible";
-import { held, text } from "../../support/fake-gateway";
+import { held, mixed, text, tool } from "../../support/fake-gateway";
 
 /** What a user types after a slash: help, a typo, a skill of their own, and the export of a chat. */
 
@@ -265,4 +265,49 @@ export const exportTranscript: Scenario = {
     }
   },
   expect: { sees: ["The answer to export."], wire: { requests: 1 } },
+};
+
+export const exportManySteps: Scenario = {
+  id: "CMD-export-steps",
+  claims: ["CMD-21"],
+  vault: { "Scenario/Herons.md": "Four herons. #birds" },
+  turns: [
+    mixed("First I look.", [{ name: "read", args: { path: "Scenario/Herons.md" }, id: "call_1" }]),
+    tool("vault_inspect", { action: "search", query: "#birds" }, { id: "call_2" }),
+    tool("read", { path: "Scenario/Missing.md" }, { id: "call_3" }),
+    text("All steps are done."),
+  ],
+  act: async () => {
+    try {
+      await submitComposer("look at the birds");
+      await waitForTranscript("All steps are done.", 40_000);
+      await waitForIdle();
+      const { content } = await exportWith("/export");
+      const lines = content.slice(content.indexOf("## You")).split("\n").filter((line) => line !== "");
+      const wanted = ["## You", "look at the birds", "## Assistant", "First I look.", "- `read`: `Scenario/Herons`", "- `vault_inspect`: `#birds`", "- `read` (error): `Scenario/Missing`", "All steps are done."];
+      must(JSON.stringify(lines) === JSON.stringify(wanted), `the note reads ${JSON.stringify(lines)}`);
+    } finally {
+      await removeExports();
+    }
+  },
+  expect: { sees: ["All steps are done."], wire: { requests: 4 } },
+};
+
+export const doctorNamesTheFix: Scenario = {
+  id: "CMD-doctor-fixes",
+  claims: ["CMD-20"],
+  settings: { notifications: { costCapUsd: 0.01 }, web: { enabled: true, searchProvider: "brave", searchApiKey: "" } },
+  // $0.05 at the fake model's price: over the cap.
+  turns: [text("An expensive answer.", { usage: { prompt_tokens: 3000, completion_tokens: 1100 } })],
+  act: async () => {
+    await submitComposer("hello");
+    await waitForTranscript("Spend cap of $0.01 reached", 30_000);
+    await waitForIdle();
+    await submitComposer("/doctor");
+    await waitForTranscript("Web search has no API key.");
+    const report = await transcriptText();
+    for (const fix of ["Add the Brave key in the settings.", 'Raise "Spend cap per conversation" in the settings, or start a new chat.']) must(report.includes(fix), `/doctor does not say: ${fix}`);
+    must(!report.includes("Ask again, or switch the model."), "/doctor offers another model for a spend cap");
+  },
+  expect: { sees: ["Web search has no API key."], wire: { requests: 1 } },
 };

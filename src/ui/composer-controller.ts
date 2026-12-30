@@ -85,6 +85,7 @@ export class ChatComposer {
       messagesEl: deps.messagesEl,
       inputEl: deps.inputEl,
       setComposerValueQuiet: (value) => this.setComposerValueQuiet(value),
+      effectiveActiveNote: () => this.effectiveActiveNote(),
       renderChips: deps.renderChips,
       pushHistory: (text) => this.pushHistory(text),
       scrollToBottom: deps.scrollToBottom,

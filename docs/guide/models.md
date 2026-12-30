@@ -40,10 +40,11 @@ OpenRouter side by side, and to switch without typing a URL or key again.
 
 - **Start.** You have three profiles from the beginning: OpenRouter, Ollama, and
   OpenAI-compatible. After an update they hold the settings you had.
-- **Manage.** In **Settings → Models**, **Edit profile** chooses the profile that
-  the fields below it belong to, and **Add profile** makes a new one. You can
-  rename, duplicate, and delete a profile. A copy does not include the API key
-  or credentials in the URL.
+- **Manage.** In **Settings → Models > Manage profiles**, **Profile** chooses the
+  profile that the fields below it belong to, and **Add profile** makes a new
+  one. You can rename, duplicate, and delete a profile. A copy does not include
+  the API key or credentials in the URL. The provider data policy applies to all
+  OpenRouter profiles, and the network proxy applies to all profiles.
 - **Default.** New chats start with the **Default profile**. Changing it does not
   change existing chats. The default profile cannot be deleted.
 - **Switch a chat.** Click the model pill or run `/model`, then **Switch

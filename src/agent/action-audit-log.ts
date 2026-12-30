@@ -12,6 +12,7 @@ import type {
   ActionAuditDiffSummary,
   ActionAuditEgress,
   ActionAuditEvent,
+  ActionAuditTurnStop,
 } from "./action-audit-types";
 
 export type {
@@ -73,9 +74,14 @@ export class AgentActionAuditRecorder {
     await this.options.sessionManager.appendActionAuditEvent(event);
   }
 
-  async recordAgentEvent(event: AgentEvent): Promise<void> {
-    const auditEvent = buildActionAuditEventFromAgentEvent(event, this.options.getContext());
+  /** `ended`: why the turn did not finish, for its `agent_end`. */
+  async recordAgentEvent(event: AgentEvent, ended?: ActionAuditTurnStop): Promise<void> {
+    const auditEvent = buildActionAuditEventFromAgentEvent(event, this.options.getContext(), ended);
     if (auditEvent) await this.record(auditEvent);
+  }
+
+  async recordCostAlert(costUsd: number, alertUsd: number): Promise<void> {
+    await this.record({ category: "cost", action: "alert", timestamp: timestampOf(this.options.getContext().now), costUsd, alertUsd });
   }
 
   async recordApproval(input: ApprovalAuditInput): Promise<void> {
@@ -90,6 +96,7 @@ export class AgentActionAuditRecorder {
 export function buildActionAuditEventFromAgentEvent(
   event: AgentEvent,
   context: ActionAuditContext = {},
+  ended?: ActionAuditTurnStop,
 ): ActionAuditEvent | null {
   const timestamp = timestampOf(context.now);
   if (event.type === "agent_start") {
@@ -110,6 +117,7 @@ export function buildActionAuditEventFromAgentEvent(
       provider: context.provider,
       modelId: context.modelId,
       thinkingLevel: context.thinkingLevel,
+      ...(ended ? { ended: { ...ended, ...(ended.message ? { message: String(redactAuditResult(ended.message)) } : {}) } } : {}),
     };
   }
   if (event.type === "tool_execution_start") {

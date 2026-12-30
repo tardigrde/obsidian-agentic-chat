@@ -24,9 +24,9 @@ import type { ProfiledModel } from "../llm/models";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
-  backoffDelayMs,
   classifyError,
   getRetryAfterMsFromHeaders,
+  modelRetry,
   shouldRetryError,
   sleepWithAbort,
   type ClassifiedError,
@@ -72,6 +72,8 @@ type StreamAttemptOutcome = StreamAttemptResult | StreamAttemptFailure;
 interface RetryPlan {
   classified: ClassifiedError;
   delay: number;
+  /** How many retries this kind of error gets. */
+  limit: number;
   /** A rejected-field retry: dropping a refused field is not a network retry, so it spends no attempt budget. */
   free?: boolean;
 }
@@ -192,7 +194,7 @@ export interface AgentStreamRuntimeOptions {
   streamSimpleFn?: StreamSimpleFn;
   /** Called once when a gateway first refuses a request field for a model (the thinking-off notice). */
   onRejectedField?: (model: Model<Api>, token: string) => void;
-  /** A retry is about to wait ("Server error (503), retry 1 of 2"), or undefined once it is over. */
+  /** A retry is about to wait ("Server error (503), retry 1 of 3"), or undefined once it is over. */
   onRetryStatus?: (notice: string | undefined) => void;
 }
 
@@ -320,8 +322,8 @@ export class AgentStreamRuntime {
         this.finishAttempt(outer, outcome, model, signal, streamOptions.apiKey);
         return;
       }
-      if (!plan.free) report?.(`${retryReason(plan.classified)}, retry ${attempt + 1} of ${maxRetries}`);
-      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal, streamOptions.apiKey))) {
+      if (!plan.free) report?.(`${retryReason(plan.classified)}, retry ${attempt + 1} of ${plan.limit}`);
+      if (!(await this.delayBeforeRetry(outcome, plan, attempt, outer, model, signal, streamOptions.apiKey))) {
         report?.(undefined);
         return;
       }
@@ -439,12 +441,12 @@ export class AgentStreamRuntime {
       // Retry at once without it, and leave it out for this model from now on.
       const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field, (model as ProfiledModel).profileId);
       if (first && field === RESPONSES_REASONING_TOKEN) this.onRejectedField?.(model, field);
-      return { classified, delay: 0, free: true };
+      return { classified, delay: 0, limit: maxRetries, free: true };
     }
-    if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, maxRetries, signal)) return undefined;
-    const delay = backoffDelayMs(attempt, classified.retryAfterMs);
+    const { limit, delayMs: delay } = modelRetry(classified, attempt, maxRetries);
+    if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, limit, signal)) return undefined;
     if (this.exceedsMaxDelay(delay, streamOptions.maxRetryDelayMs)) return undefined;
-    return { classified, delay };
+    return { classified, delay, limit };
   }
 
   private finishAttempt(
@@ -469,14 +471,13 @@ export class AgentStreamRuntime {
     outcome: StreamAttemptOutcome,
     plan: RetryPlan,
     attempt: number,
-    maxRetries: number,
     outer: AssistantMessageEventStream,
     model: Model<Api>,
     signal?: AbortSignal,
     apiKey?: string,
   ): Promise<boolean> {
     const safeMessage = shortProviderError(plan.classified.message, apiKey).slice(0, 200);
-    console.warn(`Agentic Chat: model stream ${plan.classified.class} (attempt ${attempt + 1}/${maxRetries}) retrying in ${plan.delay}ms: ${safeMessage}`);
+    console.warn(`Agentic Chat: model stream ${plan.classified.class} (attempt ${attempt + 1}/${plan.limit}) retrying in ${plan.delay}ms: ${safeMessage}`);
     return this.sleepOrAbort(outcome.buffered, outer, model, plan.delay, signal);
   }
 

@@ -184,6 +184,28 @@ describe("queued messages", () => {
     await held.release();
   });
 
+  it("a queued message names the note that was open when it was written, not the one open when it is sent", async () => {
+    const held = holds();
+    await mount([heldTurn("one"), replayTextTurn("two")], { waitForRelease: held.wait });
+    const open = async (path: string) => {
+      const note = await seedFile(ui.app, path);
+      ui.app.workspace.activeFile = note;
+      ui.app.workspace.trigger("file-open", note);
+      await settle();
+    };
+    await ui.send("first");
+    await open("Notes/A.md");
+    await ui.queue("shorten this note");
+    await open("Notes/B.md");
+    await held.release();
+    await ui.idle();
+    const messages = (ui.view as unknown as { service: { getMessages(): Array<{ role: string; content: unknown }> } }).service.getMessages();
+    const sent = JSON.stringify(messages.filter((message) => message.role === "user").at(-1)?.content);
+    expect(sent).toContain("shorten this note");
+    expect(sent).toContain("Notes/A.md");
+    expect(sent).not.toContain("Notes/B.md");
+  });
+
   it("a command queued before a message runs first, and the message is a turn after it", async () => {
     const held = holds();
     await mount([heldTurn("one"), replayTextTurn("two")], { waitForRelease: held.wait });

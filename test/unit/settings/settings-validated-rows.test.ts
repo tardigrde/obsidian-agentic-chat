@@ -247,7 +247,18 @@ describe("Models tab headings", () => {
     const settings = { ...DEFAULT_SETTINGS, provider: "openrouter" as const };
     const { host } = hostFor(settings);
     const names = (modelsDefinitions(settings, host) as Item[]).map((item) => item.name);
-    expect(names).toContain("Provider data policy");
+    expect(names).toContain("Provider data policy (all OpenRouter profiles)");
     expect(names).not.toContain("Privacy");
+  });
+
+  it("groups the rows of new chats, of one profile, and of all profiles, and each title says whose they are", () => {
+    const groups = (provider: "openrouter" | "openai-compatible") => {
+      const settings = { ...DEFAULT_SETTINGS, provider };
+      const names = (modelsDefinitions(settings, hostFor(settings).host) as Item[]).map((item) => item.name ?? "");
+      return names.filter((name) => ["New chats", "Default profile", "Manage profiles", "Profile", "Copy or delete", "Model"].includes(name) || name.includes("(all "));
+    };
+    const own = ["New chats", "Default profile", "Manage profiles", "Profile", "Copy or delete", "Model"];
+    expect(groups("openrouter")).toEqual([...own, "Provider data policy (all OpenRouter profiles)", "Network proxy (all profiles, advanced)"]);
+    expect(groups("openai-compatible")).toEqual([...own, "Network proxy (all profiles, advanced)"]);
   });
 });

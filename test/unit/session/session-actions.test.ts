@@ -174,6 +174,10 @@ class FakeActivationRuntime implements AgentSessionActivationRuntime {
     this.currentAgent = null;
   }
 
+  async leaveAgent(): Promise<void> {
+    this.detachAgent();
+  }
+
   async activate(messages: AgentMessage[], options: ActivateSessionOptions = {}): Promise<void> {
     this.events.push(`activate:${messages.length}:${options.reloadResources === false ? "no-reload" : "reload"}`);
     this.currentAgent = agentWith(messages);

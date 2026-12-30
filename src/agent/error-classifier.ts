@@ -198,7 +198,7 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   // In-band transient failures (an SSE `error` event on a 200 stream carries no HTTP status).
-  if (/overloaded|rate.?limit|server_error|server error|try again|capacity/i.test(lower)) {
+  if (/overloaded|high demand|rate.?limit|server_error|server error|try again|capacity/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/unauthorized|forbidden|not found|invalid api key|authentication/i.test(lower)) {
@@ -210,14 +210,40 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
 export function backoffDelayMs(attempt: number, retryAfterMs?: number): number {
   const safeAttempt = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
   const exponential = Math.min(MAX_BACKOFF_MS, INITIAL_BACKOFF_MS * 2 ** safeAttempt);
-  const jitter = exponential * JITTER_FACTOR * (secureRandom() * 2 - 1);
-  let delay = exponential + jitter;
-  delay = Math.max(0, Math.min(MAX_BACKOFF_MS, delay));
+  let delay = Math.max(0, Math.min(MAX_BACKOFF_MS, withJitter(exponential)));
   if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs)) {
     const honored = Math.min(MAX_RETRY_AFTER_MS, Math.max(0, retryAfterMs));
     delay = Math.max(delay, honored);
   }
   return Math.round(delay);
+}
+
+/** Waits before each retry while the provider is busy: after a short wait the load is still there. */
+export const BUSY_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 10_000];
+
+const BUSY_STATUSES: ReadonlySet<number> = new Set([429, 503, 529]);
+const BUSY_TEXT = /high demand|overloaded|capacity|rate.?limit/i;
+/** A used-up quota comes as a 429 too, but no wait of seconds helps. */
+const QUOTA_TEXT = /insufficient_quota|exceeded your current quota|per[- ]day/i;
+
+function isProviderBusy(classified: ClassifiedError): boolean {
+  const text = classified.detail ?? classified.message;
+  if (!classified.retryable || QUOTA_TEXT.test(text)) return false;
+  return (classified.status !== undefined && BUSY_STATUSES.has(classified.status)) || BUSY_TEXT.test(text);
+}
+
+/** How a model request waits after this error: how many retries it gets, and the wait before the next one. */
+export function modelRetry(classified: ClassifiedError, attempt: number, maxRetries: number): { limit: number; delayMs: number } {
+  const { retryAfterMs } = classified;
+  if (maxRetries <= 0 || !isProviderBusy(classified)) return { limit: maxRetries, delayMs: backoffDelayMs(attempt, retryAfterMs) };
+  const wait = BUSY_RETRY_DELAYS_MS[Math.min(attempt, BUSY_RETRY_DELAYS_MS.length - 1)] ?? 0;
+  // The provider knows its own load: its Retry-After replaces our wait, shorter or longer. A zero says nothing: keep our wait.
+  const delayMs = retryAfterMs ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS) : Math.round(withJitter(wait));
+  return { limit: BUSY_RETRY_DELAYS_MS.length, delayMs };
+}
+
+function withJitter(ms: number): number {
+  return ms + ms * JITTER_FACTOR * (secureRandom() * 2 - 1);
 }
 
 function secureRandom(): number {

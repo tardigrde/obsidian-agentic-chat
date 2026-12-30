@@ -479,7 +479,7 @@ describe("agentic-chat mobile viewport", function () {
       return still;
     }, { timeout: 5_000, interval: 150, timeoutMsg: "the Models settings page did not stop moving" });
     const outside = await browser.execute(() => {
-      const names = ["Default profile", "Edit profile", "Profile name", "Manage profile"];
+      const names = ["Default profile", "Profile", "Name", "Copy or delete"];
       const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-tabbody .setting-item"));
       return names.flatMap((name) => {
         const controls = rows.find((row) => row.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === name)?.querySelectorAll<HTMLElement>("button, select, input");

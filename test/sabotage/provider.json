@@ -245,7 +245,7 @@
     "id": "PROFILE-default-save-moves-edited",
     "claim": "NONE",
     "fix": "#806 CI",
-    "bug": "The end of a Default profile save replaces the profile picked under Edit profile in the meantime.",
+    "bug": "The end of a Default profile save replaces the profile picked under Profile in the meantime.",
     "path": "src/settings-tab-profiles.ts",
     "old": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.redraw();",
     "new": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.showProfile(id);"
@@ -254,7 +254,7 @@
     "id": "PROFILE-duplicate-steals-shown",
     "claim": "NONE",
     "fix": "#806 review",
-    "bug": "A save that ends late switches \"Edit profile\" to the copy over a profile picked meanwhile.",
+    "bug": "A save that ends late switches \"Profile\" to the copy over a profile picked meanwhile.",
     "path": "src/settings-tab-profiles.ts",
     "old": "            if (copy) host.showProfile(copy);\n            await saving;\n            host.redraw();",
     "new": "            await saving;\n            if (copy) host.showProfile(copy);"
@@ -263,7 +263,7 @@
     "id": "PROFILE-add-steals-shown",
     "claim": "NONE",
     "fix": "#806 review",
-    "bug": "A save that ends late switches \"Edit profile\" to the new profile over one picked meanwhile.",
+    "bug": "A save that ends late switches \"Profile\" to the new profile over one picked meanwhile.",
     "path": "src/settings-tab-profiles.ts",
     "old": "    host.showProfile(added);\n    void saving.then(() => host.redraw());",
     "new": "    void saving.then(() => host.showProfile(added));"
@@ -272,7 +272,7 @@
     "id": "PROFILE-delete-steals-shown",
     "claim": "NONE",
     "fix": "#806 review",
-    "bug": "A save that ends late switches \"Edit profile\" to the default over a profile picked meanwhile.",
+    "bug": "A save that ends late switches \"Profile\" to the default over a profile picked meanwhile.",
     "path": "src/settings-tab-profiles.ts",
     "old": "  host.showProfile(defaultProfileId(host.plugin.settings));\n  const deleted = await saving;",
     "new": "  const deleted = await saving;\n  host.showProfile(defaultProfileId(host.plugin.settings));"

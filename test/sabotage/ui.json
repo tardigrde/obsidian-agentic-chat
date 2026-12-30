@@ -277,9 +277,9 @@
     "id": "UI-fetch-row-password-u16",
     "claim": "NONE",
     "bug": "The fetch row shows the password of a fetched URL.",
-    "path": "src/ui/activity-summary.ts",
-    "old": "arg: redactUrlUserinfo(text(args.url))",
-    "new": "arg: text(args.url)",
+    "path": "src/agent/step-row.ts",
+    "old": "(args) => redactUrlUserinfo(textArg(args.url))",
+    "new": "(args) => textArg(args.url)",
     "fix": "post-1.3.0 U16"
   },
   {
@@ -459,8 +459,8 @@
     "fix": "#837",
     "bug": "An export puts one call's result on another call that has the same id.",
     "path": "src/session/export.ts",
-    "old": "resultsOfReply(messages, index), artifactText",
-    "new": "resultsOfReply(messages, -1), artifactText"
+    "old": "addReply(turn, message, resultsOfReply(messages, index))",
+    "new": "addReply(turn, message, resultsOfReply(messages, -1))"
   },
   {
     "id": "UI-late-activation-on-closed-view",

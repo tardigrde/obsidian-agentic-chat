@@ -1,4 +1,5 @@
-import { redactUrlUserinfo } from "../utils/url";
+import { mcpServerName, noteDisplayPath, parseArgs, textArg as text } from "../agent/step-row";
+
 /**
  * Pure words for the activity line: one summary per turn
  * (`Searched vault, read 3 notes · 1 failed`) and the live action while a step
@@ -26,25 +27,6 @@ interface Verb {
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
-}
-
-function parseArgs(rawArgs: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(rawArgs) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-/** `mcp__notion__search` → `notion`. */
-export function mcpServerName(name: string): string | null {
-  if (!name.startsWith("mcp__")) return null;
-  return name.split("__")[1] || null;
 }
 
 /** The verb a tool call adds to the summary. */
@@ -184,71 +166,5 @@ export function runningLabel(name: string, rawArgs: string): string {
       return text(args.action) === "search" ? "Searching the vault…" : "Looking through the vault…";
     default:
       return `Running ${name}…`;
-  }
-}
-
-/** A vault path as Obsidian shows a note: without ".md". Other files keep their extension. */
-export function noteDisplayPath(path: string): string {
-  return path.replace(/\.md$/i, "") || path;
-}
-
-/** The short verb and the argument for one compact row: `Read` + `Meetings/Kickoff`. */
-export function stepRowParts(name: string, rawArgs: string): { verb: string; arg: string; path: string } {
-  const parts = stepRowPartsRaw(name, rawArgs);
-  // Display only: `path` (the link target) keeps the real file name.
-  // The arg is a vault path when the row links one, or for a delete (no link: the file is gone).
-  if (!parts.path && name !== "delete") return parts;
-  return { ...parts, arg: parts.arg.split(" → ").map(noteDisplayPath).join(" → ") };
-}
-
-function stepRowPartsRaw(name: string, rawArgs: string): { verb: string; arg: string; path: string } {
-  const args = parseArgs(rawArgs);
-  const path = text(args.path) || text(args.newPath);
-  const server = mcpServerName(name);
-  if (server) return { verb: server, arg: name.split("__").slice(2).join("__"), path: "" };
-  switch (name) {
-    case "read":
-      return { verb: "Read", arg: path, path };
-    case "get_active_note":
-      return { verb: "Read", arg: "active note", path: "" };
-    case "write":
-      return { verb: "Write", arg: path, path };
-    case "edit":
-      return { verb: "Edit", arg: path, path };
-    case "rename":
-      return { verb: "Rename", arg: [text(args.path), text(args.newPath)].filter(Boolean).join(" → "), path: text(args.newPath) };
-    case "delete":
-      return { verb: "Delete", arg: path, path: "" };
-    case "set_properties":
-      return { verb: "Properties", arg: path, path };
-    case "fetch_url":
-      return { verb: "Fetch", arg: redactUrlUserinfo(text(args.url)), path: "" };
-    case "web_search":
-      return { verb: "Search web", arg: text(args.query), path: "" };
-    case "vault_inspect": {
-      const action = text(args.action);
-      const label = action === "search" ? "Search" : action === "list" ? "List" : action === "properties" ? "Properties" : action === "local_graph" ? "Links" : "Inspect";
-      return { verb: label, arg: text(args.query) || path, path: action === "search" ? "" : path };
-    }
-    case "subagent": {
-      // One row per dispatch: "Subagent  explorer: critique the plan".
-      const action = text(args.action);
-      if (action) return { verb: "Subagent", arg: [action, text(args.id)].filter(Boolean).join(" "), path: "" };
-      const agent = text(args.agent);
-      const task = text(args.task).replace(/\s+/g, " ");
-      return { verb: "Subagent", arg: agent && task ? `${agent}: ${task}` : agent || task, path: "" };
-    }
-    case "ask_user":
-      return { verb: "Ask", arg: text(args.question), path: "" };
-    case "run_script":
-      return { verb: "Script", arg: text(args.summary), path: "" };
-    case "skill":
-      return { verb: "Skill", arg: text(args.name), path: "" };
-    case "import_document":
-      return { verb: "Import", arg: text(args.path) || text(args.url), path: "" };
-    case "download_file":
-      return { verb: "Download", arg: text(args.path) || text(args.url), path: "" };
-    default:
-      return { verb: name, arg: "", path: "" };
   }
 }

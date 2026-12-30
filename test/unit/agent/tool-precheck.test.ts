@@ -261,6 +261,25 @@ describe("tool precheck: the tools that had none (#593)", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("set_properties with the values the note has already shows no card and says so; any real change asks", async () => {
+    const { controller, requests, vault } = await setup();
+    await vault.create("p.md", "---\nstatus: active\nrank: 1\ntags:\n  - a\n  - b\n---\nText");
+    let id = 0;
+    const gate = (properties: Record<string, unknown>, path = "p.md") =>
+      controller.beforeToolCall({ toolCall: { id: `np${id += 1}`, name: "set_properties" }, args: { path, properties } });
+    for (const same of [{ status: "active" }, { status: "active", rank: 1, tags: ["a", "b"] }, { gone: null }]) {
+      expect(await gate(same), JSON.stringify(same)).toMatchObject({ block: true, reason: "No change: p.md already has these properties." });
+    }
+    expect(requests).toHaveLength(0);
+    // Another value, another type, another order, a deleted key, and one new value among old ones are all changes.
+    const changes: Record<string, unknown>[] = [{ status: "done" }, { rank: "1" }, { tags: ["b", "a"] }, { status: null }, { status: "active", owner: "Ann" }];
+    for (const change of changes) expect(await gate(change), JSON.stringify(change)).toBeUndefined();
+    expect(requests).toHaveLength(changes.length);
+    // Properties that cannot be read are not "the same": the tool says what is wrong.
+    await vault.create("bad.md", "---\na: [1\n---\nText");
+    expect((await gate({ b: null }, "bad.md"))?.reason ?? "").not.toContain("No change");
+  });
+
   it("a download that cannot work shows no card and fetches nothing; a good one asks", async () => {
     const { controller, requests, vault } = await setup();
     await vault.create("have.pdf", "%PDF");

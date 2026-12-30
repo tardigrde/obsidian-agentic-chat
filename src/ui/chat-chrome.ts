@@ -205,6 +205,7 @@ export class ChatChrome {
       const cost = service.getSessionUsage().cost?.total ?? 0;
       if (cost >= cap) {
         state.notifiedCost = true;
+        service.recordCostAlert(cost, cap);
         this.notifier.notify("cost", `This conversation has cost ${formatUsd(cost)} (alert set at ${formatUsd(cap)}).`, ERROR_NOTICE_MS);
       }
     }

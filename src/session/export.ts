@@ -1,7 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
-import { resultsOfReply, messageText, toolCalls } from "../agent/message-content";
+import { resultsOfReply, messageText, textAroundToolCalls, toolCalls } from "../agent/message-content";
 import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
+import { sharedStepTarget, sharedText } from "../agent/step-row";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
 
@@ -16,7 +17,8 @@ const REPORT_STATUS: Readonly<Record<string, string>> = { error: " (failed)", ab
 
 /**
  * Render a session transcript as a portable Markdown note: YAML frontmatter, then
- * one `## You` / `## Assistant` section per turn (tool calls listed compactly).
+ * one `## You` and one `## Assistant` section per turn, with the text and the
+ * tool calls in the order they came. A tool call is one line with its target.
  * Subagent reports get their own sections; `artifactText` supplies long report
  * bodies by artifact id. Pure — the caller handles vault IO.
  */
@@ -32,22 +34,33 @@ export function sessionToMarkdown(
   if (info?.updatedAt) lines.push(`updated: ${info.updatedAt}`);
   lines.push("source: agentic-chat", "---", "", `# ${heading}`, "");
 
+  let turn: AssistantSection | undefined;
+  const endTurn = (): void => {
+    if (turn?.blocks.length) lines.push(turn.failed ? "## Assistant (error)" : "## Assistant", "", ...turn.blocks.flatMap((block) => [block, ""]));
+    turn = undefined;
+  };
   for (const [index, message] of messages.entries()) {
-    lines.push(...renderMessage(message, resultsOfReply(messages, index), artifactText));
+    if (message.role === "assistant") {
+      turn ??= { blocks: [], failed: false, listOpen: false };
+      addReply(turn, message, resultsOfReply(messages, index));
+    } else if (message.role === "user") {
+      endTurn();
+      lines.push(...renderUserMessage(message, artifactText));
+    }
   }
+  endTurn();
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
 type ToolResultLookup = ReturnType<typeof resultsOfReply>;
 
-function renderMessage(
-  message: AgentMessage,
-  toolResults: ToolResultLookup,
-  artifactText: ReadonlyMap<string, string>,
-): string[] {
-  if (message.role === "user") return renderUserMessage(message, artifactText);
-  if (message.role === "assistant") return renderAssistantMessage(message, toolResults);
-  return [];
+/** What the assistant wrote and did between two messages of the user. */
+interface AssistantSection {
+  blocks: string[];
+  /** The last reply failed, so the turn did. */
+  failed: boolean;
+  /** The last block is a list of steps: the next step goes into it. */
+  listOpen: boolean;
 }
 
 function renderUserMessage(message: AgentMessage, artifactText: ReadonlyMap<string, string>): string[] {
@@ -96,31 +109,51 @@ function reportBody(report: ParsedSubagentReport, artifactText: ReadonlyMap<stri
   return reportText(report).replace(MODEL_NOTES, "");
 }
 
-function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLookup): string[] {
+function addReply(turn: AssistantSection, message: AgentMessage, toolResults: ToolResultLookup): void {
   const calls = toolCalls(message);
-  const text = messageText(message).trim();
+  const { lead, after } = textAroundToolCalls(message);
   const rawError = (message as { errorMessage?: unknown }).errorMessage;
   const error = typeof rawError === "string" ? rawError.trim() : "";
   const failed = error !== "" || (message as { stopReason?: unknown }).stopReason === "error";
-  if (calls.length === 0 && !text && !error && !failed) return [];
-  const lines: string[] = [failed ? "## Assistant (error)" : "## Assistant", ""];
+  const addText = (text: string): void => {
+    if (!text.trim()) return;
+    turn.blocks.push(text.trim());
+    turn.listOpen = false;
+  };
+  if (calls.length > 0 || lead.trim() || failed) turn.failed = failed;
+  addText(lead);
   for (const call of calls) {
-    const result = toolResults.get(call.id);
-    const errored = failed || result?.isError ? " (error)" : "";
-    lines.push(`- \`${call.name}\`${errored}${askedAndAnswered(result)}`);
+    const line = stepLine(call, toolResults.get(call.id), failed);
+    if (turn.listOpen) turn.blocks.push(`${turn.blocks.pop() ?? ""}\n${line}`);
+    else turn.blocks.push(line);
+    turn.listOpen = true;
+    addText(after.get(call.id) ?? "");
   }
-  if (calls.length > 0) lines.push("");
-  if (text) lines.push(text, "");
-  if (error) lines.push(`Error: ${error}`, "");
-  else if (failed && !text && calls.length === 0) lines.push("The reply failed before any content.", "");
-  return lines;
+  if (error) addText(`Error: ${error}`);
+  else if (failed && !lead.trim() && calls.length === 0) addText("The reply failed before any content.");
+}
+
+const MAX_TARGET_CHARS = 200;
+
+/** One step: the tool, how it ended, and its note, query, or the script's summary. */
+function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType<ToolResultLookup["get"]>, failed: boolean): string {
+  const errored = failed || result?.isError ? " (error)" : "";
+  const answered = askedAndAnswered(result);
+  if (answered) return `- \`${call.name}\`${errored}${answered}`;
+  // The name of an MCP tool says it all.
+  const arg = call.name.startsWith("mcp__") ? "" : sharedStepTarget(call.name, JSON.stringify(call.arguments));
+  // As code: a `#` or a `[[` in it must not add a tag or a link to the vault.
+  const target = arg.replace(/\s+/g, " ").replaceAll("`", "'").trim();
+  const shown = target.length > MAX_TARGET_CHARS ? `${target.slice(0, MAX_TARGET_CHARS - 1)}…` : target;
+  const step = `- \`${call.name}\`${errored}`;
+  return shown ? `${step}: \`${shown}\`` : step;
 }
 
 /** What `ask_user` asked and what the user picked, on one line; empty for every other tool. */
 function askedAndAnswered(result: unknown): string {
   const details = (result as { details?: { kind?: unknown; status?: unknown; question?: unknown; answer?: unknown } } | undefined)?.details;
   if (details?.kind !== "ask_user" || details.status !== "answered" || typeof details.question !== "string" || typeof details.answer !== "string") return "";
-  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+  const oneLine = (value: string) => sharedText(value.replace(/\s+/g, " ").trim());
   return `: ${oneLine(details.question)} → ${oneLine(details.answer)}`;
 }
 

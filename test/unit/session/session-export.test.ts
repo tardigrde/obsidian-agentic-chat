@@ -97,6 +97,74 @@ describe("session export", () => {
     expect(md).not.toContain("- `read` (error)");
   });
 
+  it("writes one Assistant section per turn, in the order things happened, and each step names its target", () => {
+    const reply = (...content: unknown[]): AgentMessage => ({ role: "assistant", content }) as unknown as AgentMessage;
+    const say = (text: string) => ({ type: "text", text });
+    const call = (id: string, name: string, args: Record<string, unknown>) => ({ type: "toolCall", id, name, arguments: args });
+    const md = sessionToMarkdown(
+      [
+        user("Tidy up"),
+        reply(say("First I look."), call("1", "read", { path: "Projects/Plan.md" })),
+        toolResult("1", false),
+        reply(call("2", "vault_inspect", { action: "search", query: "#todo [[Plan]]" }), call("3", "run_script", { summary: "Count open tasks", code: "secret-code" })),
+        toolResult("2", false),
+        toolResult("3", true),
+        reply(call("4", "mcp__notion__search", { query: "x" }), say("Between."), call("5", "rename", { path: "A.md", newPath: "B.md" })),
+        toolResult("4", false),
+        toolResult("5", false),
+        reply(say("All done.")),
+        user("Thanks"),
+        reply(say("Welcome.")),
+      ],
+      info,
+    );
+    expect(md.slice(md.indexOf("## You"))).toBe(
+      [
+        "## You", "", "Tidy up", "",
+        "## Assistant", "", "First I look.", "",
+        "- `read`: `Projects/Plan`",
+        // As code, so that the exported note adds no tag and no link.
+        "- `vault_inspect`: `#todo [[Plan]]`",
+        "- `run_script` (error): `Count open tasks`",
+        "- `mcp__notion__search`", "",
+        "Between.", "",
+        "- `rename`: `A → B`", "",
+        "All done.", "",
+        "## You", "", "Thanks", "",
+        "## Assistant", "", "Welcome.", "",
+      ].join("\n"),
+    );
+  });
+
+  it("marks a turn as failed by its last reply, and cuts a long target", () => {
+    const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "503" } as unknown as AgentMessage;
+    const long = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "web_search", arguments: { query: "q".repeat(500) } }] } as unknown as AgentMessage;
+    const md = sessionToMarkdown([user("Go"), long, toolResult("1", false), failed], info);
+    expect(md.match(/^## .*$/gm)).toEqual(["## You", "## Assistant (error)"]);
+    expect(md).toContain(`\`${"q".repeat(199)}…\``);
+    expect(md).toContain("Error: 503");
+    expect(sessionToMarkdown([user("Go"), failed, assistant("Fine now")], info)).toContain("## Assistant\n");
+  });
+
+  it("writes a web address without its sign-in and its query, which can hold a token", () => {
+    const fetched = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "fetch_url", arguments: { url: "https://me:pw@example.com/report.pdf?token=SIGNED#part" } }] } as unknown as AgentMessage;
+    expect(sessionToMarkdown([user("Go"), fetched, toolResult("1", false)], info)).toContain("- `fetch_url`: `https://example.com/report.pdf`");
+    const line = (name: string, args: object) => sessionToMarkdown([user("Go"), { role: "assistant", content: [{ type: "toolCall", id: "1", name, arguments: args }] } as unknown as AgentMessage, toolResult("1", false)], info);
+    expect(line("fetch_url", { url: "  https://me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
+    expect(line("fetch_url", { url: "ftp://example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `ftp://example.com/a`");
+    expect(line("fetch_url", { url: "https:example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https:example.com/a`");
+    expect(line("fetch_url", { url: "//me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `//example.com/a`");
+    expect(line("fetch_url", { url: "example.com/a#token=SIGNED" })).toContain("- `fetch_url`: `example.com/a`");
+    expect(line("web_search", { query: "find https://me:pw@example.com/a?token=SIGNED and example.com/b?token=SIGNED docs" })).toContain("- `web_search`: `find https://example.com/a and example.com/b docs`");
+    expect(line("run_script", { summary: "Why C# and F#? Get (https://example.com/a?token=SIGNED)" })).toContain("- `run_script`: `Why C# and F#? Get (https://example.com/a`");
+    expect(line("web_search", { query: "open example.com/a#token=SIGNED or me:pw@example.com/b or example.com/c?SIGNED docs" })).toContain("- `web_search`: `open example.com/a or example.com/b or example.com/c docs`");
+    expect(line("vault_inspect", { action: "search", path: "Notes", query: "example.com/a#SIGNED" })).toContain("- `vault_inspect`: `example.com/a`");
+    expect(line("web_search", { query: "https://example.com/a,https://me:pw@example.com/b https:/me:pw@example.com/c a.com/b,me:pw@example.com/d" })).toContain("- `web_search`: `https://example.com/a,https://example.com/b https:/example.com/c a.com/example.com/d`");
+    expect(line("read", { path: "C#/me@work v1.2 #3.md" })).toContain("- `read`: `C#/me@work v1.2 #3`");
+    expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
+    expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");
+  });
+
   it("keeps a failed empty assistant turn in the export", () => {
     const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 1 } as unknown as AgentMessage;
     const md = sessionToMarkdown([user("hi"), failed], info);

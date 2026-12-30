@@ -110,7 +110,7 @@ describe("Models tab order (owner 2026-12-04)", () => {
       settings.provider = provider;
       const host = { secretInputDef: () => ({ name: "key" }), app: {} as App, plugin: { settings }, editedProfileId: () => provider };
       const items = modelsDefinitions(settings, host as never) as Array<{ name?: string }>;
-      const heading = items.findIndex((item) => item.name === "Network proxy (advanced)");
+      const heading = items.findIndex((item) => item.name === "Network proxy (all profiles, advanced)");
       expect(heading, provider).toBeGreaterThan(0);
       expect(items.slice(heading + 1).map((item) => item.name)).toEqual(["HTTP proxy", "No proxy"]);
     }
