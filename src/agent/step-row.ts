@@ -40,7 +40,7 @@ export function sharedStepTarget(name: string, rawArgs: string): string {
   const { arg } = stepRowPartsRaw(name, rawArgs);
   // The row of a fetch already lost its sign-in; the address itself is the safer source. The tool trims it too.
   const address = (name === "fetch_url" ? textArg(parseArgs(rawArgs).url) : arg).trim();
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(address)) return noticeSafeUrl(address);
+  if (/^(?:https?:|[a-z][a-z\d+.-]*:\/\/)/i.test(address)) return noticeSafeUrl(address);
   return stepRowParts(name, rawArgs).arg;
 }
 

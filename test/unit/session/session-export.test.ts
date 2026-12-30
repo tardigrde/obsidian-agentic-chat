@@ -152,6 +152,7 @@ describe("session export", () => {
     const line = (name: string, args: object) => sessionToMarkdown([user("Go"), { role: "assistant", content: [{ type: "toolCall", id: "1", name, arguments: args }] } as unknown as AgentMessage, toolResult("1", false)], info);
     expect(line("fetch_url", { url: "  https://me:pw@example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
     expect(line("fetch_url", { url: "ftp://example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `ftp://example.com/a`");
+    expect(line("fetch_url", { url: "https:example.com/a?token=SIGNED" })).toContain("- `fetch_url`: `https://example.com/a`");
     expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
     expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");
   });
