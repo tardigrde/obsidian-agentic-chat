@@ -59,15 +59,15 @@ async function autoOn(): Promise<void> {
 
 describe("Auto mode: a message during a check", () => {
   it("shows the card for a message sent with Enter and for one queued with the button", async () => {
-    for (const how of ["send", "queue"] as const) {
+    for (const [how, text] of [["send", "wait, not that note"], ["send", "/help"], ["queue", "wait, not that note"]] as const) {
       await mount([...writes(), replayTextTurn("Which one then?")], [() => {
-        void ui[how]("wait, not that note");
+        void ui[how](text);
         return SURE;
       }]);
       await autoOn();
       await ui.send("save the plan");
       await settle(50);
-      expect(ui.$('[data-ac="approval-auto"]')?.textContent, how).toBe("You wrote a message while Auto checked this.");
+      expect(ui.$('[data-ac="approval-auto"]')?.textContent, `${how} ${text}`).toBe("You wrote a message while Auto checked this.");
       expect(ui.app.vault.contentOf(NOTE), how).toBeUndefined();
       await ui.close();
       document.body.replaceChildren();

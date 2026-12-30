@@ -33,8 +33,13 @@ export async function callEffect(app: App, { tool, args }: AutoCall, changes: Ch
 
 /** A write over the assistant's own note. The text it drops is named: the new text alone does not show a lost section. */
 export function ownWriteEffect(before: string, after: string): string {
-  const kept = new Set(sentences(after));
-  const removed = sentences(before).filter((sentence) => !kept.has(sentence));
+  const kept = sentences(after);
+  // One by one: a line that was there twice and is there once has lost one.
+  const removed = sentences(before).filter((sentence) => {
+    const at = kept.indexOf(sentence);
+    if (at >= 0) kept.splice(at, 1);
+    return at < 0;
+  });
   const loss = removed.length > 0 ? `Text that is no longer in the note: ${JSON.stringify(removed)}` : "No text is removed.";
   return `replaces ${OWN_NOTE}. ${loss}`;
 }
@@ -53,8 +58,9 @@ async function ownNoteText(app: App, path: string, changes: ChatChanges): Promis
   if (!(file instanceof TFile)) return undefined;
   const own = new Map<string, string>();
   for (const change of changes) {
-    if (typeof change === "string") continue;
-    for (const entry of change.entries) await follow(own, entry);
+    // It names no paths: a folder that went to the trash can have held any of them.
+    if (typeof change === "string") own.clear();
+    else for (const entry of change.entries) await follow(own, entry);
   }
   const left = own.get(file.path);
   if (left === undefined) return undefined;
@@ -65,10 +71,10 @@ async function ownNoteText(app: App, path: string, changes: ChatChanges): Promis
 /** Keeps in `own` a fingerprint of the text each own note was left with. */
 async function follow(own: Map<string, string>, entry: UndoEntry): Promise<void> {
   if (entry.kind === "rename") {
-    const moved = own.get(entry.from);
-    own.delete(entry.from);
-    own.delete(entry.to);
-    if (moved !== undefined) own.set(entry.to, moved);
+    // The entry of a folder stands for every note in it.
+    const moved = take(own, entry.from);
+    take(own, entry.to);
+    for (const [path, left] of moved) own.set(entry.to + path.slice(entry.from.length), left);
     return;
   }
   const left = own.get(entry.path);
@@ -76,4 +82,11 @@ async function follow(own: Map<string, string>, entry: UndoEntry): Promise<void>
   if (entry.kind !== "content" || entry.after?.kind !== "body") return;
   const wasOwn = entry.before === null || (left !== undefined && (await sha256HexAsync(entry.before)) === left);
   if (wasOwn) own.set(entry.path, entry.after.sha256);
+}
+
+/** Removes a path, and all paths under it, and returns what was there. */
+function take(own: Map<string, string>, root: string): [string, string][] {
+  const taken = [...own].filter(([path]) => path === root || path.startsWith(`${root}/`));
+  for (const [path] of taken) own.delete(path);
+  return taken;
 }

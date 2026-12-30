@@ -296,8 +296,8 @@
     "claim": "APPR-22",
     "bug": "In Auto mode, the check does not hear which text a new version of the agent's own note drops.",
     "path": "src/agent/auto-effect.ts",
-    "old": "sentences(before).filter((sentence) => !kept.has(sentence))",
-    "new": "sentences(before).filter((sentence) => kept.size < 0 && !kept.has(sentence))"
+    "old": "return at < 0;",
+    "new": "return at < -1;"
   },
   {
     "id": "AUTO-changed-note-still-own",

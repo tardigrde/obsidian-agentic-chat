@@ -136,6 +136,7 @@ export class ChatTurn {
         }
         // A command cannot steer a turn: it waits, and runs when the turn ends.
         if (text.startsWith("/")) {
+          service.noteUserInput?.();
           composer.queueComposerPrompt();
           return;
         }

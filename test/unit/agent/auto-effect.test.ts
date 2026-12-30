@@ -63,6 +63,8 @@ describe("Auto mode: a note that the assistant made in this chat", () => {
     expect(await edit("Story.md", "Bram", "Olga")).toBe(OWN_EDIT);
     expect(await write("Story.md", "# Story\nOlga ran.\nThe end.")).toBe(`replaces a note ${NOBODY}. Text that is no longer in the note: ["He sat down!"]`);
     expect(await write("Story.md", "# Story\nOlga ran.\nThe end.\nReally.")).toBe(`replaces a note ${NOBODY}. No text is removed.`);
+    await write("Song.md", "La la. Hey. La la. La la.");
+    expect(await write("Song.md", "La la. Hey.")).toBe(`replaces a note ${NOBODY}. Text that is no longer in the note: ["La la.","La la."]`);
   });
 
   it("keeps a note of the user an existing note, also after the assistant wrote it", async () => {
@@ -98,6 +100,19 @@ describe("Auto mode: a note that the assistant made in this chat", () => {
     expect(vault.getFileByPath("C.md")).toBeNull();
     await put("C.md", "One.");
     expect(await write("C.md", "Other.")).toBe(REPLACES);
+  });
+
+  it("follows a note through a rename or a delete of its folder", async () => {
+    const { vault, call, write, edit, put } = chat();
+    const note = (path: string) => vault.getFileByPath(path)!;
+    await write("Drafts/A.md", "One.");
+    await call("rename", { path: "Drafts", newPath: "Done" }, () => vault.rename(note("Drafts/A.md"), "Done/A.md"));
+    expect(await edit("Done/A.md", "One", "Two")).toBe(OWN_EDIT);
+    await put("Drafts/A.md", "One.");
+    expect(await write("Drafts/A.md", "Other.")).toBe(REPLACES);
+    await call("delete", { path: "Done", recursive: true }, () => vault.trash(note("Done/A.md")));
+    await put("Done/A.md", "Two.");
+    expect(await write("Done/A.md", "Other.")).toBe(REPLACES);
   });
 
   it("knows nothing about the notes of an earlier chat", async () => {
