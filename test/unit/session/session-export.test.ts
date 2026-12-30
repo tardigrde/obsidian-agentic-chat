@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { CHAT_CLOSED_MESSAGE } from "../../../src/agent/cap-stop";
 import { exportFileName, hasExportableTurns, sessionToMarkdown } from "../../../src/session/export";
 import type { SessionInfo } from "../../../src/session/session-manager";
 import { formatSubagentReport } from "../../../src/agent/subagent-reports";
@@ -142,6 +143,8 @@ describe("session export", () => {
     const md = sessionToMarkdown([user("Go"), long, toolResult("1", false), failed], info);
     expect(md.match(/^## .*$/gm)).toEqual(["## You", "## Assistant (error)"]);
     expect(md).toContain(`\`${"q".repeat(199)}…\``);
+    const emoji = { role: "assistant", content: [{ type: "toolCall", id: "1", name: "web_search", arguments: { query: `${"q".repeat(198)}😀 more` } }] } as unknown as AgentMessage;
+    expect(sessionToMarkdown([user("Go"), emoji, toolResult("1", false)], info)).toContain(`\`${"q".repeat(198)}😀…\``);
     expect(md).toContain("Error: 503");
     expect(sessionToMarkdown([user("Go"), failed, assistant("Fine now")], info)).toContain("## Assistant\n");
   });
@@ -159,10 +162,16 @@ describe("session export", () => {
     expect(line("run_script", { summary: "Why C# and F#? Get (https://example.com/a?token=SIGNED)" })).toContain("- `run_script`: `Why C# and F#? Get (https://example.com/a`");
     expect(line("web_search", { query: "open example.com/a#token=SIGNED or me:pw@example.com/b or example.com/c?SIGNED docs" })).toContain("- `web_search`: `open example.com/a or example.com/b or example.com/c docs`");
     expect(line("vault_inspect", { action: "search", path: "Notes", query: "example.com/a#SIGNED" })).toContain("- `vault_inspect`: `example.com/a`");
-    expect(line("web_search", { query: "https://example.com/a,https://me:pw@example.com/b https:/me:pw@example.com/c a.com/b,me:pw@example.com/d" })).toContain("- `web_search`: `https://example.com/a,https://example.com/b https:/example.com/c a.com/example.com/d`");
+    expect(line("web_search", { query: "https://example.com/a,https://me:pw@example.com/b https:/me:pw@example.com/c a.com/b,me:pw@example.com/d a.com/b,TOKEN@example.com/e https://example.com/f;session-id=SIGNED example.com/g;jsessionid=SIGNED https://medium.com/@name,articles" })).toContain("- `web_search`: `https://example.com/a,https://example.com/b https:/example.com/c a.com/example.com/d a.com/example.com/e https://example.com/f example.com/g https://medium.com/@name,articles`");
+    expect(line("web_search", { query: "open https://example.com/TOKEN@example.com:8080/h" })).toContain("- `web_search`: `open https://example.com/example.com:8080/h`");
     expect(line("read", { path: "C#/me@work v1.2 #3.md" })).toContain("- `read`: `C#/me@work v1.2 #3`");
     expect(line("web_search", { query: "https://example.com/a?token=SIGNED" })).toContain("- `web_search`: `https://example.com/a`");
     expect(line("import_document", { url: "https://me:pw@example.com/a?token=SIGNED" })).toContain("- `import_document`: `https://example.com/a`");
+  });
+
+  it("does not call a turn failed when the user closed its chat, and says why it stopped", () => {
+    const closed = { role: "assistant", content: [{ type: "text", text: "Half" }], stopReason: "aborted", errorMessage: CHAT_CLOSED_MESSAGE } as unknown as AgentMessage;
+    expect(sessionToMarkdown([user("Go"), closed], info)).toContain(`## Assistant\n\nHalf\n\n${CHAT_CLOSED_MESSAGE}\n`);
   });
 
   it("keeps a failed empty assistant turn in the export", () => {

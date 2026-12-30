@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
 import { resultsOfReply, messageText, textAroundToolCalls, toolCalls } from "../agent/message-content";
 import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
+import { CHAT_CLOSED_MESSAGE } from "../agent/cap-stop";
 import { sharedStepTarget, sharedText } from "../agent/step-row";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
@@ -114,7 +115,9 @@ function addReply(turn: AssistantSection, message: AgentMessage, toolResults: To
   const { lead, after } = textAroundToolCalls(message);
   const rawError = (message as { errorMessage?: unknown }).errorMessage;
   const error = typeof rawError === "string" ? rawError.trim() : "";
-  const failed = error !== "" || (message as { stopReason?: unknown }).stopReason === "error";
+  // The user left: nothing failed. The chat shows it the same way.
+  const left = error === CHAT_CLOSED_MESSAGE;
+  const failed = (error !== "" && !left) || (message as { stopReason?: unknown }).stopReason === "error";
   const addText = (text: string): void => {
     if (!text.trim()) return;
     turn.blocks.push(text.trim());
@@ -129,7 +132,7 @@ function addReply(turn: AssistantSection, message: AgentMessage, toolResults: To
     turn.listOpen = true;
     addText(after.get(call.id) ?? "");
   }
-  if (error) addText(`Error: ${error}`);
+  if (error) addText(left ? error : `Error: ${error}`);
   else if (failed && !lead.trim() && calls.length === 0) addText("The reply failed before any content.");
 }
 
@@ -144,7 +147,7 @@ function stepLine(call: ReturnType<typeof toolCalls>[number], result: ReturnType
   const arg = call.name.startsWith("mcp__") ? "" : sharedStepTarget(call.name, JSON.stringify(call.arguments));
   // As code: a `#` or a `[[` in it must not add a tag or a link to the vault.
   const target = arg.replace(/\s+/g, " ").replaceAll("`", "'").trim();
-  const shown = target.length > MAX_TARGET_CHARS ? `${target.slice(0, MAX_TARGET_CHARS - 1)}…` : target;
+  const shown = target.length > MAX_TARGET_CHARS ? `${[...target].slice(0, MAX_TARGET_CHARS - 1).join("")}…` : target;
   const step = `- \`${call.name}\`${errored}`;
   return shown ? `${step}: \`${shown}\`` : step;
 }

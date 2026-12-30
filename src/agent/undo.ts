@@ -111,7 +111,8 @@ async function isBinaryFile(app: App, path: string): Promise<boolean> {
 
 /** Read a file body from the vault index, falling back to a direct disk read. */
 async function readExistingContent(app: App, path: string, entry: TAbstractFile | null): Promise<string | null> {
-  const content = entry instanceof TFile ? await app.vault.cachedRead(entry) : null;
+  // Not `cachedRead`: an old copy would lose what another program just wrote.
+  const content = entry instanceof TFile ? await app.vault.read(entry) : null;
   if (content !== null) return content;
   // Stale tree: dot-folder files on disk but missing from the vault index.
   try {

@@ -2191,8 +2191,8 @@
     "claim": "NONE",
     "bug": "Session export drops the provider error message of a failed assistant turn (A03-M15).",
     "path": "src/session/export.ts",
-    "old": "  if (error) addText(`Error: ${error}`);",
-    "new": "  if (false && error) addText(`Error: ${error}`);",
+    "old": "  if (error) addText(left ? error : `Error: ${error}`);",
+    "new": "  if (false && error) addText(left ? error : `Error: ${error}`);",
     "fix": "5e3cda0e (P4)"
   },
   {
@@ -4669,5 +4669,14 @@
     "path": "src/agent/conversation.ts",
     "old": "      await this.stopRunningTurn();\n    } finally {",
     "new": "      await Promise.resolve();\n    } finally {"
+  },
+  {
+    "id": "UNDO-stale-copy-loses-outside-edit",
+    "claim": "NONE",
+    "bug": "The undo keeps an old cached copy of a note that another program just changed, so /undo does not bring that change back.",
+    "path": "src/agent/undo.ts",
+    "old": "await app.vault.read(entry) : null;",
+    "new": "await app.vault.cachedRead(entry) : null;",
+    "fix": "1.7.0-rc.4 review follow-ups"
   }
 ]

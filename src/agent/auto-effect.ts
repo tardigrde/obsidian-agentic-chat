@@ -20,7 +20,8 @@ export async function callEffect(app: App, { tool, args }: AutoCall, changes: Ch
   if (typeof path !== "string" || (tool !== "write" && tool !== "edit")) return undefined;
   try {
     const target = normalizeVaultPath(path);
-    const own = await ownNoteText(app, target, changes);
+    // A note that cannot be read is not known as the assistant's: the call still says what it replaces.
+    const own = await ownNoteText(app, target, changes).catch(() => undefined);
     if (tool === "edit") return own === undefined ? undefined : `changes ${OWN_NOTE}`;
     if (own !== undefined) return ownWriteEffect(own, typeof content === "string" ? content : "");
     // The disk too: Obsidian does not index every file, and a file system can ignore case.
@@ -64,7 +65,7 @@ async function ownNoteText(app: App, path: string, changes: ChatChanges): Promis
   }
   const left = own.get(file.path);
   if (left === undefined) return undefined;
-  const text = await app.vault.cachedRead(file);
+  const text = await app.vault.read(file);
   return (await sha256HexAsync(text)) === left ? text : undefined;
 }
 

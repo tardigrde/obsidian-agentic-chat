@@ -685,6 +685,7 @@
     "UNDO-rename-clobbers-new-file",
     "UNDO-restore-moves-onto-occupied",
     "UNDO-restore-reports-back-as-stranded",
+    "UNDO-stale-copy-loses-outside-edit",
     "UNDO-trash-race-after-hash",
     "UNDO-unknown-created-moved-aside",
     "VAULT-577-unindexed-write-no-precheck",

@@ -129,7 +129,9 @@ export class FakeVault {
   }
 
   async read(file: TFile): Promise<string> {
-    return this.cachedRead(file);
+    const entry = this.files.get(file.path);
+    if (!entry) throw new Error(`File not found: ${file.path}`);
+    return entry.content;
   }
 
   async create(path: string, content: string): Promise<TFile> {

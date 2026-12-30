@@ -84,6 +84,25 @@ describe("Auto mode: a note that the assistant made in this chat", () => {
     expect(await write("Plan.md", "Three.")).toBe(REPLACES);
   });
 
+  it("reads the note itself, not a copy that Obsidian has not refreshed yet", async () => {
+    const { vault, controller, write, put } = chat();
+    await write("Plan.md", "One.");
+    vault.cachedRead = async () => "One.";
+    await put("Plan.md", "One.\nMy own line.");
+    expect(await write("Plan.md", "Two.")).toBe(REPLACES);
+    expect(await write("Plan.md", "Three.")).toBe(REPLACES);
+    await controller.undoLastChange();
+    await controller.undoLastChange();
+    expect(vault.contentOf("Plan.md")).toBe("One.\nMy own line.");
+  });
+
+  it("still says that a note is replaced when its text cannot be read", async () => {
+    const { vault, write } = chat();
+    await write("Plan.md", "One.");
+    vault.read = async () => { throw new Error("locked"); };
+    expect(await write("Plan.md", "Two.")).toBe(REPLACES);
+  });
+
   it("follows a rename, and ends with a delete or an undo", async () => {
     const { vault, controller, call, write, edit, put } = chat();
     await write("A.md", "One.");
