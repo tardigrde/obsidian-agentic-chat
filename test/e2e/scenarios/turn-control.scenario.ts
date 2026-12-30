@@ -10,7 +10,7 @@ import { fail, held, text, tool, tools } from "../../support/fake-gateway";
 const INPUT = '[data-ac="composer-input"]';
 const SEND = '[data-ac="send"]';
 const STOP = '[data-ac="stop"]';
-const PENDING = ".agentic-chat-chip.is-pending";
+const PENDING = '[data-ac="queued-message"]';
 
 async function typeDraft(value: string): Promise<void> {
   await $(INPUT).click();
@@ -67,14 +67,17 @@ export const queueADraft: Scenario = {
     must((await centerOf(STOP)) === "hidden" && (await centerOf(SEND)) === place, "Queue is not in the place of Stop");
     await $(SEND).click();
     await expectUserSees(PENDING);
-    // The queued text is still in the composer: edit it there.
-    await waitForSendState("update");
+    // The pencil puts the text back in the composer; queued again, it is the text sent.
+    await $('[data-ac="queued-edit"]').click();
+    must((await $('[data-ac="composer-input"]').getValue()) === "draft before the edit", "the pencil did not put the text back");
     await typeDraft("draft after the edit");
-    await browser.waitUntil(async () => (await $(PENDING).getText()).includes("draft after the edit"), { timeout: 5_000, timeoutMsg: "the queued chip does not show the edited text" });
+    await waitForSendState("queue");
+    await $(SEND).click();
+    await browser.waitUntil(async () => (await $(PENDING).getText()).includes("draft after the edit"), { timeout: 5_000, timeoutMsg: "the queued bubble does not show the edited text" });
     must(gateway.chatRequests.length === 1, "the queued draft did not wait for the turn");
     gateway.release();
     await waitForTranscript("Second done.", 30_000);
-    must(!(await $(PENDING).isExisting()), "the queued chip is still there after the send");
+    must(!(await $(PENDING).isExisting()), "the queued bubble is still there after the send");
   },
   expect: {
     sees: ["First done.", "draft after the edit", "Second done."],

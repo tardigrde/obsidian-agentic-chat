@@ -193,8 +193,8 @@
     "fix": "#806 review",
     "bug": "A send cancelled by Stop opens the profile picker.",
     "path": "src/ui/chat-turn.ts",
-    "old": "kind === \"send\" && !lease.isCancelled());",
-    "new": "kind === \"send\");"
+    "old": "if (kind === \"send\" && !cancelled &&",
+    "new": "if (kind === \"send\" &&"
   },
   {
     "id": "PROFILE-effort-from-default",

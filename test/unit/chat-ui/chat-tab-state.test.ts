@@ -8,7 +8,7 @@ describe("freshChatTabState", () => {
     expect(state).toMatchObject({
       attachments: [],
       draft: "",
-      queuedPromptArmed: false,
+      queued: [],
       notifiedCost: false,
       lastCompactionCount: 0,
       lastSentPrompt: null,

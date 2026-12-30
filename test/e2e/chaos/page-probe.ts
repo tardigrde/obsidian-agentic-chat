@@ -266,7 +266,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
   });
 
   const turnRuns = (chatView: HTMLElement): boolean =>
-    chatView.classList.contains("is-turn-running") || ["stop", "queue", "update"].includes(chatView.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
+    chatView.classList.contains("is-turn-running") || ["stop", "queue"].includes(chatView.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
   let chat: ChatState | undefined;
   const view = document.querySelector<HTMLElement>('[data-ac="view"]');
   if (view) {
@@ -283,7 +283,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
       }));
     chat = {
       open: true,
-      // Stop hides while the user has a draft; the send button's state then says "queue" or "update".
+      // Stop hides while the user has a draft; the send button's state then says "queue".
       running: turnRuns(view),
       key: `${flat(view.querySelector('[role="tab"][aria-selected="true"]')?.textContent)}|${flat(view.querySelector('[data-ac="user-message"]')?.textContent).slice(0, 60)}`,
       mode: flat(view.querySelector('[data-ac="mode-toggle"]')?.getAttribute("aria-label")).replace("Permission mode: ", "") || undefined,
@@ -412,14 +412,14 @@ export function collectFacts(): PageFacts {
   // The send button says it too: a check that reads only the class cannot see a fault in the class.
   const busy =
     view?.classList.contains("is-turn-running") === true ||
-    ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
+    ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
     Array.from(document.querySelectorAll('[data-ac="subagent-stop"]')).some(shown);
   // Asked of the plugin itself: the screen alone cannot say that a turn is in flight.
   type Service = { isTurnInFlight?: () => boolean };
   const open = (target as unknown as { app?: { workspace: { getLeavesOfType: (type: string) => Array<{ view: { service?: Service } }> } } }).app?.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view;
   const stop = view?.querySelector('[data-ac="stop"]');
-  // With text in the box, Queue or Update takes Stop's place by design (Escape still stops).
-  const queueing = ["queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
+  // With text in the box, Queue takes Stop's place by design (Escape still stops).
+  const queueing = view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") === "queue";
   const noStop = Boolean(view && shown(view) && open?.service?.isTurnInFlight?.()) && !(stop && shown(stop)) && !queueing;
   const orphanRows = busy
     ? []
@@ -464,7 +464,7 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
     assistant: texts('[data-ac="assistant-text"]'),
     // The same test as the step checks and the driver: a turn with a queued message still runs.
     running:
-      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
   };
 }
 
@@ -501,7 +501,7 @@ export function chatParts(): ChatParts {
       })
       .filter((line) => line && !line.startsWith("/")),
     running:
-      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
     // A running or waiting line, a card that asks: something that says the turn is alive.
     waiting: Boolean(view?.querySelector('[data-ac="activity"].is-running, [data-ac="activity"].is-needs-you, [data-ac="approval"]:not(.is-resolved), .agentic-chat-ask-user')),
   };

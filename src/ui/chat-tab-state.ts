@@ -6,6 +6,12 @@ import { parseSubagentReport } from "../agent/subagent-reports";
 import { ComposerHistory } from "./composer-history";
 import type { ContextAttachment } from "./context-attachments";
 
+/** A message that waits for the running turn to end, with the chips it was queued with. */
+export interface QueuedMessage {
+  text: string;
+  attachments: ContextAttachment[];
+}
+
 /**
  * Per-conversation working state, owned by one chat tab. ChatView reads and
  * writes the active tab's object directly; there is no live copy to save or
@@ -18,7 +24,8 @@ export interface ChatTabWorkingState {
   steeredAttachments: Array<{ prompt: string; attachments: ContextAttachment[] }>;
   /** Composer text while the tab is in the background. */
   draft: string;
-  queuedPromptArmed: boolean;
+  /** Messages that wait for the turn to end, oldest first; each one is a turn of its own. */
+  queued: QueuedMessage[];
   /** Shell-style Up/Down recall of this tab's sent messages. */
   history: ComposerHistory;
   notifiedContext: Set<number>;
@@ -64,7 +71,7 @@ export function freshChatTabState(): ChatTabWorkingState {
     attachments: [],
     steeredAttachments: [],
     draft: "",
-    queuedPromptArmed: false,
+    queued: [],
     history: new ComposerHistory(),
     notifiedContext: new Set<number>(),
     notifiedCost: false,

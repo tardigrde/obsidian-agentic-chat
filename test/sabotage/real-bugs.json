@@ -2025,15 +2025,6 @@
     "new": "        if (acceptedKind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, nextUserMessageIndex(service));"
   },
   {
-    "id": "P2-queued-chip-recall",
-    "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "ArrowUp recall while a queued prompt waits leaves the chip preview naming the old queued text (A01-M27)",
-    "path": "src/ui/composer-controller.ts",
-    "old": "    if (result.value !== undefined) {\n      this.setComposerValueQuiet(result.value);\n      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();\n    }",
-    "new": "    if (result.value !== undefined) this.setComposerValueQuiet(result.value);"
-  },
-  {
     "id": "P2-retry-inflight-guard",
     "claim": "NONE",
     "fix": "281c83e7",
@@ -3537,15 +3528,6 @@
     "new": "      const next = \", or switch to OAuth from the banner.\";"
   },
   {
-    "id": "P7-bare-at-queued-deliver",
-    "claim": "NONE",
-    "fix": "P7 (#756)",
-    "bug": "a queued prompt edited to a bare @ is still delivered as a user message (CH-140-2).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (isBareMention(text)) return;\n    const input = this.deps.inputEl();",
-    "new": "    const input = this.deps.inputEl();"
-  },
-  {
     "id": "P1-idle-stream-timeout",
     "claim": "NONE",
     "fix": "e0d3ae9b (#750)",
@@ -4561,15 +4543,6 @@
     "path": "src/ui/install-plugin-modal.ts",
     "old": "    const input = (this.contentEl.win as Window & typeof globalThis).createEl(\"input\", { type: \"file\" });",
     "new": "    const input = activeDocument.createEl(\"input\", { type: \"file\" });"
-  },
-  {
-    "id": "QUEUE-plain-input-event",
-    "claim": "NONE",
-    "fix": "chaos fuzz 2026-12-25",
-    "bug": "with a draft queued, the attach (@) button threw before the note list could open, so it seemed to do nothing.",
-    "path": "src/ui/chat-view.ts",
-    "old": "(\"isComposing\" in inputEvent && inputEvent.isComposing)) return;",
-    "new": "((inputEvent as UIEvent).instanceOf(InputEvent) && (inputEvent as InputEvent).isComposing)) return;"
   },
   {
     "id": "SESS-first-turn-tab-lost",

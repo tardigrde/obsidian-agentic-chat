@@ -30,12 +30,14 @@ describe("ChatView tabs", () => {
     const view = twoTabView();
 
     view.pushAttachment("Notes/A.md");
+    view.inputEl.value = "queued";
     view.queueComposerPrompt();
+    view.pushAttachment("Notes/B.md");
 
-    expect(view.tabs[0].state.attachments).toEqual(["Notes/A.md"]);
-    expect(view.tabs[0].state.queuedPromptArmed).toBe(true);
+    expect(view.tabs[0].state.queued).toEqual([{ text: "queued", attachments: ["Notes/A.md"] }]);
+    expect(view.tabs[0].state.attachments).toEqual(["Notes/B.md"]);
+    expect(view.tabs[1].state.queued).toEqual([]);
     expect(view.tabs[1].state.attachments).toEqual([]);
-    expect(view.tabs[1].state.queuedPromptArmed).toBe(false);
   });
 
   it("parks the draft on a switch and keeps each tab's attachments apart", async () => {

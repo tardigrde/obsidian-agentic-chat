@@ -177,6 +177,7 @@ export class ChatView extends ItemView {
       inputEl: () => this.inputEl,
       menu: () => this.menu,
       chipsEl: () => this.chipsEl,
+      messagesEl: () => this.messagesEl,
       statusEl: () => this.statusEl, isPreparing: () => this.turn.isPreparing(),
       activeNotePath: () => this.activeNotePath,
       setActiveNotePath: (path) => {
@@ -184,6 +185,8 @@ export class ChatView extends ItemView {
       },
       renderChips: () => this.renderChips(),
       syncChrome: () => this.syncChrome(),
+      onQueueDrawn: () => this.savedTabs.changed(),
+      scrollToBottom: (options) => this.scrollToBottom(options),
     }));
   }
 
@@ -659,7 +662,8 @@ export class ChatView extends ItemView {
         isStreaming: () => this.service.isStreaming(),
         isTurnInFlight: () => this.service.isTurnInFlight(),
         isWebEnabled: () => this.plugin.settings.web.enabled,
-        reconcileQueuedInput: (value, event) => this.reconcileQueuedInput(value, event),
+        syncSendAvailability: () => this.chrome.syncSendAvailability(),
+        renderQueue: () => this.composer.queue.render(),
       },
     });
     this.messagesEl = layout.messagesEl;
@@ -684,21 +688,6 @@ export class ChatView extends ItemView {
     this.contextRingEl = layout.contextRingEl;
     this.contextPercentEl = layout.contextPercentEl;
     this.sessionCostEl = layout.sessionCostEl;
-  }
-
-  /** Keep the queued-prompt chip in step with real typing, but not IME composition. */
-  private reconcileQueuedInput(value: string, inputEvent: Event): void {
-    this.chrome.syncSendAvailability();
-    if (!this.state.queuedPromptArmed || ("isComposing" in inputEvent && inputEvent.isComposing)) return;
-    const text = value.trim();
-    if (!text) {
-      this.state.queuedPromptArmed = false;
-      this.statusEl.setText("");
-      this.syncChrome();
-      this.renderChips();
-    } else if (text !== this.composer.pendingChipPreview) {
-      this.renderChips();
-    }
   }
 
   private toggleMode(): Promise<void> {
@@ -790,7 +779,7 @@ export class ChatView extends ItemView {
     await this.turn.submit(source);
   }
 
-  /** Stop the turn and cancel the composer hold, keeping the draft for a new send. */
+  /** Stop the turn; the queued messages go back to the composer. */
   private stopActiveTurn(): void {
     this.turn.stopActiveTurn();
   }
@@ -880,10 +869,11 @@ export class ChatView extends ItemView {
   }
 
   private resetSessionUiState(options: SessionUiResetOptions): void {
+    // First, so the chips of a queued message go the way of the other chips.
+    if (options.queuedPrompt) this.clearQueuedPrompt();
     resetChatTabState(this.state, options);
     if (options.editing) this.endEditing(false);
     if (options.bubble) this.transcript.forgetBubble();
-    if (options.queuedPrompt) this.clearQueuedPrompt();
   }
 
   /** Composer effort knob: cycle to the next supported reasoning level. */

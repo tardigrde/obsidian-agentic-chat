@@ -312,7 +312,7 @@ async function chatRunning(): Promise<boolean> {
   return await browser.execute(() => {
     const view = document.querySelector('[data-ac="view"]');
     const button = view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "";
-    return view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(button);
+    return view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(button);
   });
 }
 

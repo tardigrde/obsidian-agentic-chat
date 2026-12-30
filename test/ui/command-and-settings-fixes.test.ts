@@ -45,7 +45,7 @@ describe("a slash command while the agent works", () => {
     await press("Enter");
 
     expect(ui.root.textContent).not.toContain("Wait for the agent");
-    expect(ui.root.textContent).toContain("Queued. It sends when this turn ends.");
+    expect(ui.$('[data-ac="queued-message"]')?.textContent).toContain("/help");
 
     release();
     await ui.idle();

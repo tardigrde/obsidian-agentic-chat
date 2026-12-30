@@ -186,7 +186,7 @@ describe("chat view state machine", () => {
     held.release();
   });
 
-  it("streaming: the Queue button holds the draft as a chip and sends it after the turn", async () => {
+  it("streaming: the Queue button holds the message as a bubble and sends it after the turn", async () => {
     const held = gate();
     await mount([replayTextTurn("first", { hold: true }), replayTextTurn("second")], held);
     await ui.send("first prompt");
@@ -208,9 +208,9 @@ describe("chat view state machine", () => {
     ui.$<HTMLTextAreaElement>('[data-ac="composer-input"]')!.value = "";
 
     await ui.queue("follow-up prompt");
-    expect(send?.disabled).toBe(false);
-    expect(chrome().send).toBe("update");
-    expect(ui.$(".agentic-chat-chips")?.textContent).toContain("follow-up prompt");
+    // The composer is empty again, so the round button is Stop.
+    expect(chrome()).toEqual(STREAMING);
+    expect(ui.$('[data-ac="queued-message"]')?.textContent).toContain("follow-up prompt");
 
     held.release();
     await ui.idle();
@@ -243,15 +243,15 @@ describe("chat view state machine", () => {
     await mount([replayTextTurn("never finishes", { hold: true })], held);
     await ui.send("long task");
     await ui.queue("draft while running");
-    expect(chrome().send).toBe("update");
+    expect(chrome()).toEqual(STREAMING);
 
     ui.$<HTMLButtonElement>(".agentic-chat-stop")?.click();
     await ui.idle();
     expect(chrome()).toEqual(IDLE);
     expect(ui.calls()).toBe(1);
-    // The held draft stays in the composer for a deliberate re-send.
+    // The queued message goes back to the composer for a deliberate re-send.
     expect(ui.$<HTMLTextAreaElement>(".agentic-chat-input")?.value).toBe("draft while running");
-    expect(ui.$(".agentic-chat-chips")?.textContent ?? "").not.toContain("draft while running");
+    expect(ui.$('[data-ac="queued-message"]')).toBeNull();
   });
 
   it("streaming -> error -> idle: the error shows once in the bubble with Ask again", async () => {
