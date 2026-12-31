@@ -50,6 +50,19 @@ describe("a press shows at once", () => {
     expect(bubbles()).toEqual([]);
   });
 
+  it("keeps the preparing message after a switch to another tab and back", async () => {
+    ui = await mountChatView({ turns: [replayTextTurn("answer")] });
+    holdReload();
+    await ui.queue("hello there");
+    await settle();
+    ui.$<HTMLElement>('[aria-label="New tab"]')?.click();
+    await settle();
+    expect(bubbles()).toEqual([]);
+    ui.$$<HTMLElement>('[data-ac="tab"]')[0]?.click();
+    await settle();
+    expect(bubbles()).toEqual([expect.stringContaining("hello there")]);
+  });
+
   it("shows the new tab while its conversation is still being made", async () => {
     ui = await mountChatView();
     const { AgentService } = await import("../../src/agent/agent-service");

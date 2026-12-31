@@ -52,8 +52,8 @@
     "claim": "NONE",
     "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        lease.release();\n        dropSending?.();",
-    "new": "        dropSending?.();"
+    "old": "        lease.release();\n        dropEarly();",
+    "new": "        dropEarly();"
   },
   {
     "id": "TURN-steer-clears-send-guard",
@@ -212,8 +212,8 @@
     "claim": "NONE",
     "bug": "A preparation error is rethrown with no message shown to the user (A01-M14).",
     "path": "src/ui/chat-turn.ts",
-    "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;\n    } finally {\n      dropSending?.();\n      endPreparing();\n      lease.release();",
-    "new": "      throw error;\n    } finally {\n      dropSending?.();\n      endPreparing();\n      lease.release();"
+    "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;\n    } finally {\n      dropEarly();\n      endPreparing();\n      lease.release();",
+    "new": "      throw error;\n    } finally {\n      dropEarly();\n      endPreparing();\n      lease.release();"
   },
   {
     "id": "TURN-image-drop-silent",
