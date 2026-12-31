@@ -162,7 +162,7 @@
     "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
     "psychoscript": "0.21.0",
-    "typebox": "1.4.12"
+    "typebox": "1.4.13"
   },
   "overrides": {
     "vitepress": {
