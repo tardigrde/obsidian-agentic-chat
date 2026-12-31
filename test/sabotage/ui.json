@@ -216,7 +216,7 @@
     "fix": "1.3.0 group G",
     "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
     "path": "src/ui/transcript-view.ts",
-    "old": "    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};",
+    "old": "    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);",
     "new": "    const release = pendingMessageEnd ? this.pendingUserSlots.add() : () => {};\n    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return release;"
   },
   {

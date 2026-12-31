@@ -334,8 +334,11 @@ describe("agentic-chat composer paths", function () {
         await input.setValue(draft);
         await $('[data-ac="send"]').click();
         await expectUserSees('[data-ac="stop"]');
-        // Not accepted yet: no outgoing bubble while preparation holds.
-        expect(await transcriptText()).not.toContain(draft);
+        // Not accepted yet: the bubble already shows, and Stop or Escape takes it back.
+        await browser.waitUntil(async () => (await transcriptText()).includes(draft), {
+          timeout: 5_000,
+          timeoutMsg: "the sent message did not show while the turn prepared",
+        });
         if (action === "Stop button") {
           await $('[data-ac="stop"]').click();
         } else {

@@ -177,8 +177,9 @@ export class ChatTabs {
     const tab = this.createTab();
     this.tabs.push(tab);
     this.activeIndex = this.tabs.length - 1;
-    // Show the fresh tab's empty draft before any async work renders against it.
+    // Show the fresh tab and its empty draft before any async work renders against it.
     this.restoreDraft();
+    this.syncTabStrip();
     await this.deps.initializeFreshTab(tab);
   }
 

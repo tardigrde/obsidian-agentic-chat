@@ -663,7 +663,7 @@ export class ChatView extends ItemView {
         isTurnInFlight: () => this.service.isTurnInFlight(),
         isWebEnabled: () => this.plugin.settings.web.enabled,
         syncSendAvailability: () => this.chrome.syncSendAvailability(),
-        renderQueue: () => this.composer.queue.render(),
+        renderQueue: () => { this.turn.sending.show(); this.composer.queue.render(); },
       },
     });
     this.messagesEl = layout.messagesEl;
