@@ -159,8 +159,8 @@
     "yaml": "2.9.1"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.11.0",
-    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
     "psychoscript": "0.21.0",
     "typebox": "1.4.13"
   },
