@@ -11,7 +11,7 @@ describe("undo capture", () => {
     ({
       vault: {
         getAbstractFileByPath: () => fileAt("a.md"),
-        cachedRead: () => Promise.resolve(new TextDecoder().decode(bytes)),
+        read: () => Promise.resolve(new TextDecoder().decode(bytes)),
         adapter: { readBinary: () => Promise.resolve(bytes.slice().buffer) },
       },
     }) as unknown as App;

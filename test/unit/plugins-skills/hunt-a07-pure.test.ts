@@ -5,7 +5,8 @@ import { buildSkillInvocation, resolveSkillResourcePath } from "../../../src/ski
 import { createSkillTool } from "../../../src/tools/skill-tool";
 import { parseCommandArgs } from "../../../src/skills/command-args";
 import { slugifyPluginName, validatePluginName } from "../../../src/plugins/manifest";
-import { stepRowParts, summarizeSteps } from "../../../src/ui/activity-summary";
+import { summarizeSteps } from "../../../src/ui/activity-summary";
+import { stepRowParts } from "../../../src/agent/step-row";
 import { buildDoctorReport, type DoctorInput } from "../../../src/agent/doctor-report";
 import { showAgentList } from "../../../src/ui/slash/agents";
 import type { SlashContext } from "../../../src/ui/slash/context";

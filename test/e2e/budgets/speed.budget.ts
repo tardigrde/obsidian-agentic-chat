@@ -63,7 +63,10 @@ describe("speed budgets", () => {
           const from = performance.now();
           view.transcript.renderTranscript(messages);
           // Markdown is rendered after the call returns: wait for the code block of every answer.
-          while (view.containerEl.querySelectorAll("pre > code").length < turns) await new Promise((done) => requestAnimationFrame(done));
+          for (let drawn = 0; drawn < turns; drawn = view.containerEl.querySelectorAll("pre > code").length) {
+            if (performance.now() - from > 60_000) throw new Error(`long chat: ${drawn} of ${turns} code blocks drawn after 60 s`);
+            await new Promise((done) => requestAnimationFrame(done));
+          }
           return performance.now() - from;
         }, TURNS),
       );
@@ -88,8 +91,12 @@ describe("speed budgets", () => {
       times.push(Date.now() - from);
       await waitForIdle(60_000);
     }
-    // The search really found its match, so the time is that of a full search.
-    expect(JSON.stringify(gateway.chatRequests[1].body)).toContain("note-7.md");
+    // Every search really found its match, so each time is that of a full search.
+    expect(gateway.chatRequests).toHaveLength(2 * RUNS);
+    for (let run = 0; run < RUNS; run += 1) {
+      const messages = (gateway.chatRequests[2 * run + 1].body as { messages: { role: string }[] }).messages;
+      expect(JSON.stringify(messages.filter((message) => message.role === "tool").at(-1))).toContain("note-7.md");
+    }
     measured.vault_search_ms = median(times);
   });
 });

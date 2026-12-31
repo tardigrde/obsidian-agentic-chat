@@ -1,5 +1,5 @@
-import { browser } from "@wdio/globals";
-import { submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { $, browser } from "@wdio/globals";
+import { allowApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
 import { bodyText, delegate, reported, type Body } from "../support/delegate";
 import { addServerInSettings, removeStubPackage } from "../support/mcp-scenario";
 import { startMcpStub, stopMcpStub } from "../support/mcp-stub";
@@ -155,13 +155,20 @@ export const subagentProfile: Scenario = {
     await pickSuggestion("Switch profile…");
     await pickSuggestion("Profile work");
     await waitForPill("work-model", "the switch of the chat");
-    const say = async (prompt: string, answer: string): Promise<void> => {
+    const say = async (prompt: string, answer: string, card?: () => Promise<void>): Promise<void> => {
       await submitComposer(`${prompt} ${LONG_ASK}`);
+      await card?.();
       await waitForTranscript(answer, 40_000);
       await waitForIdle();
     };
     await say("delegate on this profile", "The first is done.");
-    await say("delegate to my spare profile", "The second is done.");
+    await say("delegate to my spare profile", "The second is done.", async () => {
+      // Another profile can be another server, so each start asks, and the card offers no grant for the chat.
+      await waitForApproval();
+      await expectUserSees('[data-ac="approval"] [data-ac="approval-allow"]');
+      must(!(await $('[data-ac="approval"] [data-ac="approval-always"]').isExisting()), "the card offers a grant that the next start ignores");
+      await allowApproval();
+    });
     await say("delegate to a new profile", "There is no such profile.");
     await submitComposer("/compact");
     await waitForTranscript("Compacted.", 30_000);

@@ -19,7 +19,7 @@ import {
   urlCredentialsNote,
   validatedControlRow,
 } from "./settings-definition-kit";
-import { settingsForProfile } from "./profile-settings";
+import { defaultProfileId, resolveProfile, type ProfilePatch, type ResolvedProfile } from "./profile-settings";
 import { profileDefinitions } from "./settings-tab-profiles";
 import { sameUrlOrigin } from "./utils/url";
 import type { AgenticChatSettings } from "./settings-schema";
@@ -100,15 +100,30 @@ export function openAICompatiblePresetForBaseUrl(baseUrl: string): OpenAICompati
   return OPENAI_COMPATIBLE_PRESETS.find((preset) => preset.baseUrl.replace(/\/+$/, "") === normalized);
 }
 
-export function applyOpenAICompatiblePreset(settings: AgenticChatSettings, presetId: string): boolean {
+function openAICompatiblePresetPatch(currentBaseUrl: string, presetId: string): ProfilePatch | undefined {
   const preset = OPENAI_COMPATIBLE_PRESETS.find((candidate) => candidate.id === presetId);
-  if (!preset) return false;
-  // A preset on another server must not carry the stored user:pass@ there (RW-13).
-  if (!sameUrlOrigin(settings.openaiCompatibleBaseUrl, preset.baseUrl)) settings.openaiCompatibleBaseUrlCredentials = "";
-  settings.openaiCompatibleBaseUrl = preset.baseUrl;
-  // The preset's own URL names its format (today every preset is Chat
-  // Completions); derive it, never hardcode, so a future Responses preset works.
-  settings.openaiCompatibleApiFormat = apiFormatFromBaseUrl(preset.baseUrl) ?? "chat-completions";
+  if (!preset) return undefined;
+  const patch: ProfilePatch = {
+    baseUrl: preset.baseUrl,
+    // The preset's own URL names its format (today every preset is Chat
+    // Completions); derive it, never hardcode, so a future Responses preset works.
+    apiFormat: apiFormatFromBaseUrl(preset.baseUrl) ?? "chat-completions",
+  };
+  // A preset on another server must not carry stored URL credentials or the previous server's API key (RW-13).
+  if (!sameUrlOrigin(currentBaseUrl, preset.baseUrl)) {
+    patch.baseUrlCredentials = "";
+    if (currentBaseUrl.trim() !== "") patch.apiKey = "";
+  }
+  return patch;
+}
+
+export function applyOpenAICompatiblePreset(settings: AgenticChatSettings, presetId: string): boolean {
+  const patch = openAICompatiblePresetPatch(settings.openaiCompatibleBaseUrl, presetId);
+  if (!patch) return false;
+  if (patch.baseUrlCredentials !== undefined) settings.openaiCompatibleBaseUrlCredentials = patch.baseUrlCredentials;
+  if (patch.apiKey !== undefined) settings.openaiCompatibleApiKey = patch.apiKey;
+  if (patch.baseUrl !== undefined) settings.openaiCompatibleBaseUrl = patch.baseUrl;
+  if (patch.apiFormat !== undefined) settings.openaiCompatibleApiFormat = patch.apiFormat;
   return true;
 }
 
@@ -118,13 +133,16 @@ const API_FORMAT_LABELS: Record<OpenAICompatibleApiFormat, string> = {
   responses: "Responses",
 };
 
-/** The settings with the edited profile's setup in the provider keys. Read-only; write through the host. */
-type ProfileSetup = () => AgenticChatSettings;
+/** The resolved profile currently shown in the Models section. Read-only; write through `host.updateProfile`. */
+type ProfileSetup = () => ResolvedProfile;
 
 export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [...profileDefinitions(settings, host)];
   // Read again on every use: the rows stay mounted while the profile changes.
-  const setup: ProfileSetup = () => settingsForProfile(host.plugin.settings, host.editedProfileId()) ?? host.plugin.settings;
+  const setup: ProfileSetup = () => {
+    const live = host.plugin.settings;
+    return resolveProfile(live, host.editedProfileId()) ?? resolveProfile(live, defaultProfileId(live))!;
+  };
   const { provider } = setup();
   if (provider === "openrouter") {
     items.push(...openRouterDefinitions(setup, host));
@@ -133,9 +151,9 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   } else {
     items.push(...ollamaDefinitions(host));
   }
-  // The proxy is rarely needed: it comes last, after the provider's own settings.
+  // Shared by all profiles and rarely needed: it comes last, after the provider's own settings.
   items.push(
-    headingRow("Network proxy (advanced)"),
+    headingRow("Network proxy (all profiles, advanced)"),
     proxyUrlControlDef(
       host,
       "network.proxyUrl",
@@ -159,15 +177,9 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
       name: "OpenRouter API key",
       desc: "Create one at openrouter.ai/keys.",
       placeholder: "sk-or-...",
-      hasValue: () => Boolean(setup().openrouterApiKey),
-      onSet: (value) =>
-        host.editProfile((target) => {
-          target.openrouterApiKey = value;
-        }),
-      onForget: () =>
-        host.editProfile((target) => {
-          target.openrouterApiKey = "";
-        }),
+      hasValue: () => Boolean(setup().apiKey),
+      onSet: (value) => host.updateProfile({ apiKey: value }),
+      onForget: () => host.updateProfile({ apiKey: "" }),
     }),
     row("Model", (setting) => {
       setting
@@ -175,24 +187,25 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
         .addText((text) =>
           text
             .setPlaceholder("deepseek/deepseek-v4.1-flash")
-            .setValue(setup().openrouterModel)
+            .setValue(setup().model)
             .onChange(async (value) => {
               await host.setControlValue("openrouterModel", value);
             }),
         )
         .addButton((button) =>
           button.setButtonText("Browse").onClick(async () => {
-            const settings = setup();
+            const profile = setup();
+            const settings = host.plugin.settings;
             // The list is for this profile's key: the pick is saved only while it is still shown.
             const profileId = host.editedProfileId();
-            if (!settings.openrouterApiKey) {
+            if (!profile.apiKey) {
               showErrorNotice("Set your OpenRouter API key first.");
               return;
             }
             button.setDisabled(true);
             try {
               const models = (
-                await listOpenRouterModels(settings.openrouterApiKey, {
+                await listOpenRouterModels(profile.apiKey, {
                   zdr: settings.privacy.requireZDR,
                   denyDataCollection: settings.privacy.denyDataCollection,
                   fetcher: createProxiedFetcher(settings.network),
@@ -215,7 +228,7 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
           }),
         );
     }),
-    headingRow("Provider data policy"),
+    headingRow("Provider data policy (all OpenRouter profiles)"),
     controlDef(
       "Deny prompt logging and training",
       fieldControl("privacy.denyDataCollection"),
@@ -256,8 +269,8 @@ export function openAICompatibleDefinitions(
   setup: ProfileSetup,
   host: SettingsTabHost,
 ): SettingDefinitionItem[] {
-  const settings = setup();
-  const activePreset = openAICompatiblePresetForBaseUrl(settings.openaiCompatibleBaseUrl);
+  const profile = setup();
+  const activePreset = openAICompatiblePresetForBaseUrl(profile.baseUrl);
   return [
     apiKeyWarning(),
     row("Gateway preset", (setting) => {
@@ -274,9 +287,9 @@ export function openAICompatibleDefinitions(
           }
           dropdown.setValue(activePreset?.id ?? "").onChange(async (value) => {
             if (!value) return;
-            await host.editProfile((target) => {
-              applyOpenAICompatiblePreset(target, value);
-            });
+            const patch = openAICompatiblePresetPatch(setup().baseUrl, value);
+            if (!patch) return;
+            await host.updateProfile(patch);
             host.redraw();
           });
         });
@@ -290,7 +303,7 @@ export function openAICompatibleDefinitions(
       // Neutral: the placeholder can be read as the field's name, so it must
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",
-      desc: `Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).${urlCredentialsNote(settings.openaiCompatibleBaseUrlCredentials)}`,
+      desc: `Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).${urlCredentialsNote(profile.baseUrlCredentials)}`,
     }),
     controlDef(
       "API format",
@@ -301,15 +314,9 @@ export function openAICompatibleDefinitions(
       name: "API key",
       desc: "Bearer token for the configured OpenAI-compatible gateway.",
       placeholder: activePreset?.apiKeyPlaceholder ?? "sk-...",
-      hasValue: () => Boolean(setup().openaiCompatibleApiKey),
-      onSet: (value) =>
-        host.editProfile((target) => {
-          target.openaiCompatibleApiKey = value;
-        }),
-      onForget: () =>
-        host.editProfile((target) => {
-          target.openaiCompatibleApiKey = "";
-        }),
+      hasValue: () => Boolean(setup().apiKey),
+      onSet: (value) => host.updateProfile({ apiKey: value }),
+      onForget: () => host.updateProfile({ apiKey: "" }),
     }),
     controlDef(
       "Model",
@@ -322,10 +329,7 @@ export function openAICompatibleDefinitions(
       // Saved after a pause in typing, to the profile it was typed for.
       bind: () => {
         const profileId = host.editedProfileId();
-        return (value) =>
-          host.editProfile((target) => {
-            target.openaiCompatibleContextWindow = value;
-          }, profileId);
+        return (value) => host.updateProfile({ contextWindow: value }, profileId);
       },
       desc:
         "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +

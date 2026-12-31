@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildForFuzz as build, fuzzRun, type Finding } from "./fuzz-run";
+import { buildForFuzz as build, fuzzRun, killActiveChildren, type Finding } from "./fuzz-run";
 import { cleanVerdict, findingKey, firstCatch, flagValue, firstNewFinding, parseSeeds, pickSet, plantRan, plantSource, resolvePlants, SET_NAMES, summarize, type Plant, type ScoreRow, type ScoreSet, type SetName } from "./score-core";
 
 const root = process.cwd();
@@ -64,7 +64,7 @@ async function score(copy: string, plant: Plant, known: { file: string; keys: Se
       await build(copy);
       // To its end, not to its first finding: another one on the way must not hide this one.
       const onClean = await fuzz(copy, `${plant.id}-${seed}-clean`, undefined, { replay: first.dir });
-      return { outcome: cleanVerdict(onClean, found.step, key), ...result };
+      return { outcome: cleanVerdict(onClean, found.step, key, first.steps), ...result };
     });
     if (hit) return row(hit);
     return row({ outcome: "missed", ...(ran.size > 0 ? { ran: plantRan(clean, plant, [...ran]) } : {}) });
@@ -154,6 +154,7 @@ async function main(): Promise<void> {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
+    killActiveChildren();
     removeCopies();
     process.exit(130);
   });

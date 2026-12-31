@@ -43,9 +43,12 @@ export type ScoreRow = {
   ran?: boolean;
 };
 
-/** Numbers and the temp vault's name differ from run to run; the problem does not. */
+/** Numbers, session filenames, and the temp vault's name differ from run to run; the problem does not. */
 export function findingKey(finding: ScoreFinding): string {
-  return `${finding.source}|${finding.message.replace(/(chaos-monkey|vault)-[A-Za-z0-9]+/g, "$1").replace(/\d+/g, "#")}`;
+  return `${finding.source}|${finding.message
+    .replace(/(chaos-monkey|vault)-[A-Za-z0-9]+/g, "$1")
+    .replace(/[\w#-]{1,80}\.jsonl/g, "*.jsonl")
+    .replace(/\d+/g, "#")}`;
 }
 
 /** `driver-result.json` puts the source in front of the message; the driver compares them apart. */
@@ -72,9 +75,17 @@ export function flagValue(argv: readonly string[], flag: string): string | undef
 }
 
 /** What the replay on the clean build says. One that stopped before the finding's step says nothing. */
-export function cleanVerdict(replay: { steps: number; findings: readonly ScoreFinding[] }, step: string, key: string): ScoreOutcome {
+export function cleanVerdict(
+  replay: { steps: number; findings: readonly ScoreFinding[]; stopped?: string },
+  step: string,
+  key: string,
+  minSteps?: number,
+): ScoreOutcome {
   if (replay.findings.some((finding) => findingKey(finding) === key)) return "also-on-clean";
-  return replay.steps >= Number(step.replace(/\D/g, "")) ? "caught" : "flaky";
+  const digits = step.replace(/\D/g, "");
+  if (digits.length > 0) return replay.steps >= Number(digits) ? "caught" : "flaky";
+  const reached = minSteps !== undefined ? replay.steps >= minSteps : replay.steps > 0 && replay.stopped !== "crash";
+  return reached ? "caught" : "flaky";
 }
 
 /**
@@ -149,7 +160,10 @@ export function plantSource(source: string, plant: Plant): string {
  */
 export function plantRan(source: string, plant: Plant, ran: readonly string[]): boolean | undefined {
   if (!plant.path.endsWith(".ts")) return undefined;
-  const file = ts.createSourceFile(plant.path, source, ts.ScriptTarget.ESNext, true);
+  const script = source;
+  const anchor = script.indexOf(plant.old);
+  if (anchor < 0) return undefined;
+  const file = ts.createSourceFile(plant.path, script, ts.ScriptTarget.ESNext, true);
   const innermost = (offset: number): ts.Node | undefined => {
     let found: ts.Node | undefined;
     const visit = (node: ts.Node): void => {
@@ -160,7 +174,7 @@ export function plantRan(source: string, plant: Plant, ran: readonly string[]): 
     ts.forEachChild(file, visit);
     return found;
   };
-  const target = innermost(source.indexOf(plant.old) + (plant.old.length - plant.old.trimStart().length));
+  const target = innermost(anchor + (plant.old.length - plant.old.trimStart().length));
   if (!target) return undefined;
   const lines = file.getLineStarts();
   return ran.some((place) => {

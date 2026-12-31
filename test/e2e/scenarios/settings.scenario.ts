@@ -113,9 +113,9 @@ export const typedKeyIsSecret: Scenario = {
       await setSettingText("API key", "typed-in-settings");
       await browser.waitUntil(async () => (await readSecret(GATEWAY_KEY_ID)) === "typed-in-settings", { timeout: 5_000, timeoutMsg: "the typed key never reached secret storage" });
       // The key of an added profile is stored in another way.
-      await clickSettingButton("Edit profile", "Add profile");
+      await clickSettingButton("Profile", "Add profile");
       await pickSuggestion("OpenAI-compatible", { anyWindow: true });
-      await browser.waitUntil(async () => (await readSettingText("Profile name")) === "New profile", { timeout: 5_000, timeoutMsg: "the new profile is not shown" });
+      await browser.waitUntil(async () => (await readSettingText("Name")) === "New profile", { timeout: 5_000, timeoutMsg: "the new profile is not shown" });
       const profileId = Object.entries((await readAgenticChatSettings<{ profiles: Record<string, { name?: string }> }>()).profiles).find(([, profile]) => profile.name === "New profile")?.[0] ?? "";
       await setSettingText("API key", "typed-for-a-profile");
       await browser.waitUntil(async () => (await readSecret(`agentic-chat-profile-${profileId}-api-key`)) === "typed-for-a-profile", { timeout: 5_000, timeoutMsg: "the typed key of the profile never reached secret storage" });
@@ -405,6 +405,27 @@ export const experimentsAreOptIn: Scenario = {
         page.Worker = page.e2eWorker;
       });
     }
+  },
+  expect: { wire: { requests: 0 } },
+};
+
+export const newServerRemovesKey: Scenario = {
+  id: "SET-new-server-removes-key",
+  claims: ["SET-23"],
+  turns: [text("Never asked.")],
+  act: async (gateway) => {
+    await inSettings(async () => {
+      await selectSettingsTab("Models");
+      // The runner sets the provider behind the page: choose it here too, so the page shows its key row.
+      await setSettingSelect("Default profile", "openai-compatible");
+      must((await readSettingPlaceholder("API key")) === "••••••••", "the scenario starts without a stored key");
+      await setSettingText("Base URL", "https://other-server.invalid/v1");
+      await browser.waitUntil(async () => (await secretsNow([GATEWAY_KEY_ID]))[GATEWAY_KEY_ID] === "", { timeout: 5_000, timeoutMsg: "the key of the previous server is still stored" });
+      must((await readSettingPlaceholder("API key")) !== "••••••••", "the field still shows a stored key");
+      // The notice is in the window the user looks at, so read it before the window closes.
+      await browser.waitUntil(async () => (await noticeText()).includes("The API key was removed, because it belongs to the previous server."), { timeout: 5_000, timeoutMsg: "no notice in the settings window says that the key was removed" });
+    });
+    must(gateway.chatRequests.length === 0, "a request went out");
   },
   expect: { wire: { requests: 0 } },
 };

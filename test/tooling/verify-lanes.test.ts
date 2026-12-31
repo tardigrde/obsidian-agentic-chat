@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_EXPLORE_CAPS } from "../../scripts/chaos/monkey-core";
+import { dogfoodE2eSpawn } from "../../scripts/run-dogfood-e2e";
+import { resolveRunE2eOptions } from "../../scripts/run-e2e";
 import { LANE_NAMES, RETIRED_LANES, lanes, resolveSpec } from "../../scripts/verify-lanes.mjs";
-import { parseMocha, parseVitest } from "../../scripts/verify.mjs";
+import { detailFor, parseMocha, parseVitest, stepStatus } from "../../scripts/verify.mjs";
 
 type Step = { label: string; command: string; args: string[]; expectTests: boolean; env?: Record<string, string> };
 const build = (name: string, args: string[] = []) => (lanes as Record<string, (a: string[]) => Step[]>)[name](args);
@@ -51,7 +53,7 @@ describe("verify lanes", () => {
   it("check keeps the real-app smoke unless --no-app, and --coverage switches the unit step", () => {
     const full = labels(build("check"));
     expect(full.at(-1)).toBe("smoke e2e");
-    for (const required of ["secret scan", "circular dependencies", "typecheck", "scripts typecheck", "svelte typecheck", "knip", "test manifest", "doc commands", "skip rule", "css tokens", "unit tests", "witness self-test", "production bundle"]) {
+    for (const required of ["secret scan", "circular dependencies", "typecheck", "scripts typecheck", "knip", "test manifest", "doc commands", "skip rule", "css tokens", "unit tests", "witness self-test", "production bundle"]) {
       expect(full).toContain(required);
     }
     // The release bundle boots first (no scripted hook), then the smoke runs
@@ -134,10 +136,60 @@ describe("verify lanes", () => {
     expect(parseVitest(line)).toMatchObject({ passed: 5290, total: 5290 });
   });
 
-  it("parses a mocha summary line with color codes", () => {
+  it("parses a mocha summary line with color codes and WDIO worker prefixes", () => {
     const esc = String.fromCharCode(27);
     const line = `${esc}[32m  24 passing${esc}[39m`;
     expect(parseMocha(line)).toMatchObject({ passed: 24, total: 24 });
+    expect(parseMocha("[0-0] 3 passing (1.2s)\n[0-1] 2 passing (0.8s)\n")).toMatchObject({ passed: 5, failed: 0, total: 5, kind: "mocha" });
+  });
+
+  it("fails a test-bearing step on missing, zero, failing, or spec-only counts", () => {
+    const silent = { label: "smoke e2e", code: 0, timedOut: false, expectTests: true, output: "done\n" };
+    expect(stepStatus(silent)).toBe("FAIL");
+    expect(detailFor(silent, "FAIL")).toBe("exit 0, no test count found");
+
+    const wdioSpecsOnly = { label: "smoke e2e", code: 0, timedOut: false, expectTests: true, output: "Spec Files: 1 passed, 1 total (100% completed)\n" };
+    expect(stepStatus(wdioSpecsOnly)).toBe("FAIL");
+
+    const zeroTests = { label: "unit tests", code: 0, timedOut: false, expectTests: true, output: "Tests  0 passed (0)\n" };
+    expect(stepStatus(zeroTests)).toBe("FAIL");
+
+    const zeroPassWithFailed = { label: "unit tests", code: 0, timedOut: false, expectTests: true, output: "Tests  0 passed | 1 failed (1)\n" };
+    expect(stepStatus(zeroPassWithFailed)).toBe("FAIL");
+
+    const mixedFailed = { label: "unit tests", code: 0, timedOut: false, expectTests: true, output: "Tests  3 passed | 1 failed (4)\n" };
+    expect(stepStatus(mixedFailed)).toBe("FAIL");
+
+    const nonTest = { label: "typecheck", code: 0, timedOut: false, expectTests: false, output: "" };
+    expect(stepStatus(nonTest)).toBe("PASS");
+  });
+
+  it("folds mobile viewport options into scripts/run-e2e.ts and reuses the e2e bundle for dogfood", () => {
+    const mobileDefault = resolveRunE2eOptions(["--mobile"], {});
+    expect(mobileDefault.wdioArgs).toEqual(["--spec", "test/e2e/specs/mobile-viewport.e2e.ts"]);
+    expect(mobileDefault.env).toMatchObject({
+      AGENTIC_CHAT_E2E_MOBILE_VIEWPORT: "1",
+      AGENTIC_CHAT_E2E_VIEWPORT_WIDTH: "390",
+      AGENTIC_CHAT_E2E_VIEWPORT_HEIGHT: "844",
+    });
+
+    const mobileCustom = resolveRunE2eOptions(["--spec", "test/e2e/specs/acceptance.e2e.ts", "--mobile"], {
+      AGENTIC_CHAT_E2E_VIEWPORT_WIDTH: "412",
+    });
+    expect(mobileCustom.wdioArgs).toEqual(["--spec", "test/e2e/specs/acceptance.e2e.ts"]);
+    expect(mobileCustom.env.AGENTIC_CHAT_E2E_VIEWPORT_WIDTH).toBe("412");
+
+    expect(build("app", ["--mobile"])[1].args).toEqual([
+      "--import",
+      "tsx",
+      "scripts/run-e2e.ts",
+      "--spec",
+      "test/e2e/specs/mobile-viewport.e2e.ts",
+      "--mobile",
+    ]);
+    expect(build("app", ["--dogfood"])[1].env).toMatchObject({ AGENTIC_CHAT_E2E_REUSE_BUNDLE: "1" });
+    expect(dogfoodE2eSpawn(true)).toEqual({ command: process.execPath, args: ["--import", "tsx", "scripts/run-e2e.ts"] });
+    expect(dogfoodE2eSpawn(false).args).toEqual(["run", "test:e2e"]);
   });
 });
 

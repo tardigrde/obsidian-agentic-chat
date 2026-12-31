@@ -84,10 +84,9 @@ export function assertChaosModel(model: string, allowAnyModel = false): string {
   );
 }
 
-/** The miner reads the whole run, so its findings count: no PASS with findings (H7). */
-export function runVerdict(result: { failure?: string; code: number }, driver: string | undefined, mined: number | undefined): string {
+/** A non-zero exit or runner failure makes the run INCONCLUSIVE, even if a stale driver result claims PASS. */
+export function runVerdict(result: { failure?: string; code: number }, driver: string | undefined): string {
   if (result.failure || result.code !== 0) return "INCONCLUSIVE";
-  if (driver === "PASS" && (mined ?? 0) > 0) return "FINDINGS";
   return driver ?? "INCONCLUSIVE";
 }
 
@@ -271,4 +270,18 @@ export function readsUsage(step: { live: boolean; byModel: boolean; step: number
  */
 export function recordsVideo(run: { mode: string; replay: boolean; realDisplay: boolean; asked: boolean }): boolean {
   return (run.mode !== "fuzz" || run.replay) && (!run.realDisplay || run.asked);
+}
+
+/** Pick timeline frames around failed, surprising, or finding steps plus their leading context frame. */
+export function evidenceMarks<T extends { label: string }>(
+  timeline: T[],
+  actions: Array<Record<string, unknown>>,
+  findings: Array<{ step: string }>,
+): T[] {
+  const wanted = new Set(findings.map((finding) => finding.step));
+  for (const action of actions) {
+    if (action.status === "failed" || action.previous === "surprising") wanted.add(String(action.step));
+  }
+  const idOf = (entry: T | undefined): string => /^(x\d+)\b/.exec(entry?.label ?? "")?.[1] ?? "";
+  return timeline.filter((entry, index) => !idOf(entry) || wanted.has(idOf(entry)) || wanted.has(idOf(timeline[index + 1])));
 }

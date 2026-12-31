@@ -316,13 +316,9 @@ describe("agentic-chat deterministic approvals", function () {
     );
 
     await sendPrompt("queued draft before edit");
-    await browser.waitUntil(
-      async () => (await $('[data-ac="send"]').getAttribute("data-ac-state")) === "update",
-      { timeout: 5_000, timeoutMsg: "send button did not switch to update mode" },
-    );
-    const input = await $('[data-ac="composer-input"]');
-    await input.setValue("queued draft after edit");
-    expect(await input.getValue()).toBe("queued draft after edit");
+    await (await $('[data-ac="queued-edit"]')).click();
+    expect(await $('[data-ac="composer-input"]').getValue()).toBe("queued draft before edit");
+    await sendPrompt("queued draft after edit");
     gateway.release();
 
     await browser.waitUntil(

@@ -104,6 +104,28 @@ describe("buildDoctorReport", () => {
     expect(report.problems.every((problem) => problem.fix.length > 0)).toBe(true);
   });
 
+  it("says what to do after a spend cap stop: raise that cap, not switch the model", () => {
+    const fix = (lastError: string) =>
+      buildDoctorReport(input({ diagnostics: diagnostics({ state: { ...diagnostics().state, lastError } }) })).problems.find((problem) => problem.code === "last_error")?.fix;
+    expect(fix("Spend cap of $0.05 reached — stopped this turn.")).toBe('Raise "Spend cap per conversation" in the settings, or start a new chat.');
+    expect(fix('Spend cap of $5.00 reached across all conversations ($5.01 spent). Raise "Spend cap, all conversations" in settings to continue. Stopped this turn.')).toBe('Raise "Spend cap, all conversations" in the settings.');
+    expect(fix("503: Service Unavailable")).toBe("Ask again, or switch the model.");
+  });
+
+  it("names a failing MCP server once, with one full stop, and no unknown category", () => {
+    const server = { ...diagnostics().resources.mcpServers[0], serverName: "broken", authType: "none", error: "MCP broken request failed: net::ERR_CONNECTION_REFUSED.", errorCategory: "unknown" } as never;
+    const report = (overrides: object = {}) => buildDoctorReport(input({ diagnostics: diagnostics({ resources: { ...diagnostics().resources, mcpServers: [Object.assign({}, server, overrides)] } }) }));
+    expect(report().problems.find((problem) => problem.code === "mcp_error")?.text).toBe('MCP server "broken" fails: net::ERR_CONNECTION_REFUSED.');
+    const row = (built: ReturnType<typeof report>) => built.sections.find((section) => section.title === "MCP")?.rows.find(([name]) => name === "MCP server: broken")?.[1];
+    expect(row(report())).toBe("error: net::ERR_CONNECTION_REFUSED");
+    expect(row(report({ error: "MCP broken request failed (HTTP 401).", errorCategory: "auth" }))).toBe("error: auth: request failed (HTTP 401)");
+  });
+
+  it("says how many tools have their own rule", () => {
+    const mode = (perToolOverrides: number) => buildDoctorReport(input({ diagnostics: diagnostics({ approval: { perToolOverrides } }) })).essentials.find(([name]) => name === "Mode")?.[1];
+    expect([0, 1, 3].map(mode)).toEqual(["safe", "safe · 1 tool with its own rule", "safe · 3 tools with their own rules"]);
+  });
+
   it("all fine reads ✅ All OK, with the session cost including subagents in the essentials", () => {
     const report = buildDoctorReport(
       input({

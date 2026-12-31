@@ -21,7 +21,7 @@ Agentic Chat is a sidebar chat panel (`ItemView`): streaming answers, one activi
 - `ask_user` for inline clarification, Safe and YOLO approval postures, and a gitignore-style ignore list.
 - `/undo` reverts the latest vault change; auto-compaction and `/compact [instructions]` keep context in bounds.
 - Token, cost, next-request estimate, cost alert, and spend-cap readouts.
-- Enter steers the turn, **Queue** holds a draft, and **Stop** then send replaces the turn; `/effort` sets reasoning effort.
+- Enter steers the turn, **Queue** holds messages until the turn ends, and **Stop** then send replaces the turn; `/effort` sets reasoning effort.
 
 ## Document import
 

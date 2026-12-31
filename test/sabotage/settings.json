@@ -90,8 +90,8 @@
     "fix": "4a957929 (post-1.4.0 review fixes, RW-13)",
     "bug": "A URL field moved to another server keeps the user:pass stored for the old one, so the next request sends the old basic-auth credentials to the new server (RW-13).",
     "path": "src/settings.ts",
-    "old": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next)) {",
-    "new": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next) && !next) {"
+    "old": "    if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next)) {",
+    "new": "    if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next) && !next) {"
   },
   {
     "id": "SET-url-row-saves-per-keystroke",
@@ -108,7 +108,7 @@
     "bug": "A duplicated profile carries the server credentials of the original.",
     "path": "src/profile-settings.ts",
     "old": "    name: freeName(settings, name),\n",
-    "new": "    name: freeName(settings, name),\n    baseUrlCredentials: source.openaiCompatibleBaseUrlCredentials,\n"
+    "new": "    name: freeName(settings, name),\n    baseUrlCredentials: source.baseUrlCredentials,\n"
   },
   {
     "id": "PROFILE-default-deleted",
@@ -117,5 +117,23 @@
     "path": "src/profile-settings.ts",
     "old": " || defaultProfileId(settings) === id) return false;",
     "new": ") return false;"
+  },
+  {
+    "id": "SETTINGS-newer-file-deletes-key",
+    "claim": "NONE",
+    "bug": "After a settings file from a newer version came and went, the reload compares URLs with the defaults and deletes the stored API key.",
+    "path": "src/main.ts",
+    "old": "const previous = this.settingsWritable ? this.settings : this.settingsBeforeNewerVersion;",
+    "new": "const previous = this.settings;",
+    "fix": "#872"
+  },
+  {
+    "id": "SETTINGS-openrouter-key-follows-profile",
+    "claim": "NONE",
+    "bug": "A profile that an outside edit moves from OpenRouter to a gateway sends its OpenRouter key to the gateway.",
+    "path": "src/secrets/secret-store.ts",
+    "old": "movedToOtherOrigin(serverOf(prevEntry), serverOf(nextProfile))",
+    "new": "movedToOtherOrigin(prevEntry.baseUrl, nextProfile.baseUrl)",
+    "fix": "#872"
   }
 ]

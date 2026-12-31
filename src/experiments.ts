@@ -57,6 +57,16 @@ export function isExperimentStoredOn(settings: ExperimentSettings, id: Experimen
   return Object.prototype.hasOwnProperty.call(settings.experiments, id) && settings.experiments[id] === true;
 }
 
+/** Turn an experiment on or off. Turning Auto off also resets its "Don't ask again" confirmation. */
+export function setExperimentEnabled(
+  settings: { experiments: Record<string, boolean> },
+  id: ExperimentId,
+  enabled: boolean,
+): void {
+  settings.experiments[id] = enabled;
+  if (id === "auto-mode" && !enabled) delete settings.experiments[AUTO_MODE_CONFIRMED];
+}
+
 /** Every built-in tool an experiment adds: outside the contract until it graduates. */
 export function experimentalToolNames(experiments: readonly ExperimentDefinition[] = EXPERIMENTS): ReadonlySet<string> {
   return new Set(experiments.flatMap((experiment) => experiment.tools));
@@ -75,5 +85,6 @@ export function healExperiments(raw: unknown): Record<string, boolean> {
   for (const [id, value] of Object.entries(raw)) {
     if (typeof value === "boolean" && !UNSAFE_KEYS.has(id)) healed[id] = value;
   }
+  if (healed["auto-mode"] !== true) delete healed[AUTO_MODE_CONFIRMED];
   return healed;
 }

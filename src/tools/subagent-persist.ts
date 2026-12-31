@@ -29,3 +29,14 @@ export function toPersistedChild(status: SubagentChildStatus): SubagentChildStat
 export function persistedSnapshot(statuses: SubagentChildStatus[]): SubagentDetails {
   return { kind: "subagent", children: statuses.map(toPersistedChild) };
 }
+
+/**
+ * The persisted shape of a finished `toolResult.details`, so the session file
+ * stays small; undefined when there is nothing to strip. The live updates have
+ * already shown the full transcript.
+ */
+export function withoutLiveFields(details: unknown): SubagentDetails | undefined {
+  const { kind, children } = (details ?? {}) as { kind?: string; children?: SubagentChildStatus[] };
+  if (kind !== "subagent" || !Array.isArray(children)) return undefined;
+  return children.some((child) => child.transcript !== undefined || child.stopId !== undefined) ? persistedSnapshot(children) : undefined;
+}

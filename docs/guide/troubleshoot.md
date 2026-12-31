@@ -15,7 +15,7 @@ key. After a fix, send a new message; the agent then sees the new state.
 | Ollama `connection refused` | Start the Ollama server. Keep the default URL `http://localhost:11434` unless your server differs. No API key is needed. |
 | Gateway errors on OpenWebUI, LM Studio, or vLLM | Point the base URL at the gateway path serving `/chat/completions` (a bare root gets `/api` for Chat Completions); for OpenWebUI use `http://localhost:3000/api`. Paste the bearer token and model id. For a Responses-only endpoint, set **API format** to Responses and enter its full API base. |
 | `net::ERR_NO_SUPPORTED_PROXIES` (desktop) | Use `http://host:port` with no trailing slash; only http is accepted. On mobile, leave the proxy fields empty and use the device or VPN proxy. |
-| Timeouts before the response starts | The request timeout is 90 s, with two retries on rate limits and transient errors. Try another model, and check your network or proxy. |
+| Timeouts before the response starts | The request timeout is 90 s, with two retries on transient errors and three when the provider is busy. Try another model, and check your network or proxy. |
 
 ## The agent cannot change my notes
 

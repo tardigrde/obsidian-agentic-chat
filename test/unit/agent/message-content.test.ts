@@ -125,6 +125,11 @@ describe("lastUserTurn", () => {
     expect(turn?.images[0]).not.toBe(image);
   });
 
+  it("keeps the vault path of an image, so Ask again can name it", () => {
+    const image = { type: "image", data: "aW1hZ2U=", mimeType: "image/png", path: "Pics/photo.png" };
+    expect(lastUserTurn([msg({ role: "user", content: [{ type: "text", text: "look" }, image] })])?.images).toEqual([image]);
+  });
+
   it("returns an empty image list for a text-only turn", () => {
     expect(lastUserTurn([msg({ role: "user", content: "text only" })])).toEqual({
       text: "text only",

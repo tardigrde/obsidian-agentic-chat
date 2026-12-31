@@ -3,13 +3,14 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import type { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ObsidianLauncher from "obsidian-launcher";
 import { driverPortCandidates, driverStartedOn, isPortFree } from "./e2e-ports";
 import { parseObsidianVersions } from "wdio-obsidian-service";
 import { e2eObsidianVersions } from "./lib/obsidian-version.mjs";
 import { displayEnv, needsHiddenDisplay, startXvfb } from "./lib/x-server.mjs";
 
+const DEFAULT_MOBILE_SPEC = "test/e2e/specs/mobile-viewport.e2e.ts";
 const cacheDir = path.resolve(".obsidian-cache");
 const wdioBin = path.resolve("node_modules/@wdio/cli/bin/wdio.js");
 const wdioConfig = process.env.WDIO_CONFIG?.trim() || "./config/wdio.conf.mts";
@@ -17,19 +18,40 @@ const driverPorts = driverPortCandidates();
 type DriverProcess = ChildProcessByStdio<null, Readable, Readable>;
 /** Stopped on every exit, also on Ctrl-C or a timeout of the caller. */
 const children: ChildProcess[] = [];
-process.on("exit", () => {
-  for (const child of children) child.kill();
-});
-process.on("SIGINT", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(143));
 
-void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+export function resolveRunE2eOptions(argv: string[], env: NodeJS.ProcessEnv = process.env): { wdioArgs: string[]; env: NodeJS.ProcessEnv } {
+  const mobile = argv.includes("--mobile");
+  const filtered = argv.filter((arg) => arg !== "--mobile");
+  if (!mobile) return { wdioArgs: filtered, env };
+  const hasSpec = filtered.some((arg) => arg === "--spec" || arg.startsWith("--spec="));
+  return {
+    wdioArgs: hasSpec ? filtered : ["--spec", DEFAULT_MOBILE_SPEC, ...filtered],
+    env: {
+      ...env,
+      AGENTIC_CHAT_E2E_MOBILE_VIEWPORT: "1",
+      AGENTIC_CHAT_E2E_VIEWPORT_WIDTH: env.AGENTIC_CHAT_E2E_VIEWPORT_WIDTH ?? "390",
+      AGENTIC_CHAT_E2E_VIEWPORT_HEIGHT: env.AGENTIC_CHAT_E2E_VIEWPORT_HEIGHT ?? "844",
+    },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  process.on("exit", () => {
+    for (const child of children) child.kill();
+  });
+  process.on("SIGINT", () => process.exit(130));
+  process.on("SIGTERM", () => process.exit(143));
+
+  void main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+}
 
 async function main(): Promise<void> {
   maybeReexecWithProxySupport();
+  const resolved = resolveRunE2eOptions(process.argv.slice(2), process.env);
+  process.env = resolved.env;
 
   const versions = await parseObsidianVersions(e2eObsidianVersions(process.env), { cacheDir });
   if (versions.length !== 1) {
@@ -47,7 +69,7 @@ async function main(): Promise<void> {
   await useHiddenDisplay();
   const driver = await startChromedriver(chromedriverPath);
   children.push(driver.process);
-  process.exit(await runWdio(driver.port));
+  process.exit(await runWdio(driver.port, resolved.wdioArgs));
 }
 
 /** Real Obsidian windows take the focus from the user, so a run gets its own invisible display. */
@@ -177,7 +199,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function runWdio(port: number): Promise<number> {
+function runWdio(port: number, wdioArgs: string[]): Promise<number> {
   return new Promise((resolve) => {
     const args = [
       ...(nodeSupportsUseEnvProxy() ? ["--use-env-proxy"] : []),
@@ -185,7 +207,7 @@ function runWdio(port: number): Promise<number> {
       wdioBin,
       "run",
       wdioConfig,
-      ...process.argv.slice(2),
+      ...wdioArgs,
     ];
     const child = spawn(process.execPath, args, {
       env: {

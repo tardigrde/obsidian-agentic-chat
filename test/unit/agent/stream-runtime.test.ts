@@ -157,10 +157,70 @@ describe("AgentStreamRuntime", () => {
   }
 
   it("retries a 503 that comes before any text, but never after visible text (no duplicate text, no second bill)", async () => {
-    expect((await attemptsFor(false)).calls).toBe(3);
+    expect((await attemptsFor(false)).calls).toBe(4);
     const afterText = await attemptsFor(true);
     expect(afterText.calls).toBe(1);
     expect(afterText.text).toBe("Half an ans");
+  });
+
+  /** Every attempt fails with this error; the waits are measured on a fake clock. */
+  async function failing(errorMessage: string, options: { headers?: Record<string, string>; stopAfterMs?: number } = {}) {
+    const startedAt: number[] = [];
+    const stop = new AbortController();
+    const streamSimpleFn: StreamSimpleFn = (model, _context, streamOptions) => {
+      startedAt.push(Date.now());
+      const inner = stream();
+      void Promise.resolve(options.headers && streamOptions?.onResponse?.({ status: 503, headers: options.headers }, model)).then(() =>
+        inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage } as never));
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: last } = await withFakeClock(async () => {
+      if (options.stopAfterMs) setTimeout(() => stop.abort(), options.stopAfterMs);
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", signal: stop.signal });
+      for await (const _event of outer) void _event;
+      return await outer.result();
+    });
+    const waits = startedAt.slice(1).map((at, index) => (at - (startedAt[index] ?? 0)) / 1000);
+    return { waits, last };
+  }
+
+  it("waits about 2, 5 and 10 s while the provider is busy", async () => {
+    const busy = [
+      "503: Service Unavailable",
+      "429: Too Many Requests",
+      "This model is currently experiencing high demand. Please use Provisioned Throughput.",
+      "The engine is overloaded",
+      "No capacity left for this model",
+    ];
+    for (const error of busy) {
+      const { waits } = await failing(error);
+      expect(waits, error).toHaveLength(3);
+      for (const [index, wanted] of [2, 5, 10].entries()) {
+        expect(waits[index], error).toBeGreaterThanOrEqual(wanted * 0.75);
+        expect(waits[index], error).toBeLessThanOrEqual(wanted * 1.25);
+      }
+    }
+  });
+
+  it.each(["Connection error.: fetch failed", "500: Internal Server Error", "429: You exceeded your current quota (insufficient_quota)"])(
+    "keeps the two short waits for another error: %s",
+    async (error) => {
+      const { waits } = await failing(error);
+      expect(waits).toHaveLength(2);
+      expect(waits[0]).toBeLessThanOrEqual(0.625);
+      expect(waits[1]).toBeLessThanOrEqual(1.25);
+    },
+  );
+
+  it.each([["1", 1], ["30", 30]])("waits as long as the busy provider's Retry-After says: %s s", async (header, seconds) => {
+    expect((await failing("503: Service Unavailable", { headers: { "retry-after": header } })).waits).toEqual([seconds, seconds, seconds]);
+  });
+
+  it("ends a long wait when the user presses Stop", async () => {
+    const { waits, last } = await failing("503: Service Unavailable", { stopAfterMs: 500 });
+    expect(waits).toEqual([]);
+    expect(last.stopReason).toBe("aborted");
   });
 
   it("says it is retrying, with the attempt and the reason, and clears that when the answer starts", async () => {
@@ -184,7 +244,7 @@ describe("AgentStreamRuntime", () => {
       const outer = await runtime.buildStreamFn({ reportRetries: true })(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
       for await (const event of outer) void event;
     });
-    expect(notices).toEqual(["Server error (503), retry 1 of 2", "Server error (503), retry 2 of 2", undefined]);
+    expect(notices).toEqual(["Server error (503), retry 1 of 3", "Server error (503), retry 2 of 3", undefined]);
   });
 
   it("says nothing about the retries of a request that is not the chat's own turn", async () => {
@@ -202,7 +262,7 @@ describe("AgentStreamRuntime", () => {
       for await (const _event of outer) void _event;
     });
     expect(notices).toEqual([]);
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
   });
 
   // The SDK reports its own timeout as an abort. Nobody pressed Stop, so it is retried (#575 L3).

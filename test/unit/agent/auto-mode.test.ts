@@ -196,4 +196,26 @@ describe("Auto mode: what the model sees", () => {
       expect(buildAutoState([{ user: "go" }, { tool: "x", args }], { tool: "y", args })).toHaveProperty("state");
     }
   });
+
+  it("hides earlier set_properties values and blocks same-path retries after denial", () => {
+    const shown = state([{ user: "update frontmatter" }, { tool: "set_properties", args: { path: "Notes/A.md", properties: { secret: "TOP-SECRET-VAL" } }, result: "ok" }]);
+    expect(shown).not.toContain("TOP-SECRET-VAL");
+    expect(shown).toContain("Notes/A.md");
+    const denied: AutoStep = { tool: "write", args: { path: "Notes/Plan.md", content: "v1" }, denied: true };
+    expect(buildAutoState([{ user: "go" }, denied], { tool: "write", args: { path: "Notes/Plan.md", content: "v2" } })).toEqual({ skip: "denied" });
+    expect(buildAutoState([{ user: "go" }, denied], { tool: "write", args: { path: "Notes/Other.md", content: "v2" } })).toHaveProperty("state");
+  });
+
+  it("replaces NFD-decomposed Unicode emails with the same stand-in as NFC", () => {
+    const shown = state([{ user: "mail cafe\u0301@example.com and caf\u00e9@example.com" }]);
+    expect(shown).not.toContain("example.com");
+    expect(shown).toContain("mail <email 1> and <email 1>");
+  });
+
+  it("does not treat unresolved local_graph links as vault file names", () => {
+    const graph = ["Inbound (1):", "  Notes/A.md", "Outbound (0):", "  (none)", "Unresolved (1):", "  Client.Secret"].join("\n");
+    const shown = state([{ user: "check links" }, { tool: "vault_inspect", args: { action: "local_graph", path: "Notes/B.md" }, result: graph }]);
+    expect(shown).toContain("Notes/A.md");
+    expect(shown).not.toContain("Client.Secret");
+  });
 });

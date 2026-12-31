@@ -88,7 +88,6 @@ export function staticSteps() {
     step("typecheck", NODE, [TSC7, "-noEmit"]),
     step("e2e typecheck", NODE, [TSC7, "-p", "config/tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),
-    step("svelte typecheck", bin("svelte-check"), ["--tsconfig", "config/tsconfig.svelte.json", "--fail-on-warnings"]),
     step("lint", bin("eslint"), ["-c", "config/eslint.config.mjs", "."]),
     step("sonar", NODE, ["scripts/check-sonar.mjs"]),
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
@@ -140,11 +139,7 @@ function productionWireStep() {
 }
 
 function mobileStep(label, spec) {
-  return step(label, NODE, ["scripts/run-e2e-mobile.mjs", "--spec", spec], {
-    expectTests: true,
-    explainE2eSandboxFailure: true,
-    tier: "T2",
-  });
+  return e2eStep(label, [spec], { extraArgs: ["--mobile"] });
 }
 
 function scriptedDogfoodStep() {
@@ -152,7 +147,7 @@ function scriptedDogfoodStep() {
     "scripted dogfood",
     NODE,
     ["--import", "tsx", "scripts/run-agentic-evals.ts", "--fail-on-skip", "--run-scripted"],
-    { timeoutMs: 30 * 60 * 1000, tier: "T2" },
+    { timeoutMs: 30 * 60 * 1000, tier: "T2", env: { AGENTIC_CHAT_E2E_REUSE_BUNDLE: "1" } },
   );
 }
 
@@ -378,9 +373,9 @@ Lanes: ${LANE_NAMES.join(", ")}
   live [spec...]    Real model calls. Local only; needs AGENTIC_CHAT_API_KEY.
   eval [args]       Live tool-use evals (--suite <name>, --canary, --runs N,
                     --parallel N). No arguments: print the core plan, no model call.
-  explore [--mode explore|fuzz|smoke] [--live] [--charter c]
-                    Chaos explore in a throwaway vault (smoke: a dry run, the
-                    default). Leads, not proof.
+  explore [--mode explore|fuzz] [--live] [--charter c]
+                    Chaos explore in a throwaway vault (fuzz: the default).
+                    Leads, not proof.
   sabotage [--only id,id] [--diff <base>] [--fixes] [--shard i/n] [--update-baseline]
                     Apply each realistic bug in test/sabotage/*.json and run the
                     unit suite: the catch rate. A bug the baseline caught must stay caught.

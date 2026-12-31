@@ -465,6 +465,27 @@ describe("agentic-chat mobile viewport", function () {
     expect(gap.room).toBeLessThanOrEqual(40);
   });
 
+  it("adds no keyboard room in Obsidian 1.16's own sidebar page", async function () {
+    // There Obsidian pads the view above the keyboard itself. CI has no such page,
+    // so the classes and a measured overlap stand in for it.
+    const room = await browser.execute(() => {
+      const view = document.querySelector<HTMLElement>('.workspace-drawer [data-ac="view"]');
+      const composer = view?.querySelector<HTMLElement>('[data-ac="composer-card"]')?.parentElement;
+      if (!view || !composer) return null;
+      const classes = ["is-sidebar-web-view", "has-native-chrome"].filter((name) => !document.body.classList.contains(name));
+      const before = view.style.getPropertyValue("--ac-keyboard-overlap");
+      view.style.setProperty("--ac-keyboard-overlap", "300px");
+      const old = Number.parseFloat(getComputedStyle(composer).paddingBottom);
+      document.body.classList.add(...classes);
+      const native = Number.parseFloat(getComputedStyle(composer).paddingBottom);
+      document.body.classList.remove(...classes);
+      view.style.setProperty("--ac-keyboard-overlap", before);
+      return { old, native };
+    });
+    expect(room?.old).toBeGreaterThanOrEqual(300);
+    expect(room?.native).toBeLessThanOrEqual(24);
+  });
+
   it("keeps the settings tab UI usable at phone width", async function () {
     await openAgenticChatSettings();
     await selectSettingsTab("Models");
@@ -479,7 +500,7 @@ describe("agentic-chat mobile viewport", function () {
       return still;
     }, { timeout: 5_000, interval: 150, timeoutMsg: "the Models settings page did not stop moving" });
     const outside = await browser.execute(() => {
-      const names = ["Default profile", "Edit profile", "Profile name", "Manage profile"];
+      const names = ["Default profile", "Profile", "Name", "Copy or delete"];
       const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-tabbody .setting-item"));
       return names.flatMap((name) => {
         const controls = rows.find((row) => row.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === name)?.querySelectorAll<HTMLElement>("button, select, input");
@@ -898,28 +919,32 @@ describe("agentic-chat mobile viewport", function () {
         plugin.settings.provider = enabled ? "openrouter" : "openai-compatible";
         plugin.settings.experiments = enabled ? { "auto-mode": true } : {};
         await plugin.saveSettings();
+        const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { startNewConversation?: () => Promise<void> };
+        await view?.startNewConversation?.();
       }, on);
-      await browser.executeObsidianCommand("agentic-chat:new-conversation");
     };
     await setup(true);
-    await $('[data-ac="mode-toggle"]').click();
-    await expectUserSees(".menu .menu-item:nth-of-type(2)");
-    await expectWithinWindow([".menu"]);
-    mkdirSync("logs/e2e-auto-mode", { recursive: true });
-    await browser.saveScreenshot("logs/e2e-auto-mode/phone-menu.png");
-    await browser.execute(() => {
-      const items = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item"));
-      items.find((item) => item.textContent?.trim() === "Auto")?.click();
-    });
-    await expectUserSees(".modal .mod-cta");
-    await expectWithinWindow([".modal", ".modal ul"]);
-    await browser.saveScreenshot("logs/e2e-auto-mode/phone-dialog.png");
-    await $(".modal .mod-cta").click();
-    await browser.waitUntil(async () => (await $('[data-ac="mode-toggle"]').getAttribute("aria-label")) === "Permission mode: Auto", {
-      timeout: 5_000,
-      timeoutMsg: "the phone did not switch to Auto",
-    });
-    await setup(false);
+    try {
+      await $('[data-ac="mode-toggle"]').click();
+      await expectUserSees(".menu .menu-item:nth-of-type(2)");
+      await expectWithinWindow([".menu"]);
+      mkdirSync("logs/e2e-auto-mode", { recursive: true });
+      await browser.saveScreenshot("logs/e2e-auto-mode/phone-menu.png");
+      await browser.execute(() => {
+        const items = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item"));
+        items.find((item) => item.textContent?.trim() === "Auto")?.click();
+      });
+      await expectUserSees(".modal .mod-cta");
+      await expectWithinWindow([".modal", ".modal ul"]);
+      await browser.saveScreenshot("logs/e2e-auto-mode/phone-dialog.png");
+      await $(".modal .mod-cta").click();
+      await browser.waitUntil(async () => (await $('[data-ac="mode-toggle"]').getAttribute("aria-label")) === "Permission mode: Auto", {
+        timeout: 5_000,
+        timeoutMsg: "the phone did not switch to Auto",
+      });
+    } finally {
+      await setup(false);
+    }
   });
 
   it("keeps the tab rename input at 16px on a phone so iOS does not zoom", async function () {

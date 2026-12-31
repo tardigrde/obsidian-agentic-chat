@@ -46,7 +46,6 @@ type DriverResult = {
   caps: ChaosCaps;
   explorer?: ExplorerOutcome["explorer"];
   plugin?: ExplorerOutcome["plugin"];
-  metrics?: ExplorerOutcome["metrics"];
 };
 
 /** Generic answers for a dry replay: the plugin side stays scripted and free. */
@@ -315,7 +314,6 @@ describe("chaos monkey live driver", function () {
     result.tokens = outcome.tokens;
     result.explorer = outcome.explorer;
     result.plugin = outcome.plugin;
-    result.metrics = outcome.metrics;
     result.stopReason = outcome.stopReason;
     expect(result.steps.length).toBeGreaterThan(0);
   });

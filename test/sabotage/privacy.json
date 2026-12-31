@@ -86,7 +86,7 @@
     "claim": "CMD-18",
     "bug": "the diagnostics tool sends the path and the query of an MCP server URL, where servers put keys",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "url: hostOnly(server.url),",
+    "old": "url: sanitize.scrub(hostOnly(server.url)),",
     "new": "url: server.url,"
   },
   {
@@ -112,8 +112,8 @@
     "fix": "review of e6ca15b (#821)",
     "bug": "the diagnostics report names a plugin whose name is an ignored path",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "name: plugin.builtin ? plugin.name : visible(plugin.name),",
-    "new": "name: plugin.name,"
+    "old": "const name = plugin.builtin ? plugin.name : sanitize.name(plugin.name);",
+    "new": "const name = plugin.name;"
   },
   {
     "id": "DIAG-server-key-kept",
@@ -139,8 +139,8 @@
     "fix": "#837",
     "bug": "An ignored name passes after an encoded separator.",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "plain(name).split(/:\\s+/).concat(plain(name)).some((part) => options.isIgnored(part))",
-    "new": "name.split(\": \").some((part) => options.isIgnored(plain(part)))"
+    "old": "const ignored = parts.some((part) => options.isIgnored(part) || options.isIgnored(collapseRelativeSegments(part)));",
+    "new": "const ignored = name.split(\": \").some((part) => options.isIgnored(plain(part)));"
   },
   {
     "id": "PRIVACY-doctor-signin-address",
@@ -148,7 +148,43 @@
     "fix": "#837",
     "bug": "A key in the sign-in server's address is not cut from names.",
     "path": "src/agent/doctor-for-model.ts",
-    "old": "[server.url, server.oauth?.authorizationServer]",
-    "new": "[server.url]"
+    "old": "const addresses = [server.url, server.oauth?.authorizationServer].flatMap((address) => (address ? addressTexts(address) : []));",
+    "new": "const addresses = [server.url].flatMap((address) => (address ? addressTexts(address) : []));"
+  },
+  {
+    "id": "PRIVACY-doctor-hidden-plugin-servers",
+    "claim": "CMD-18",
+    "fix": "#872",
+    "bug": "MCP servers bundled by an ignored plugin leak into the model diagnostics report.",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "    .filter((server) => !hiddenServerIds.has(server.serverId))",
+    "new": ""
+  },
+  {
+    "id": "PRIVACY-doctor-credential-harvest",
+    "claim": "CMD-18",
+    "fix": "#872",
+    "bug": "Digitless credentials in server headers or URL query params survive model diagnostics redaction.",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "  const serverCredentials = allServers.flatMap((server) => credentialValuesFromServer(server));",
+    "new": "  const serverCredentials: string[] = [];"
+  },
+  {
+    "id": "PRIVACY-doctor-unknown-manifest-fallback",
+    "claim": "CMD-18",
+    "fix": "#872",
+    "bug": "Unrecognized plugin manifest report text passes raw to the model instead of failing closed.",
+    "path": "src/agent/doctor-plugin-report.ts",
+    "old": "  return item.severity === \"error\"\n    ? \"a configuration error prevented part of this plugin from loading.\"\n    : \"a configuration warning was reported.\";",
+    "new": "  return message;"
+  },
+  {
+    "id": "PRIVACY-doctor-key-in-host",
+    "claim": "CMD-18",
+    "fix": "#872",
+    "bug": "a stored key in the host name of an MCP server goes to the model provider",
+    "path": "src/agent/doctor-for-model.ts",
+    "old": "url: sanitize.scrub(hostOnly(server.url)),",
+    "new": "url: hostOnly(server.url),"
   }
 ]

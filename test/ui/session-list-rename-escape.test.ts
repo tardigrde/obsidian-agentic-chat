@@ -73,6 +73,29 @@ it("Escape that cancels an IME candidate keeps the rename field and the window",
   pressEscape({ isComposing: true });
   expect(windowOpen()).toBe(true);
   expect(field()?.value).toBe("Typed name");
+
+  // IME boundary events with keyCode 229 must not commit Enter or cancel Escape.
+  const imeEsc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  Object.defineProperty(imeEsc, "keyCode", { value: 229 });
+  (document.activeElement ?? document.body).dispatchEvent(imeEsc);
+  expect(windowOpen()).toBe(true);
+  expect(field()?.value).toBe("Typed name");
+
+  const imeEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(imeEnter, "keyCode", { value: 229 });
+  field()!.dispatchEvent(imeEnter);
+  expect(field()?.value).toBe("Typed name");
+  expect(rename).not.toHaveBeenCalled();
+});
+
+it("pops the rename keymap scope only once when committing a rename and closing the modal", async () => {
+  const popSpy = vi.spyOn(keymap, "popScope");
+  field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await settle();
+  modal.close();
+  expect(rename).toHaveBeenCalledTimes(1);
+  expect(popSpy).toHaveBeenCalledTimes(1);
+  popSpy.mockRestore();
 });
 
 it("closing the window during a rename gives Escape back to Obsidian", () => {

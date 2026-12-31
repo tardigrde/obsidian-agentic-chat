@@ -9,21 +9,29 @@ import {
 import type { AgenticChatHost } from "./plugin-host";
 import { createMcpServerState } from "./mcp/settings";
 import { reconcileMovedMcpServers } from "./mcp/server-state";
-import { apiFormatFromBaseUrl } from "./llm/models";
+import { apiFormatFromBaseUrl, type ProviderId } from "./llm/models";
 import { packageFolder, type LoadedPlugin } from "./plugins/loader";
-import { normalizeWrite } from "./settings-engine";
+import { clearPreservedSetting, normalizeWrite } from "./settings-engine";
 import { secretInputDef } from "./settings-definition-kit";
 import { McpSettingsSection } from "./settings-mcp-section";
 import { agentDefinitions, approvalDefinitions, experimentalDefinitions, notificationDefinitions } from "./settings-tab-agent";
 import { EXPERIMENTS } from "./experiments";
 import type { SettingsTabHost } from "./settings-tab-host";
-import { defaultProfileId, editProfileSetup, hasProfile, isProfileSetupKey, settingsForProfile } from "./profile-settings";
+import {
+  defaultProfileId,
+  hasProfile,
+  resolveProfile,
+  updateProfile,
+  type ProfilePatch,
+} from "./profile-settings";
+import { isProfileSetupKey, profilePatchForSetupKey, readProfileSetupField } from "./profile-setup-keys";
 import { modelsDefinitions } from "./settings-tab-models";
 import { pluginDefinitions } from "./settings-tab-plugins";
 import { ignoredFileDefinitions } from "./settings-tab-ignored-files";
 import { observabilityDefinitions, webDefinitions } from "./settings-tab-web";
 import { settingsField, type AgenticChatSettings } from "./settings-schema";
 import { sameUrlOrigin } from "./utils/url";
+import { showNotice } from "./ui/notifications";
 import { SETTINGS_TABS, type SettingsSectionId, type SettingsTabId } from "./settings-tabs";
 
 export {
@@ -64,8 +72,10 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         this.shownProfile = id;
         this.redraw();
       },
-      editProfile: async (edit, id = this.editedProfileId()) => {
-        await this.plugin.settingsStore.update((settings) => editProfileSetup(settings, id, edit));
+      updateProfile: async (patch, id = this.editedProfileId()) => {
+        const keyRemoved = patch.baseUrl !== undefined && patch.apiKey === "" && Boolean(resolveProfile(this.plugin.settings, id)?.apiKey);
+        await this.plugin.settingsStore.update((settings) => updateProfile(settings, id, patch));
+        if (keyRemoved) showNotice("The API key was removed, because it belongs to the previous server. Enter the key of the new server.", 10_000);
       },
       redraw: () => this.redraw(),
       refresh: () => this.refresh(),
@@ -82,7 +92,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   private readonly host: SettingsTabHost;
-  /** The profile picked under "Edit profile"; empty or gone means the default one. */
+  /** The profile picked under "Manage profiles"; empty or gone means the default one. */
   private shownProfile = "";
 
   private editedProfileId(): string {
@@ -122,12 +132,45 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   /** A provider key (server, key, model) reads and writes the profile being edited; every other key is global. */
   getControlValue(key: string): unknown {
     const settings = this.plugin.settings;
-    let value: unknown = isProfileSetupKey(key) ? settingsForProfile(settings, this.editedProfileId()) : settings;
+    if (isProfileSetupKey(key)) return readProfileSetupField(settings, this.editedProfileId(), key);
+    let value: unknown = settings;
     for (const part of key.split(".")) {
       if (!value || typeof value !== "object") return undefined;
       value = (value as Record<string, unknown>)[part];
     }
     return value;
+  }
+
+  private async setProfileControlValue(
+    key: string,
+    previous: unknown,
+    next: unknown,
+    clearUrlCredentials: boolean,
+    bound: { provider: ProviderId; patch: ProfilePatch },
+  ): Promise<{ formatSwitched: boolean; keyCleared: boolean; credentialsCleared: boolean }> {
+    const patch = { ...bound.patch };
+    if (clearUrlCredentials) patch.baseUrlCredentials = "";
+    const editedId = this.editedProfileId();
+    const current = resolveProfile(this.plugin.settings, editedId);
+    const targetId = current?.provider === bound.provider ? editedId : bound.provider;
+    const targetProfile = targetId === editedId ? current : resolveProfile(this.plugin.settings, targetId);
+    const credentialsCleared = clearUrlCredentials && Boolean(targetProfile?.baseUrlCredentials);
+    let formatSwitched = false;
+    let keyCleared = false;
+    if (key === "openaiCompatibleBaseUrl" && typeof next === "string") {
+      // An API key belongs to its server: switching to another origin clears it so the next request never sends it there.
+      if (typeof previous === "string" && previous.trim() !== "" && !sameUrlOrigin(previous, next) && targetProfile?.apiKey) {
+        patch.apiKey = "";
+        keyCleared = true;
+      }
+      const format = apiFormatFromBaseUrl(next);
+      if (format && format !== targetProfile?.apiFormat) {
+        patch.apiFormat = format;
+        formatSwitched = true;
+      }
+    }
+    await this.host.updateProfile(patch, targetId);
+    return { formatSwitched, keyCleared, credentialsCleared };
   }
 
   /**
@@ -150,24 +193,28 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     // dropdown shows the switch. Only a real switch redraws, so typing the
     // rest of a URL never rebuilds the tab under the cursor.
     let formatSwitched = false;
-    const write = (settings: AgenticChatSettings): void => {
-      this.writeControlValue(settings, key, next);
-      // Stored URL credentials belong to one server: a new server forgets them (RW-13).
-      if (credentialsKey && typeof previous === "string" && typeof next === "string" && !sameUrlOrigin(previous, next)) {
-        this.writeControlValue(settings, credentialsKey, "");
-      }
-      if (key !== "openaiCompatibleBaseUrl") return;
-      const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
-      if (format && format !== settings.openaiCompatibleApiFormat) {
-        settings.openaiCompatibleApiFormat = format;
-        formatSwitched = true;
-      }
-    };
-    if (isProfileSetupKey(key)) await this.host.editProfile(write);
-    else await this.plugin.settingsStore.update(write);
+    let keyCleared = false;
+    let credentialsCleared = false;
+    // Stored URL credentials belong to one server: a new server forgets them (RW-13).
+    let clearUrlCredentials = false;
+    if (credentialsKey && typeof previous === "string" && typeof next === "string" && !sameUrlOrigin(previous, next)) {
+      clearUrlCredentials = true;
+    }
+    const bound = profilePatchForSetupKey(key, next);
+    if (bound) {
+      ({ formatSwitched, keyCleared, credentialsCleared } = await this.setProfileControlValue(key, previous, next, clearUrlCredentials, bound));
+    } else {
+      await this.plugin.settingsStore.update((settings) => {
+        this.writeControlValue(settings, key, next);
+        if (clearUrlCredentials && credentialsKey) {
+          credentialsCleared = Boolean(this.getControlValue(credentialsKey));
+          this.writeControlValue(settings, credentialsKey, "");
+        }
+      });
+    }
     // A field marked `redraw` shows or hides rows; a proxy URL save moves its
     // user:pass@ to secret storage and shows the "credentials are stored" note (#471).
-    if (formatSwitched || ("redraw" in field && field.redraw)) this.redraw();
+    if (formatSwitched || keyCleared || credentialsCleared || ("redraw" in field && field.redraw)) this.redraw();
   }
 
   /** The vault config folder for checks that need it (ignored paths). Absent in a bare test harness. */
@@ -185,6 +232,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       target = next as Record<string, unknown>;
     }
     target[parts[parts.length - 1]] = value;
+    clearPreservedSetting(settings, parts);
   }
 
   private sectionDefinition(

@@ -37,8 +37,8 @@ const verdict = wf.jobs.verdict;
 
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const SETUP_NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
-// tardigrde/opencode-pr-review v1.6.0: git ls-remote https://github.com/tardigrde/opencode-pr-review refs/tags/v1.6.0
-const ACTION = "tardigrde/opencode-pr-review@447bcd71079baa245b09a43a8a3c6cebbf6fcc88";
+// tardigrde/opencode-pr-review v1.6.1: git ls-remote https://github.com/tardigrde/opencode-pr-review refs/tags/v1.6.1
+const ACTION = "tardigrde/opencode-pr-review@b73cd92569f6dfdb4db1df3fd1e46c698956c67c";
 
 const MANUAL = "(github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor)";
 const AFTER_CI =

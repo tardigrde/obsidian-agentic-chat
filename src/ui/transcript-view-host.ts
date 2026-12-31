@@ -8,6 +8,8 @@ export interface TranscriptViewHost {
   /** Owns the markdown rendered into assistant bubbles. */
   readonly component: Component;
   renderEmptyState(): void;
+  /** Draw the queued messages below a rebuilt chat. */
+  renderQueue?(): void;
   beginEdit(index: number, text: string, el: HTMLElement): void;
   retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;

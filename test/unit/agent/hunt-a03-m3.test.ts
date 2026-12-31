@@ -95,6 +95,9 @@ class FakeActivation implements AgentSessionActivationRuntime {
   detachAgent(): void {
     this.currentAgent = null;
   }
+  async leaveAgent(): Promise<void> {
+    this.detachAgent();
+  }
   async activate(messages: AgentMessage[]): Promise<void> {
     this.currentAgent = { state: { messages, isStreaming: false } } as Agent;
   }

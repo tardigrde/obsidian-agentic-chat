@@ -53,7 +53,7 @@ function responsesReasoningRejected(config: ModelConfig, baseUrl?: string): bool
       normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses"),
       config.openaiCompatibleBaseUrlCredentials,
     );
-  return rejectedFields(config.provider, root, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN);
+  return rejectedFields(config.provider, root, config.modelId, "openai-responses", config.profileId).has(RESPONSES_REASONING_TOKEN);
 }
 
 function completionsReasoningEffortRejected(config: ModelConfig): boolean {
@@ -62,7 +62,7 @@ function completionsReasoningEffortRejected(config: ModelConfig): boolean {
     normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "chat-completions"),
     config.openaiCompatibleBaseUrlCredentials,
   );
-  return rejectedFields(config.provider, root, config.modelId, "openai-completions").has("reasoning_effort");
+  return rejectedFields(config.provider, root, config.modelId, "openai-completions", config.profileId).has("reasoning_effort");
 }
 
 export function thinkingChoices(config: ModelConfig): ThinkingChoice[] {
@@ -414,7 +414,7 @@ function buildProviderModel(config: ModelConfig, choice: ThinkingChoice): AgentM
     };
     return model;
   }
-  const rejected = rejectedFields(config.provider, baseUrl, config.modelId, "openai-completions");
+  const rejected = rejectedFields(config.provider, baseUrl, config.modelId, "openai-completions", config.profileId);
   return {
     ...shared,
     api: "openai-completions",

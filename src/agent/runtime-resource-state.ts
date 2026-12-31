@@ -125,6 +125,7 @@ export class AgentRuntimeResourceState {
       plugins,
       this.options.plugins?.hasRetainedImportBackup?.() === true,
       signal,
+      this.options.getSettings,
     );
     // Reloads can overlap: an older one that ends last must not bring back what it read before a change.
     if (reload < this.reloadShown) return this.resources;

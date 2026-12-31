@@ -16,6 +16,7 @@ export class SettingsStore {
   constructor(
     initial: AgenticChatSettings,
     private readonly persist: (settings: AgenticChatSettings) => Promise<void>,
+    private readonly onSaveRequested?: (settings: AgenticChatSettings) => void,
   ) {
     this.current = initial;
   }
@@ -24,9 +25,10 @@ export class SettingsStore {
     return this.current;
   }
 
-  /** Swap the live object after a load or heal. Does not save or notify. */
-  replace(settings: AgenticChatSettings): void {
+  /** Swap the live object after a load or heal. Pass `{ notify: true }` for external reloads. */
+  replace(settings: AgenticChatSettings, options?: { notify?: boolean }): void {
     this.current = settings;
+    if (options?.notify) this.notify();
   }
 
   /** Subscribe to successful saves. Returns an unsubscribe function. */
@@ -50,6 +52,7 @@ export class SettingsStore {
 
   /** Persist the current settings and notify listeners after a successful save. */
   save(): Promise<void> {
+    this.onSaveRequested?.(this.current);
     const run = this.writes.then(() => this.persist(this.current));
     this.writes = run.then(
       () => undefined,

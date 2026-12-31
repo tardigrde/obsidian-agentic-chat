@@ -61,7 +61,8 @@ import {
 } from "./service-listeners";
 import { AgentStreamRuntime } from "./stream-runtime";
 import { AgentLoopGuard, DISABLED_LOOP_GUARD } from "./loop-guard";
-import { buildStopNoticeMessage, type StopNoticeModel } from "./stop-notice";
+import { emitStopNotice } from "./stop-notice";
+import { trackUntilSettled } from "../utils/async";
 import { AgentRuntimeResourceState } from "./runtime-resource-state";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
@@ -280,6 +281,7 @@ export class AgentService {
       checkCall: createAutoCheck({
         app: this.app, getSettings: this.getSettings, getProfileId: () => this.chatModel.activeContext().modelConfig.profileId ?? this.getActiveProfile().id,
         getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(),
+        getInputVersion: () => this.steering.getInputVersion(), isPreparingInput: () => this.steering.isPreparingInput(),
         recordCost: (usd) => this.recordSpend(usd), isCapped: () => spendCapBlockReason(this.spendCapInput()) !== undefined, onUnreachable: () => this.streamNotices.autoUnreachable(),
       }),
       getTools: () => this.agent?.state.tools ?? [],
@@ -293,15 +295,16 @@ export class AgentService {
       recordCheckpoint: (input) => this.actionAudit.recordCheckpoint(input),
       recordFileCheckpoint: (checkpoint) => this.fileCheckpoints.record(checkpoint),
       subagentRegistry: this.subagents.registry,
-      isPathIgnored: Object.assign((path: string) => this.runtimeResources.isPathIgnored(path), {
-        isProtected: (path: string) => this.runtimeResources.isPathProtected(path),
-      }),
+      isPathIgnored: Object.assign((path: string) => this.runtimeResources.isPathIgnored(path), { isProtected: (path: string) => this.runtimeResources.isPathProtected(path) }),
+      getInputVersion: () => this.steering.getInputVersion(),
+      isPreparingInput: () => this.steering.isPreparingInput(),
     });
     this.conversation = new AgentConversation({
       sessionManager,
       getDefaults: () => newSessionDefaults(this.getSettings()),
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
+      onChatClosing: () => this.capStop.markClosing(), onTurnStuck: () => this.promptTurns.abandon(),
       sessionEvents: this.sessionEvents,
       sessionState: this.sessionState,
       toolCalls: {
@@ -351,6 +354,7 @@ export class AgentService {
     this.sessionActions = new AgentSessionActions({
       sessions: this.conversation,
       activation: this.conversation,
+      isTurnInFlight: () => this.promptTurns.isInFlight() || this.isStreaming(),
       notifyChange: () => this.notifyChange(),
       afterDelete: () => cleanupArtifactsAfterDelete(this.artifactStore),
     });
@@ -640,6 +644,7 @@ export class AgentService {
   async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: (waitingReports?: number) => void): Promise<void> {
     const trimmed = prompt.trim();
     if (!trimmed) return;
+    this.steering.noteUserInput();
     const attached = images && images.length > 0 ? images : undefined;
     this.noticePriceUnknownCaps();
     await this.runPrompt((agent, waiting) => {
@@ -681,14 +686,22 @@ export class AgentService {
     this.setError(SESSION_CHANGED_MESSAGE);
   }
 
-  /**
-   * Deliver text into the active turn. pi drains its steering queue after the
-   * current model turn, or the run ends and takeUndeliveredSteers returns it.
-   * When the agent is idle, the same call sends the text as a normal prompt.
-   */
-  async steerPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: (waitingReports?: number) => void): Promise<void> {
+  /** Note that the user submitted text before async send/steer prep settles. */
+  noteUserInput(): void { this.steering.noteUserInput(); }
+
+  /** Mark user send/steer text as preparing so Auto never approves a tool call ahead of it. */
+  beginPreparingUserInput(): () => void { return this.steering.beginPreparingInput(); }
+
+  /** Deliver text into the active turn, or start a normal prompt when idle. */
+  async steerPrompt(
+    prompt: string,
+    images?: ImageContent[],
+    expectedSessionToken?: number,
+    onAccepted?: (waitingReports?: number, acceptedKind?: "send" | "steer") => void,
+  ): Promise<void> {
     const text = normalizeSteeringText(prompt);
     if (!text) return;
+    this.steering.noteUserInput();
     await this.initialize();
     if (expectedSessionToken !== undefined && this.getSessionToken() !== expectedSessionToken) {
       this.reportSessionChanged();
@@ -701,11 +714,11 @@ export class AgentService {
         // A send now would hit the "turn is already starting" guard and the text would be lost.
         this.reports.resume();
         this.heldSteers.push({ message, text });
-        onAccepted?.();
+        onAccepted?.(0, "steer");
         this.notifyChange();
         return;
       }
-      await this.sendPrompt(text, images, expectedSessionToken, onAccepted);
+      await this.sendPrompt(text, images, expectedSessionToken, (waitingReports) => onAccepted?.(waitingReports, "send"));
       return;
     }
 
@@ -718,7 +731,7 @@ export class AgentService {
     this.resetTurnGuards();
     for (const report of waiting) agent.steer(report);
     agent.steer(message);
-    onAccepted?.();
+    onAccepted?.(0, "steer");
     this.notifyChange();
   }
 
@@ -746,14 +759,14 @@ export class AgentService {
     return this.runtimeResources.isPathIgnored(path);
   }
 
-  async invokeSkill(name: string, args?: string): Promise<void> {
-    return this.runCommandPlan(resolveSkillCommand(this.runtimeResources.current, name, args));
+  async invokeSkill(name: string, args?: string, expectedSessionToken?: number): Promise<void> {
+    return this.runCommandPlan(resolveSkillCommand(this.runtimeResources.current, name, args), expectedSessionToken);
   }
 
   /** User-driven dispatch: ask the model to delegate a task to a named subagent. */
-  async invokeAgent(name: string, task: string): Promise<void> {
+  async invokeAgent(name: string, task: string, expectedSessionToken?: number): Promise<void> {
     const denied = isToolDenied(SUBAGENT_TOOL_NAME, this.getMode(), this.getSettings());
-    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task, denied));
+    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task, denied), expectedSessionToken);
   }
 
   /**
@@ -763,13 +776,13 @@ export class AgentService {
    * each surfaces as a diff through the approval gate. `write` is used only to
    * create the file when none exists.
    */
-  async invokeInit(instructions?: string): Promise<void> {
-    return this.runCommandPlan(resolveInitCommand(instructions));
+  async invokeInit(instructions?: string, expectedSessionToken?: number): Promise<void> {
+    return this.runCommandPlan(resolveInitCommand(instructions), expectedSessionToken);
   }
 
   /** Persist a user-authored standing instruction through the normal tool/approval path. */
-  async invokeInstruction(instruction: string): Promise<void> {
-    return this.runCommandPlan(resolveInstructionCommand(instruction));
+  async invokeInstruction(instruction: string, expectedSessionToken?: number): Promise<void> {
+    return this.runCommandPlan(resolveInstructionCommand(instruction), expectedSessionToken);
   }
 
   /** User-triggered compaction, optionally guided by instructions after `/compact`. */
@@ -780,6 +793,7 @@ export class AgentService {
       this.setError(message);
       return { compacted: false, message };
     }
+    this.chatModel.applyConfigurationIfIdle();
     return this.manualCompaction.run(customInstructions);
   }
 
@@ -841,18 +855,15 @@ export class AgentService {
    * resend an edited prompt as a fresh branch. Resolves with the session token
    * of the rewound conversation.
    */
-  async truncateMessages(index: number): Promise<number> {
+  async truncateMessages(index: number, expectedToken?: number): Promise<number> {
+    const token = await this.sessionActions.truncateMessages(index, expectedToken);
     this.resetTurnGuards();
-    return this.sessionActions.truncateMessages(index);
+    return token;
   }
 
   /** Remember a stopped-child record until it lands, so dispose can wait for it. */
   private trackStopRecord(record: Promise<void>): void {
-    this.pendingStopRecords.add(record);
-    void record.then(
-      () => this.pendingStopRecords.delete(record),
-      () => this.pendingStopRecords.delete(record),
-    );
+    trackUntilSettled(this.pendingStopRecords, record);
   }
 
   /**
@@ -930,16 +941,10 @@ export class AgentService {
     // A call that ended without executing must not leave its write preview (SON-5).
     if (event.type === "tool_execution_end") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);
     if (event.type === "agent_end") this.queuedMessages = [];
-    if (event.type === "agent_start") this.capStop.reset();
-    if (event.type === "turn_start") this.capStop.noteTurnStart();
-    if (event.type === "message_end") {
-      this.queuedMessages = this.queuedMessages.filter(({ message }) => message !== event.message);
-      this.capStop.noteMessageEnd(event.message);
-      this.capStop.stripAbortError(event.message);
-    }
-    // Dispatch results and child reports carry their usage now: drop the live count.
-    if (event.type === "message_end") settleMessageUsage(event, this.sessionState);
-    // Every assistant message counts once in the all-conversations ledger, as it ends.
+    if (event.type === "message_end") this.queuedMessages = this.queuedMessages.filter(({ message }) => message !== event.message);
+    this.capStop.noteEvent(event);
+    // Money counts once, as the message ends, also when its session write fails: the provider was paid.
+    settleMessageUsage(event, this.sessionState);
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
       if (hasUnknownUsage(event.message)) this.noticePriceUnknownCaps(true);
@@ -947,17 +952,20 @@ export class AgentService {
     this.observability.handleAgentEvent(event);
     await handleAgentRuntimeEvent(event, {
       recordMessageEnd: (message) => this.sessionEvents.recordMessageEnd(message),
+      // A report counts as delivered only once it is on disk.
+      onMessagePersisted: (message) => this.reports.markDelivered(message),
       recordAgentEnd: async (messages) => {
         // Persist the run first so a guard-message failure can never drop the
         // transcript; the guard note is appended after, never injected mid-context.
-        await this.sessionEvents.recordAgentEnd(messages);
+        const recovered = await this.sessionEvents.recordAgentEnd(this.capStop.withClosingReply(messages));
         try {
           await this.emitTurnGuardMessage();
         } catch {
           // UI/persist for the synthetic note is best-effort — the run above won.
         }
+        return recovered;
       },
-      recordAuditEvent: (agentEvent) => this.actionAudit.recordAgentEvent(agentEvent),
+      recordAuditEvent: (agentEvent) => this.actionAudit.recordAgentEvent(agentEvent, this.capStop.endedBy(agentEvent)),
       enforceSpendCap: () => this.enforceSpendCap(),
       setError: (error) => this.sessionState.setError(error),
       emitEvent: (agentEvent) => this.listeners.emitEvent(agentEvent),
@@ -965,11 +973,9 @@ export class AgentService {
       refreshActiveSessionInfo: () => this.conversation.refreshInfoIfActive(),
       notifyChange: () => this.notifyChange(),
     });
-    // The report is in the transcript now: close its waiting entry so a later
-    // load (even after compaction folds the report) never delivers it twice.
-    // The delivery runtime binds the done marker to the report's session file.
-    if (event.type === "message_end") await this.reports.markDelivered(event.message);
   }
+
+  recordCostAlert(costUsd: number, alertUsd: number): void { void this.actionAudit.recordCostAlert(costUsd, alertUsd).catch(() => undefined); } // best effort, like the notice
 
   private recordSpend(usd: number): void { recordSpendUsd(this.getSettings(), this.persistSettings, usd); }
 
@@ -989,7 +995,7 @@ export class AgentService {
     if (!reason) return;
     // Children spend model tokens: they stop at once.
     if (childrenRunning) this.subagents.registry.abortAll("Stopped by the spend cap");
-    if (this.capStop.announceOnce()) this.sessionState.setErrorMessage(reason);
+    if (this.capStop.announceOnce(reason)) this.sessionState.setErrorMessage(reason);
     if (!agent?.state.isStreaming) return;
     // Tools cost no model tokens: let the running tools of this reply finish and
     // stop at the next model call. Their `toolResult` message ends call this again.
@@ -998,24 +1004,11 @@ export class AgentService {
     this.steering.stop(agent);
   }
 
-  /**
-   * When the loop guard fired, append the plain-text
-   * explanation at the end of the transcript (JSONL + chat bubble) plus a
-   * transient Notice. The message is transcript-only: the parent agent's
-   * `convertToLlm` drops it, so the model never reads text it did not write
-   * (#283). Runs once per fire; the guard clears its notice on the next prompt.
-   */
+  /** Runs once per fire of the loop guard; the guard clears its notice on the next prompt. */
   private async emitTurnGuardMessage(): Promise<void> {
     const text = this.loopGuard.noticeText;
     if (!text) return;
-    const message = buildStopNoticeMessage(text, this.agent?.state.model as StopNoticeModel | undefined);
-    // Keep it in the live transcript so the UI and replay match; toLlmMessages
-    // filters it out of every model request.
-    this.agent?.state.messages.push(message);
-    await this.sessionEvents.recordMessageEnd(message);
-    this.listeners.emitEvent({ type: "message_start", message });
-    this.listeners.emitEvent({ type: "message_end", message });
-    tryShowNotice(text); // The chat bubble above already carries the note.
+    await emitStopNotice(text, this.agent, (message) => this.sessionEvents.recordMessageEnd(message), (event) => this.listeners.emitEvent(event));
   }
 
   private effectiveObservabilityProxySettings(): ProxySettings {
@@ -1032,7 +1025,7 @@ export class AgentService {
     this.loopGuard.reset();
   }
 
-  private async runCommandPlan(plan: AgentCommandPlan): Promise<void> {
+  private async runCommandPlan(plan: AgentCommandPlan, expectedSessionToken?: number): Promise<void> {
     if (plan.type === "error") {
       this.setError(plan.message);
       return;
@@ -1042,7 +1035,7 @@ export class AgentService {
     await this.runPrompt((agent, waiting) => {
       this.reports.resume();
       return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);
-    });
+    }, expectedSessionToken);
   }
 
   private setError(message: string): void {

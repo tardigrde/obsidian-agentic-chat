@@ -133,14 +133,11 @@ describe("agentic-chat composer paths", function () {
     await waitForCall("queue held");
 
     await sendWithButton("queued draft before edit");
-    await browser.waitUntil(
-      async () => (await $('[data-ac="send"]').getAttribute("data-ac-state")) === "update",
-      { timeout: 5_000, timeoutMsg: "send button did not switch to update mode" },
-    );
-
+    await (await $('[data-ac="queued-edit"]')).click();
     const input = await $('[data-ac="composer-input"]');
-    await input.setValue("queued draft after edit");
-    expect(await input.getValue()).toBe("queued draft after edit");
+    expect(await input.getValue()).toBe("queued draft before edit");
+    await sendWithButton("queued draft after edit");
+    await expect($('[data-ac="queued-message"]')).toHaveText(expect.stringContaining("queued draft after edit"));
 
     await releaseScriptedTurns(true);
 
@@ -158,8 +155,7 @@ describe("agentic-chat composer paths", function () {
     await sendWithButton("stop start prompt");
     await waitForCall("stop held");
 
-    // Arm the Queue action first, then stop. The held draft must not auto-send.
-    // With text in the composer the round button is Queue (U4), so Escape stops.
+    // Queue a message first, then stop with Escape. It must not auto-send.
     await sendWithButton("replacement after stop");
     await (await $('[data-ac="composer-input"]')).click();
     await browser.keys(["Escape"]);
@@ -172,7 +168,7 @@ describe("agentic-chat composer paths", function () {
     expect(await input.getValue()).toBe("replacement after stop");
     await browser.waitUntil(
       async () => (await $('[data-ac="send"]').getAttribute("data-ac-state")) === "send",
-      { timeout: 5_000, timeoutMsg: "stop did not disarm the queued draft" },
+      { timeout: 5_000, timeoutMsg: "the round button did not go back to Send after the stop" },
     );
 
     await $('[data-ac="send"]').click();
@@ -338,8 +334,11 @@ describe("agentic-chat composer paths", function () {
         await input.setValue(draft);
         await $('[data-ac="send"]').click();
         await expectUserSees('[data-ac="stop"]');
-        // Not accepted yet: no outgoing bubble while preparation holds.
-        expect(await transcriptText()).not.toContain(draft);
+        // Not accepted yet: the bubble already shows, and Stop or Escape takes it back.
+        await browser.waitUntil(async () => (await transcriptText()).includes(draft), {
+          timeout: 5_000,
+          timeoutMsg: "the sent message did not show while the turn prepared",
+        });
         if (action === "Stop button") {
           await $('[data-ac="stop"]').click();
         } else {

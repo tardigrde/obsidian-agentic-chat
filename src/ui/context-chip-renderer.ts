@@ -5,7 +5,6 @@ import {
   isTextContextAttachment,
   type ContextAttachment,
 } from "./context-attachments";
-import { truncateText } from "./format";
 import { isImagePath } from "./image-attachments";
 import { acHook } from "./test-hooks";
 
@@ -81,32 +80,4 @@ function renderPrivateNoteChip(parent: HTMLElement, path: string): void {
   chip.createSpan({ cls: "agentic-chat-chip-label", text: contextAttachmentLabel(path) });
   chip.createSpan({ cls: "agentic-chat-chip-tag", text: "🔒 private, not sent" });
   chip.setAttr("title", "This note matches your private rules (Settings, Ignored files). Nothing from it goes to the model.");
-}
-
-/** A prompt queued while the agent is busy; preview + cancel affordance. */
-export function renderPendingQueueChip(
-  parent: HTMLElement,
-  state: { text: string },
-  callbacks: { cancel: () => void },
-): void {
-  const chip = parent.createDiv({ cls: ["agentic-chat-chip", "is-pending"] });
-  const icon = chip.createSpan({ cls: "agentic-chat-chip-icon" });
-  setIcon(icon, "timer");
-  chip.createSpan({ cls: "agentic-chat-chip-tag", text: "queued" });
-  chip.createSpan({ cls: "agentic-chat-chip-text", text: truncateText(state.text, 80) });
-  chip.setAttr(
-    "title",
-    "Sends when the agent finishes. Remove to cancel — the draft stays in the composer.",
-  );
-  const remove = chip.createSpan({
-    cls: "agentic-chat-chip-remove",
-    attr: { role: "button", tabindex: "0", "aria-label": "Cancel queued prompt" },
-  });
-  setIcon(remove, "x");
-  remove.addEventListener("click", callbacks.cancel);
-  remove.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    callbacks.cancel();
-  });
 }

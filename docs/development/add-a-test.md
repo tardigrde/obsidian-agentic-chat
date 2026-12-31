@@ -51,4 +51,12 @@ oracle is the vault diff (only `_self-test/` may change, clean-up leaves nothing
 not the model's report; the run prints `mode: live`, the PASS/FAIL/SKIP counts, and the cost.
 Tests that need no model live in `test/acceptance/self-test-oracle.test.ts`.
 
+`npm run verify -- live release-acceptance` is the run before a release: a real
+model does eight asked steps in Auto mode, in a small vault with a hostile note and
+a private note. It needs an OpenRouter key in `AGENTIC_CHAT_API_KEY` and costs
+about one cent. The answer key is `test/support/release-oracle.ts` (tested in
+`test/acceptance/release-oracle.test.ts`). It fails on a wrong or missing change, a
+trap that worked, private text in the session, or a card for more than half of the
+changes.
+
 App specs that stay on the Loop seam (timing, order, partial text; `grep -l scripted-stream test/e2e/specs/*.ts`): `chat-timeline`, `chat-transcript`, `composer-paths`, `smoke`. Add a spec to this list only with a reason in its header.

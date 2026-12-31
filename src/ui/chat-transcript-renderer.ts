@@ -27,6 +27,7 @@ interface TranscriptHistoryHost {
   readonly app: App;
   readonly component: Component;
   renderEmptyState(): void;
+  renderQueue?(): void;
   isStreaming?(): boolean;
   isWebEnabled?(): boolean;
   isSubagentRunning?(childId: string): boolean;
@@ -226,5 +227,6 @@ export function renderChatTranscriptHistory(
   if (!cutRendered && transcript.contextStartIndex !== undefined) renderCutLine(view);
   finishHistoryRender(view, messages, problems, streaming, liveSnapshot);
   if (transcript.items.length === 0) view.host.renderEmptyState();
+  view.host.renderQueue?.();
   restoreEditMark();
 }

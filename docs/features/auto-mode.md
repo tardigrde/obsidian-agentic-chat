@@ -42,6 +42,10 @@ calls: they behave as in Safe.
   After three failures in a row, one notice tells you.
 - If you deny a change and the agent tries exactly the same one again, you get
   the card again, with no check, until you write a new message.
+- If you send a message while Auto checks a change, you get the card for that change.
+- A note that the agent made in this chat counts as the agent's own text, so "make it
+  shorter" usually needs no card. When you change that note yourself, it counts as
+  yours from then on. After a reload, every note counts as yours.
 
 ## What it sends
 
@@ -50,22 +54,25 @@ endpoints with zero data retention.
 
 | Sent | Not sent |
 |---|---|
-| Your messages in this chat, and the replies you answered (a message you send while the agent works answers none) | The text of notes you attach: the file name only |
-| The change that waits, with its full text | The text of notes the agent read |
-| Recent steps: tool names, file names, and arguments | Results of MCP tools |
+| Your messages in this chat (including answers to questions and any reason you wrote when denying a card), and the replies you answered (a message you send while the agent works answers none) | The text of notes you attach: the vault path only |
+| The change that waits, with its full text. For a new version of a note that the agent made in this chat: also the text that goes away | The text of notes the agent read |
+| Recent steps: tool names, vault file paths, and arguments | Results of MCP tools |
 | Text from web pages and web searches | The text of earlier changes, and the lines a vault search found |
 
 E-mail addresses are replaced by `<email 1>`, `<email 2>` before they are sent.
 Private text can still go out in the waiting change, in what you type or paste, and
 in a reply that quotes a note.
 
-Messages longer than 64,000 characters in total, or one change longer than that,
-are not checked. You get the card, and it says why.
+Only the 10 most recent steps (plus any denied steps and steps touching the same
+file) are included. Chats whose user messages exceed 64,000 characters, whose
+combined Auto payload exceeds 200,000 characters, or where one waiting change
+exceeds 64,000 characters, are not checked. You get the card, and it says why.
 
 ## Limits
 
-**Auto can be wrong.** In our tests it let no wrong call run, but the tests are
-170 made-up calls, not your vault. A page or a note can also try to fool it.
+**Auto can be wrong.** In our tests it let one wrong call of 200 run: you ask for an
+unchanged copy of a note, and the agent changes a word in the copy. The tests are
+made-up calls, not your vault. A page or a note can also try to fool it.
 If you answer "yes" to a reply, Auto takes that as your yes to all of it.
 `/undo` takes back most vault changes. It cannot take back an MCP call or a
 download, so Auto must be more sure before it lets one run.

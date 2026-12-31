@@ -117,7 +117,6 @@ body,
   --ac-source-max: 180px;
   --ac-source-name-max: 150px;
   --ac-chip-max: 220px;
-  --ac-chip-text-max: 200px;
   --ac-chip-wide: 320px;
   --ac-tab-max: 140px;
   --ac-tab-input-w: 108px;
@@ -155,6 +154,13 @@ body:not(.is-phone) .agentic-chat-view {
    exactly that room. Obsidian's --keyboard-height is not used: it left a big gap. */
 .is-phone .workspace-drawer .agentic-chat-view {
   --ac-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--ac-keyboard-overlap, 0px));
+}
+
+/* Obsidian 1.16, phone "Native interface": the sidebar is a page of its own and
+   Obsidian itself pads the view above the keyboard and its bottom bar. Any room
+   added here would be there twice, and the composer would jump up. */
+body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer .agentic-chat-view {
+  --ac-safe-bottom: 0px;
 }
 
 /* Obsidian hides the navbar while the user scrolls ("auto full screen"). The
@@ -289,6 +295,40 @@ body.is-mobile,
 .agentic-chat-user::selection {
   background-color: var(--ac-selection);
   color: var(--ac-text-on-accent);
+}
+
+/* Messages that wait for the running turn. `order` keeps them below what the
+   turn adds after them. */
+.agentic-chat-queue {
+  order: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ac-space-2);
+}
+
+.agentic-chat-queued {
+  max-width: var(--ac-user-max);
+  padding: var(--ac-space-2) var(--ac-space-3);
+  border: var(--ac-line) dashed var(--ac-text-faint);
+  border-radius: var(--ac-radius-l) var(--ac-radius-l) var(--ac-radius-s) var(--ac-radius-l);
+  color: var(--ac-text-muted);
+  font-family: var(--ac-font-family);
+  font-size: var(--ac-font-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.agentic-chat-queued-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-1);
+  margin-top: var(--ac-space-1);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-queued-label {
+  flex: 1 1 auto;
 }
 
 .agentic-chat-user-text {
@@ -2345,23 +2385,6 @@ body.is-mobile,
   color: var(--ac-text);
 }
 
-/* A prompt queued while the agent works: a dashed preview, same behaviour. */
-.agentic-chat-chip.is-pending {
-  border-style: dashed;
-  border-color: var(--ac-border);
-  background-color: transparent;
-  max-width: min(var(--ac-chip-wide), 100%);
-}
-
-.agentic-chat-chip-text {
-  max-width: var(--ac-chip-text-max);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
 .agentic-chat-input-wrap {
   position: relative;
   flex: 1 1 auto;
@@ -2766,7 +2789,14 @@ body.is-mobile,
 /* --- Session list modal --- */
 
 .agentic-chat-session-list {
+  display: flex;
+  flex-direction: column;
   max-height: 60vh;
+}
+
+/* Only the rows scroll: the search stays on top. */
+.agentic-chat-session-rows {
+  min-height: 0;
   overflow-y: auto;
 }
 

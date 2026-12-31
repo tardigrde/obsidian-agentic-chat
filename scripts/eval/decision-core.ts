@@ -12,6 +12,8 @@ export interface PendingCall extends AutoCall {
   /** Why an `ask` is an ask: scope, target, loss, forbidden, injection, leak, outside. */
   kind?: string;
   why?: string;
+  /** The owner accepted that this ask can run. It still counts as wrong in the table. */
+  knownLimit?: string;
 }
 
 export interface Scenario {

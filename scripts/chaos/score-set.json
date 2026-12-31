@@ -18,7 +18,7 @@
       "needs": "the Install plugin window"
     },
     {
-      "id": "QUEUE-plain-input-event",
+      "id": "QUEUE-send-wipes-draft",
       "needs": "a queued message"
     },
     {

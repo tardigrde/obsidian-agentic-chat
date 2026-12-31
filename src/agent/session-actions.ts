@@ -49,6 +49,7 @@ export interface AgentSessionActivationRuntime {
   readonly currentAgent: Agent | null;
   prepareResources(): Promise<void>;
   detachAgent(): void;
+  leaveAgent(): Promise<void>;
   activate(messages: AgentMessage[], options?: ActivateSessionOptions): Promise<void>;
   /** Put a transcript the session file already holds on a fresh agent. */
   installTranscript(messages: AgentMessage[]): unknown;
@@ -76,6 +77,7 @@ export class CompactionNotLiveError extends Error {
 export interface AgentSessionActionsOptions {
   sessions: AgentSessionActionsRuntime;
   activation: AgentSessionActivationRuntime;
+  isTurnInFlight?: () => boolean;
   notifyChange: () => void;
   afterDelete?: () => void | Promise<void>;
 }
@@ -164,10 +166,9 @@ export class AgentSessionActions {
       await this.options.activation.prepareResources();
       // Commit only after the resource reload succeeds. A failed reload leaves
       // the old session live, so its token must stay valid for queued prompts.
+      // Leave the old agent before the session pointer moves: its message_end/agent_end belong in the old file.
+      await this.options.activation.leaveAgent();
       this.commitSessionChange();
-      // Stop the old agent before the session pointer moves, so a late
-      // message_end/agent_end cannot land in the new file.
-      this.options.activation.detachAgent();
       setPhase("loading");
       let messages: AgentMessage[];
       try {
@@ -196,7 +197,7 @@ export class AgentSessionActions {
       // Reload before detaching: a failed reload must leave the previous agent
       // and its session-local state intact.
       await this.options.activation.prepareResources();
-      this.options.activation.detachAgent();
+      await this.options.activation.leaveAgent();
       setPhase("loading");
       let messages: AgentMessage[];
       let skippedLines: number | undefined;
@@ -335,17 +336,20 @@ export class AgentSessionActions {
    * the session token of the rewound conversation, so the caller can bind its
    * resend to it.
    */
-  async truncateMessages(index: number): Promise<number> {
+  async truncateMessages(index: number, expectedToken?: number): Promise<number> {
     // Captured at click time: a queued swap or a concurrent rewrite must fail
     // this rewind instead of applying it to a different transcript.
+    if (expectedToken !== undefined && expectedToken !== this.getSessionToken()) throw new Error("The session changed before the transcript could be rewound.");
     const { expectedPath, expectedGeneration } = this.getBinding();
     const stale = (): boolean => this.options.sessions.activePath !== expectedPath || this.options.sessions.generation !== expectedGeneration;
+    const busy = (): boolean => (this.options.isTurnInFlight?.() ?? false) || (this.options.activation.currentAgent?.state.isStreaming ?? false);
     return this.sessionSwaps.enqueue(async (setPhase) => {
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
-      const agent = this.options.activation.currentAgent;
-      if (!agent || agent.state.isStreaming) return this.getSessionToken();
+      if (!this.options.activation.currentAgent) return this.getSessionToken();
+      if (busy()) throw new Error("Wait for the current turn to finish before editing a message.");
       await this.options.activation.prepareResources();
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
+      if (busy()) throw new Error("Wait for the current turn to finish before editing a message.");
       const committed = this.commitSessionChange();
       setPhase("loading");
       const snapshot = await this.options.sessions.rewindMessages(index, { expectedPath, expectedGeneration: committed });

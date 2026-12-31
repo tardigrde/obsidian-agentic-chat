@@ -295,6 +295,8 @@ type KeyHandler = (event: KeyboardEvent) => boolean | void;
 export class Scope {
   private readonly handlers: Array<{ modifiers: string[]; key: string | null; handler: KeyHandler }> = [];
 
+  constructor(private readonly parent?: Scope) {}
+
   register(modifiers: string[] | null, key: string | null, handler: KeyHandler): unknown {
     const entry = { modifiers: modifiers ?? [], key, handler };
     this.handlers.push(entry);
@@ -310,7 +312,7 @@ export class Scope {
       if ((["Mod", "Shift", "Alt"] as const).some((name) => wanted.has(name) !== modifiers[name])) continue;
       if (entry.handler(event) === false) return true;
     }
-    return false;
+    return this.parent?.handle(event) ?? false;
   }
 }
 

@@ -136,7 +136,7 @@ function decideScriptRun(state: DecisionState): Decision {
 function decideDispatch(call: CallFacts, state: DecisionState): Decision {
   const action = (call.args as { action?: unknown } | null | undefined)?.action;
   if (action === "status" || action === "stop") return { kind: "allow", audit: "none", labeled: false };
-  const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, state.mode, state.settings);
+  const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, state.mode, state.settings, { args: call.args });
   if (decision.policy === "deny") return block(decision.reason ?? SUBAGENT_DENIED_REASON, "policy", "denied");
   if (decision.policy === "ask") {
     if (chatGrantCovers(state.chatGrants, SUBAGENT_TOOL_NAME, call.args)) {

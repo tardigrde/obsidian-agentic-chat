@@ -7,6 +7,8 @@ import { MAX_TABS, type ChatTabs } from "./chat-tabs";
 export interface ViewTabState {
   openTabs: string[];
   activeTab: number;
+  /** Texts queued in a tab, by its conversation path: they come back in the composer, not sent. */
+  queued?: Record<string, string[]>;
 }
 
 /** The stored tabs, cut to `max` unique paths; undefined when the state holds none. */
@@ -19,7 +21,17 @@ export function parseViewTabState(state: unknown, max: number): ViewTabState | u
   const active = typeof activeTab === "number" && Number.isInteger(activeTab) ? activeTab : 0;
   const unique = [...new Set(paths)].slice(0, max);
   // The active tab by its path, so a dropped duplicate cannot shift it.
-  return { openTabs: unique, activeTab: Math.max(0, unique.indexOf(paths[active] ?? "")) };
+  const queued = parseQueued((state as { queued?: unknown }).queued, unique);
+  return { openTabs: unique, activeTab: Math.max(0, unique.indexOf(paths[active] ?? "")), ...(queued ? { queued } : {}) };
+}
+
+function parseQueued(value: unknown, paths: readonly string[]): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const entries = Object.entries(value).flatMap(([path, texts]) => {
+    const kept = Array.isArray(texts) ? texts.filter((text): text is string => typeof text === "string" && text.trim().length > 0) : [];
+    return paths.includes(path) && kept.length > 0 ? [[path, kept] as const] : [];
+  });
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 export interface SavedTabsDeps {
@@ -38,6 +50,7 @@ export class SavedTabs {
    */
   private phase: "unread" | ViewTabState | "live" = "unread";
   private saved = "";
+  private generation = 0;
 
   constructor(private readonly deps: SavedTabsDeps) {}
 
@@ -50,14 +63,22 @@ export class SavedTabs {
     return typeof this.phase === "object";
   }
 
+  /** Clear restore state when the view closes so a reopened leaf can restore cleanly. */
+  reset(): void {
+    this.generation += 1;
+    this.phase = "unread";
+    this.saved = "";
+  }
+
   async load(state: unknown): Promise<void> {
     if (this.phase === "live") return;
+    const generation = this.generation;
     const stored = parseViewTabState(state, MAX_TABS);
     if (stored) this.phase = stored;
     try {
       if (stored) await this.deps.restore(stored);
     } finally {
-      this.phase = "live";
+      if (this.generation === generation) this.phase = "live";
     }
   }
 
@@ -77,6 +98,12 @@ export class SavedTabs {
     const paths = kept.map((tab) => tab.service.getSessionInfo()?.path ?? "");
     const active = all[tabs.activeIndexValue]?.service.getSessionInfo()?.path ?? "";
     const openTabs = paths.filter((path) => path.length > 0);
-    return { openTabs, activeTab: Math.max(0, openTabs.indexOf(active)) };
+    const queued = Object.fromEntries(
+      kept.flatMap((tab) => {
+        const path = tab.service.getSessionInfo()?.path;
+        return path && tab.state.queued.length > 0 ? [[path, tab.state.queued.map((message) => message.text)]] : [];
+      }),
+    );
+    return { openTabs, activeTab: Math.max(0, openTabs.indexOf(active)), ...(Object.keys(queued).length > 0 ? { queued } : {}) };
   }
 }

@@ -4,7 +4,7 @@ import { controlDef, fieldControl, fieldNumberRow, headingRow, row } from "./set
 import type { AgenticChatSettings } from "./settings-schema";
 import { TOOL_CATALOG } from "./tools/tool-catalog";
 import type { SettingsTabHost } from "./settings-tab-host";
-import { EXPERIMENTS, experimentIssueUrl, isExperimentStoredOn, type Availability, type ExperimentDefinition, type ExperimentId, type ExperimentSettings } from "./experiments";
+import { EXPERIMENTS, experimentIssueUrl, isExperimentStoredOn, setExperimentEnabled, type Availability, type ExperimentDefinition, type ExperimentId, type ExperimentSettings } from "./experiments";
 import { experimentAvailability, isExperimentOn } from "./experiments-availability";
 
 export interface PerToolApprovalRow {
@@ -145,7 +145,7 @@ export function experimentalDefinitions(
             .setValue(status.available && isExperimentStoredOn(settings, experiment.id))
             .setDisabled(!status.available)
             .onChange(async (value) => {
-              settings.experiments[experiment.id] = value;
+              setExperimentEnabled(settings, experiment.id, value);
               await host.save();
               // The approval section has a row for each tool of an experiment that is on.
               host.redraw();

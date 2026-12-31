@@ -1,4 +1,9 @@
-import { NO_API_KEY_PLACEHOLDER } from "./constants";
+import { NO_API_KEY_PLACEHOLDER, THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+  type OpenAICompatibleApiFormat,
+} from "./llm/model-urls";
 import { modelBaseUrl, type ModelConfig, type ProfiledModel, type ProviderId, PROVIDERS } from "./llm/models";
 import {
   cleanProfileName,
@@ -9,14 +14,18 @@ import {
   type ModelProfile,
   type StartingProfileEntry,
 } from "./profiles";
-import { activeModelConfig, activeModelId, apiKeyForProvider, PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
+import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
+import { clearPreservedSetting } from "./settings-engine";
+import { isPrivateNetworkUrl } from "./utils/host-policy";
 import { isRecord } from "./utils/records";
 import { splitUrlUserinfo, trimTrailingChar } from "./utils/url";
 
 /**
- * Reading and editing model profiles (#673). Code that needs "the settings" of
- * one chat asks for {@link settingsForProfile}: the same settings object with
- * that profile's setup in the flat provider keys.
+ * Reading and editing model profiles (#673). Callers read a unified
+ * {@link ResolvedProfile} via {@link resolveProfile} and write through
+ * {@link updateProfile} rather than building synthetic `AgenticChatSettings`
+ * copies. Starting profiles stay backed by the 1.x flat provider keys; custom
+ * profiles live in `settings.profiles[id]`.
  */
 
 export interface ProfileSummary {
@@ -25,6 +34,27 @@ export interface ProfileSummary {
   provider: ProviderId;
   isDefault: boolean;
 }
+
+/** Unified read model for any starting or custom model profile. */
+export interface ResolvedProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly provider: ProviderId;
+  readonly isStarting: boolean;
+  readonly isDefault: boolean;
+  readonly baseUrl: string;
+  readonly baseUrlCredentials: string;
+  readonly apiFormat: OpenAICompatibleApiFormat;
+  readonly apiKey: string;
+  readonly model: string;
+  readonly contextWindow: number;
+  readonly thinkingLevel: ThinkingChoice;
+}
+
+/** Fields editable on any profile through {@link updateProfile}. */
+export type ProfilePatch = Partial<
+  Pick<ModelProfile, "baseUrl" | "baseUrlCredentials" | "apiFormat" | "apiKey" | "model" | "contextWindow" | "thinkingLevel">
+>;
 
 function startingEntry(settings: AgenticChatSettings, id: ProviderId): StartingProfileEntry {
   const entry = Object.prototype.hasOwnProperty.call(settings.profiles, id) ? settings.profiles[id] : undefined;
@@ -75,46 +105,112 @@ export function listProfiles(settings: AgenticChatSettings): ProfileSummary[] {
   }));
 }
 
+function startingThinkingLevel(settings: AgenticChatSettings, id: ProviderId): ThinkingChoice | undefined {
+  const level = startingEntry(settings, id).thinkingLevel;
+  return THINKING_CHOICE_ORDER.find((candidate) => candidate === level);
+}
+
+function startingProfileFields(settings: AgenticChatSettings, id: ProviderId): Omit<ResolvedProfile, "id" | "name" | "provider" | "isStarting" | "isDefault" | "thinkingLevel"> {
+  if (id === "openrouter") {
+    return {
+      baseUrl: "",
+      baseUrlCredentials: "",
+      apiFormat: "chat-completions",
+      apiKey: settings.openrouterApiKey,
+      model: settings.openrouterModel,
+      contextWindow: 0,
+    };
+  }
+  if (id === "ollama") {
+    return {
+      baseUrl: settings.ollamaBaseUrl,
+      baseUrlCredentials: settings.ollamaBaseUrlCredentials,
+      apiFormat: "chat-completions",
+      apiKey: "",
+      model: settings.ollamaModel,
+      contextWindow: 0,
+    };
+  }
+  return {
+    baseUrl: settings.openaiCompatibleBaseUrl,
+    baseUrlCredentials: settings.openaiCompatibleBaseUrlCredentials,
+    apiFormat: settings.openaiCompatibleApiFormat,
+    apiKey: settings.openaiCompatibleApiKey,
+    model: settings.openaiCompatibleModel,
+    contextWindow: settings.openaiCompatibleContextWindow,
+  };
+}
+
 /**
- * The settings as one profile sees them: a copy whose flat provider keys hold
- * that profile's setup. Undefined when the profile does not exist. Read-only:
- * a write to the copy is lost.
+ * Resolve one profile into a unified read model. Undefined when the profile
+ * does not exist. Untouched starting profiles inherit flat `thinkingLevel`.
  */
-export function settingsForProfile(settings: AgenticChatSettings, id: string): AgenticChatSettings | undefined {
+export function resolveProfile(settings: AgenticChatSettings, id: string): ResolvedProfile | undefined {
   if (!hasProfile(settings, id)) return undefined;
-  if (isStartingProfileId(id)) return { ...settings, provider: id };
+  const isDefault = id === defaultProfileId(settings);
+  if (isStartingProfileId(id)) {
+    return {
+      id,
+      name: profileName(settings, id) ?? PROVIDER_LABELS[id],
+      provider: id,
+      isStarting: true,
+      isDefault,
+      ...startingProfileFields(settings, id),
+      thinkingLevel: startingThinkingLevel(settings, id) ?? settings.thinkingLevel,
+    };
+  }
   const profile = customProfile(settings, id);
   if (!profile) return undefined;
-  const view: AgenticChatSettings = { ...settings, provider: profile.provider, thinkingLevel: profile.thinkingLevel };
-  if (profile.provider === "openrouter") {
-    view.openrouterApiKey = profile.apiKey;
-    view.openrouterModel = profile.model;
-  } else if (profile.provider === "ollama") {
-    view.ollamaBaseUrl = profile.baseUrl;
-    view.ollamaBaseUrlCredentials = profile.baseUrlCredentials;
-    view.ollamaModel = profile.model;
-  } else {
-    view.openaiCompatibleBaseUrl = profile.baseUrl;
-    view.openaiCompatibleBaseUrlCredentials = profile.baseUrlCredentials;
-    view.openaiCompatibleApiFormat = profile.apiFormat;
-    view.openaiCompatibleApiKey = profile.apiKey;
-    view.openaiCompatibleModel = profile.model;
-    view.openaiCompatibleContextWindow = profile.contextWindow;
-  }
-  return view;
+  return {
+    id,
+    name: profile.name,
+    provider: profile.provider,
+    isStarting: false,
+    isDefault,
+    baseUrl: profile.baseUrl,
+    baseUrlCredentials: profile.baseUrlCredentials,
+    apiFormat: profile.apiFormat,
+    apiKey: profile.apiKey,
+    model: profile.model,
+    contextWindow: profile.contextWindow,
+    thinkingLevel: profile.thinkingLevel,
+  };
 }
 
 /** The model config of a profile, for its own model or another one. */
 export function profileModelConfig(settings: AgenticChatSettings, id: string, modelId?: string): ModelConfig | undefined {
-  const view = settingsForProfile(settings, id);
-  if (!view) return undefined;
-  return { ...activeModelConfig(view), profileId: id, modelId: modelId ?? activeModelId(view) };
+  const profile = resolveProfile(settings, id);
+  if (!profile) return undefined;
+  return {
+    profileId: id,
+    provider: profile.provider,
+    modelId: modelId ?? profile.model,
+    privacy: settings.privacy,
+    ollamaBaseUrl: (profile.provider === "ollama" ? profile.baseUrl : settings.ollamaBaseUrl) || DEFAULT_OLLAMA_BASE_URL,
+    ollamaBaseUrlCredentials: profile.provider === "ollama" ? profile.baseUrlCredentials : settings.ollamaBaseUrlCredentials,
+    openaiCompatibleBaseUrl:
+      (profile.provider === "openai-compatible" ? profile.baseUrl : settings.openaiCompatibleBaseUrl) ||
+      DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleBaseUrlCredentials:
+      profile.provider === "openai-compatible" ? profile.baseUrlCredentials : settings.openaiCompatibleBaseUrlCredentials,
+    openaiCompatibleApiFormat:
+      profile.provider === "openai-compatible" ? profile.apiFormat : settings.openaiCompatibleApiFormat,
+    openaiCompatibleContextWindow:
+      profile.provider === "openai-compatible" ? profile.contextWindow : settings.openaiCompatibleContextWindow,
+  };
 }
 
 /** A profile's own key, or undefined when it has none (or does not exist). */
 export function apiKeyForProfile(settings: AgenticChatSettings, id: string): string | undefined {
-  const view = settingsForProfile(settings, id);
-  return view && apiKeyForProvider(view, view.provider);
+  const profile = resolveProfile(settings, id);
+  if (!profile) return undefined;
+  if (profile.provider === "ollama") return "ollama";
+  if (profile.provider === "openai-compatible") {
+    const key = profile.apiKey.trim();
+    if (key) return key;
+    return isPrivateNetworkUrl(profile.baseUrl) ? NO_API_KEY_PLACEHOLDER : undefined;
+  }
+  return profile.apiKey.trim() || undefined;
 }
 
 /**
@@ -154,14 +250,15 @@ function plainBaseUrl(url: string): string {
 }
 
 /**
- * The key for a background question to a gateway: of the profile that asks, or
- * else of any profile with exactly that base URL, a real key first.
+ * The key for a background question to a gateway: when `profileId` is given,
+ * only that profile's own key (never another profile's key on the same URL);
+ * otherwise any profile with that exact base URL, a real key first.
  */
 export function apiKeyForGateway(settings: AgenticChatSettings, provider: ProviderId, baseUrl: string, profileId?: string): string | undefined {
   // Ollama is asked at its root, and streams through `<root>/v1`.
   const target = plainBaseUrl(provider === "ollama" ? `${trimTrailingChar(baseUrl, "/").replace(/\/v1$/i, "")}/v1` : baseUrl);
   let keyless: string | undefined;
-  for (const id of [...(profileId ? [profileId] : []), ...profileIds(settings)]) {
+  for (const id of profileId ? [profileId] : profileIds(settings)) {
     const config = profileModelConfig(settings, id);
     if (config?.provider !== provider || plainBaseUrl(modelBaseUrl(config)) !== target) continue;
     const key = apiKeyForProfile(settings, id);
@@ -225,74 +322,76 @@ export function addProfile(settings: AgenticChatSettings, provider: ProviderId):
 
 /** Copy a profile. Its key and URL credentials are not copied (owner decision, #673). */
 export function duplicateProfile(settings: AgenticChatSettings, sourceId: string): string | undefined {
-  const source = settingsForProfile(settings, sourceId);
+  const source = resolveProfile(settings, sourceId);
   if (!source) return undefined;
-  const name = `${profileName(settings, sourceId) ?? "Profile"} copy`;
+  const name = `${source.name || "Profile"} copy`;
   const id = addProfile(settings, source.provider);
   const copy = settings.profiles[id] as ModelProfile;
-  const baseUrls: Record<ProviderId, string> = { openrouter: "", ollama: source.ollamaBaseUrl, "openai-compatible": source.openaiCompatibleBaseUrl };
-  const baseUrl = splitUrlUserinfo(baseUrls[source.provider]).url;
+  const baseUrl = source.provider === "openrouter" ? "" : splitUrlUserinfo(source.baseUrl).url;
   settings.profiles[id] = {
     ...copy,
     name: freeName(settings, name),
     baseUrl,
-    apiFormat: source.openaiCompatibleApiFormat,
-    model: activeModelId(source),
-    contextWindow: source.provider === "openai-compatible" ? source.openaiCompatibleContextWindow : 0,
+    apiFormat: source.provider === "openai-compatible" ? source.apiFormat : settings.openaiCompatibleApiFormat,
+    model: source.model,
+    contextWindow: source.provider === "openai-compatible" ? source.contextWindow : 0,
     thinkingLevel: source.thinkingLevel,
   };
   return id;
 }
 
-/** The flat keys that hold one profile's setup; {@link editProfileSetup} moves them for a custom profile. */
-const PROFILE_SETUP_KEYS: ReadonlySet<string> = new Set([
-  "openrouterApiKey",
-  "openrouterModel",
-  "ollamaBaseUrl",
-  "ollamaBaseUrlCredentials",
-  "ollamaModel",
-  "openaiCompatibleBaseUrl",
-  "openaiCompatibleBaseUrlCredentials",
-  "openaiCompatibleApiFormat",
-  "openaiCompatibleApiKey",
-  "openaiCompatibleModel",
-  "openaiCompatibleContextWindow",
-]);
+function applyOpenRouterPatch(settings: AgenticChatSettings, patch: ProfilePatch): void {
+  if (patch.apiKey !== undefined) settings.openrouterApiKey = patch.apiKey;
+  if (patch.model !== undefined) settings.openrouterModel = patch.model;
+}
 
-export function isProfileSetupKey(key: string): boolean {
-  return PROFILE_SETUP_KEYS.has(key);
+function applyOllamaPatch(settings: AgenticChatSettings, patch: ProfilePatch): void {
+  if (patch.baseUrl !== undefined) settings.ollamaBaseUrl = patch.baseUrl;
+  if (patch.baseUrlCredentials !== undefined) settings.ollamaBaseUrlCredentials = patch.baseUrlCredentials;
+  if (patch.model !== undefined) settings.ollamaModel = patch.model;
+}
+
+function applyOpenAICompatiblePatch(settings: AgenticChatSettings, patch: ProfilePatch): void {
+  if (patch.baseUrl !== undefined) settings.openaiCompatibleBaseUrl = patch.baseUrl;
+  if (patch.baseUrlCredentials !== undefined) settings.openaiCompatibleBaseUrlCredentials = patch.baseUrlCredentials;
+  if (patch.apiFormat !== undefined) settings.openaiCompatibleApiFormat = patch.apiFormat;
+  if (patch.apiKey !== undefined) settings.openaiCompatibleApiKey = patch.apiKey;
+  if (patch.model !== undefined) settings.openaiCompatibleModel = patch.model;
+  if (patch.contextWindow !== undefined) settings.openaiCompatibleContextWindow = patch.contextWindow;
+}
+
+const STARTING_PATCHERS: Record<ProviderId, (settings: AgenticChatSettings, patch: ProfilePatch) => void> = {
+  openrouter: applyOpenRouterPatch,
+  ollama: applyOllamaPatch,
+  "openai-compatible": applyOpenAICompatiblePatch,
+};
+
+function applyStartingPatch(settings: AgenticChatSettings, id: ProviderId, patch: ProfilePatch): void {
+  STARTING_PATCHERS[id](settings, patch);
+  if (patch.thinkingLevel !== undefined) setProfileThinkingLevel(settings, id, patch.thinkingLevel);
 }
 
 /**
- * Edit one profile's setup through the flat keys, the way the settings rows
- * name them. A starting profile is edited in place; for a custom one the flat
- * keys of its view are copied back into its own entry.
+ * Update one profile's fields directly in place: starting profiles write to
+ * their 1.x flat keys, custom profiles write to `settings.profiles[id]`.
  */
-export function editProfileSetup(settings: AgenticChatSettings, id: string, edit: (target: AgenticChatSettings) => void): boolean {
+export function updateProfile(settings: AgenticChatSettings, id: string, patch: ProfilePatch): boolean {
   if (!hasProfile(settings, id)) return false;
   if (isStartingProfileId(id)) {
-    edit(settings);
+    applyStartingPatch(settings, id, patch);
     return true;
   }
-  const view = settingsForProfile(settings, id);
   const profile = customProfile(settings, id);
-  if (!view || !profile) return false;
-  edit(view);
-  profile.thinkingLevel = view.thinkingLevel;
-  if (profile.provider === "openrouter") {
-    profile.apiKey = view.openrouterApiKey;
-    profile.model = view.openrouterModel;
-  } else if (profile.provider === "ollama") {
-    profile.baseUrl = view.ollamaBaseUrl;
-    profile.baseUrlCredentials = view.ollamaBaseUrlCredentials;
-    profile.model = view.ollamaModel;
-  } else {
-    profile.baseUrl = view.openaiCompatibleBaseUrl;
-    profile.baseUrlCredentials = view.openaiCompatibleBaseUrlCredentials;
-    profile.apiFormat = view.openaiCompatibleApiFormat;
-    profile.apiKey = view.openaiCompatibleApiKey;
-    profile.model = view.openaiCompatibleModel;
-    profile.contextWindow = view.openaiCompatibleContextWindow;
+  if (!profile) return false;
+  if (patch.baseUrl !== undefined) profile.baseUrl = patch.baseUrl;
+  if (patch.baseUrlCredentials !== undefined) profile.baseUrlCredentials = patch.baseUrlCredentials;
+  if (patch.apiFormat !== undefined) profile.apiFormat = patch.apiFormat;
+  if (patch.apiKey !== undefined) profile.apiKey = patch.apiKey;
+  if (patch.model !== undefined) profile.model = patch.model;
+  if (patch.contextWindow !== undefined) profile.contextWindow = patch.contextWindow;
+  if (patch.thinkingLevel !== undefined) {
+    profile.thinkingLevel = patch.thinkingLevel;
+    clearPreservedSetting(settings, ["profiles", id, "thinkingLevel"]);
   }
   return true;
 }
@@ -302,6 +401,24 @@ export function renameProfile(settings: AgenticChatSettings, id: string, name: s
   const cleaned = cleanProfileName(name);
   if (isStartingProfileId(id)) settings.profiles[id] = { ...startingEntry(settings, id), name: cleaned };
   else (settings.profiles[id] as ModelProfile).name = cleaned;
+  return true;
+}
+
+export function setProfileThinkingLevel(settings: AgenticChatSettings, id: string, level: ThinkingChoice): boolean {
+  if (!hasProfile(settings, id)) return false;
+  if (isStartingProfileId(id)) {
+    settings.profiles[id] = { ...startingEntry(settings, id), thinkingLevel: level };
+    clearPreservedSetting(settings, ["profiles", id, "thinkingLevel"]);
+    if (id === settings.provider) {
+      settings.thinkingLevel = level;
+      clearPreservedSetting(settings, ["thinkingLevel"]);
+    }
+    return true;
+  }
+  const profile = customProfile(settings, id);
+  if (!profile) return false;
+  profile.thinkingLevel = level;
+  clearPreservedSetting(settings, ["profiles", id, "thinkingLevel"]);
   return true;
 }
 

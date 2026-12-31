@@ -17,4 +17,8 @@ describe("rewind warning count (#784)", () => {
     });
     expect(rewindHint([report, user("next")])).toContain("this reply and 1 later message.");
   });
+
+  it("says replaces this message when there is no reply after the edited message", () => {
+    expect(rewindHint([])).toBe("Rewind to here: sending replaces this message. Files stay changed. /commands are sent as text.");
+  });
 });

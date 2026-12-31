@@ -360,6 +360,88 @@ describe("per-chat model selection", () => {
     expect(gateway.chatRequests.at(-1)?.body?.model).toBe("model/b");
   });
 
+  it("refreshes a changed profile base URL and contextWindow before running manual /compact", async () => {
+    seedOpenRouterWindow("model/a");
+    const { service, gateway, settings } = await makeGatewayService({
+      provider: "openai-compatible",
+      turns: [text("first answer"), text("second answer"), text("summary from gateway 2")],
+      settings: {
+        openaiCompatibleBaseUrl: "https://gateway-1.example/v1",
+        openaiCompatibleModel: "model/a",
+        openaiCompatibleContextWindow: 128_000,
+      },
+    });
+    await service.sendPrompt("first ".repeat(80));
+    await service.sendPrompt("second ".repeat(80));
+    settings.openaiCompatibleBaseUrl = "https://gateway-2.example/v1";
+    settings.openaiCompatibleContextWindow = 64_000;
+    const result = await service.compactNow();
+    expect(result.compacted).toBe(true);
+    if (result.compacted) expect(result.contextWindow).toBe(64_000);
+    expect(gateway.chatRequests).toHaveLength(3);
+    expect(gateway.chatRequests[0]?.url).toContain("https://gateway-1.example/v1");
+    expect(gateway.chatRequests[2]?.url).toContain("https://gateway-2.example/v1");
+  });
+
+  it("pins the first usable model on a chat created with an empty profile model", async () => {
+    seedOpenRouterWindow("first/model", "later/model");
+    const adapter = new MemoryAdapter();
+    const settings = settingsFor({ openrouterModel: "" });
+    const stream = controlledStreamFn(["hello"]);
+    const service = serviceOn(settings, stream.streamFn, adapter);
+    await service.initialize();
+    const path = service.getSessionInfo()?.path as string;
+
+    settings.openrouterModel = "first/model";
+    const turn = service.sendPrompt("hi");
+    await waitFor(() => stream.runs.length === 1, "first turn");
+    stream.runs[0].finish();
+    await turn;
+
+    settings.openrouterModel = "later/model";
+    expect(service.getActiveModelId()).toBe("first/model");
+    expect(storedModelChanges(adapter, path).at(-1)?.modelId).toBe("first/model");
+    await service.dispose();
+  });
+
+  it("preserves a legacy conversation's effective effort when switching profiles", async () => {
+    seedOpenRouterWindow("model/a");
+    const adapter = new MemoryAdapter();
+    const header = { type: "session", version: 1, id: "legacy", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
+    const message = {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: "2026-01-01T00:00:01.000Z",
+      message: { role: "user", content: [{ type: "text", text: "legacy" }], timestamp: 1 },
+    };
+    adapter.seed("sessions/legacy.jsonl", `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`);
+    const settings = settingsFor({
+      openrouterModel: "model/a",
+      thinkingLevel: "high",
+      profiles: {
+        "p-custom": {
+          name: "Custom",
+          provider: "openrouter",
+          baseUrl: "",
+          baseUrlCredentials: "",
+          apiFormat: "chat-completions",
+          apiKey: "sk-custom",
+          model: "model/a",
+          contextWindow: 0,
+          thinkingLevel: "off",
+        },
+      },
+    });
+    const service = serviceLoading(settings, adapter, controlledStreamFn([]).streamFn);
+    await service.loadSession("sessions/legacy.jsonl");
+    expect(service.getActiveThinkingLevel()).toBe("high");
+
+    await service.setActiveModel("p-custom", "model/a");
+    expect(service.getActiveThinkingLevel()).toBe("high");
+    await service.dispose();
+  });
+
   it("F6: a model and effort picked during automatic compaction wait for the next turn", async () => {
     const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };
     const pick = { run: async (): Promise<void> => {} };

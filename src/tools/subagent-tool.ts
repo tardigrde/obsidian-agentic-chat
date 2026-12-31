@@ -4,25 +4,25 @@ export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
-import { resolveContinuedChildModel, type ChildModelRequest, type ResolvedChildModel } from "../agent/child-model";
+import { childDestinationKey, resolveContinuedChildModel, type ChildModelRequest, type ResolvedChildModel } from "../agent/child-model";
 import { sumAssistantUsage, toChildUsage } from "../agent/usage";
 import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
+import { MAX_RETAINED_CHILDREN, SubagentRegistry, type RetainedChild } from "./subagent-registry";
+export { MAX_RETAINED_CHILDREN, SubagentRegistry, type RetainedChild } from "./subagent-registry";
 import { keepTimeline } from "./subagent-timeline";
 export type { SubagentTranscriptEntry } from "./subagent-timeline";
 import { MAX_CHILD_SOURCES, persistedSnapshot } from "./subagent-persist";
 import type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
 export type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
 export { persistedSnapshot, toPersistedChild } from "./subagent-persist";
-import { discardPrecheckForCall, refusal, type ToolPrecheck } from "./precheck";
+import { discardPrecheckForCall, refusal, type ToolPrecheck, type ToolPrecheckDiscard } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 
 export const SUBAGENT_TOOL_NAME = "subagent";
-/** Finished children kept per chat tab for `action: "continue"`; the oldest is dropped. */
-export const MAX_RETAINED_CHILDREN = 10;
 /** Child tools whose `path` is a note the child read (its sources). */
 const CHILD_SOURCE_TOOLS = new Set(["read"]);
 /** Per-child summary cap (characters) fed into the parent's context. */
@@ -33,172 +33,6 @@ const PER_CHILD_SUMMARY_CHARS = 8_000;
  */
 const REPORT_PREVIEW_CHARS = 3_500;
 
-/** A finished child kept for a follow-up (`action: "continue"`). */
-export interface RetainedChild {
-  id: string;
-  agent: string;
-  child: Agent;
-}
-
-/**
- * Per-service subagent state: live stop hooks, error details awaiting the
- * tool-call controller, and retained children. Each `AgentSubagentRuntime`
- * (and therefore each chat service) owns one, so equal tool-call ids in
- * different services never collide.
- */
-export class SubagentRegistry {
-  readonly pinned = new WeakMap<Agent, ResolvedChildModel>(); // starts on a named profile, for `continue`
-  private readonly activeStops = new Map<string, () => void>();
-  /** Why a child was stopped, when it was not the user (the spend cap, a session change). */
-  private readonly stopReasons = new Map<string, string>();
-  private readonly pendingErrorDetails = new Map<string, SubagentDetails>();
-  private readonly retained = new Map<string, RetainedChild>();
-  /** Bumped when the session is cleared or replaced: a child from before never reports into the new one. */
-  private gen = 0;
-
-  get generation(): number {
-    return this.gen;
-  }
-
-  /** Children running in the background, by child id (U5 #1). */
-  private readonly running = new Map<string, SubagentChildStatus>();
-  /** Background runs still settling, so a closing tab can wait for them. */
-  private readonly inFlight = new Set<Promise<void>>();
-  private childCounter = 0;
-
-  /** Track one background run until it settles. */
-  trackRun(run: Promise<void>): void {
-    this.inFlight.add(run);
-    void run.then(
-      () => this.inFlight.delete(run),
-      () => this.inFlight.delete(run),
-    );
-  }
-
-  /** Wait until every tracked background run has settled. */
-  async whenIdle(): Promise<void> {
-    while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
-  }
-
-  markRunning(id: string, status: SubagentChildStatus): void {
-    this.running.set(id, status);
-  }
-
-  markSettled(id: string): void {
-    this.running.delete(id);
-  }
-
-  isRunning(id: string): boolean {
-    return this.running.has(id.trim());
-  }
-
-  get runningCount(): number {
-    return this.running.size;
-  }
-
-  runningChildren(): SubagentChildStatus[] {
-    return [...this.running.values()];
-  }
-
-  retainedIds(): string[] {
-    return [...this.retained.keys()];
-  }
-
-  /**
-   * Stop every running child. A child belongs to its tab's agent: closing the
-   * tab, loading another session in it, or a reload stops its children.
-   */
-  abortAll(reason?: string): void {
-    for (const id of [...this.activeStops.keys()]) this.abort(id, reason);
-    this.activeStops.clear();
-  }
-
-  /** A fresh, short child id (`sa-3`); `history` is the chat, whose ids a reload forgot. */
-  nextChildId(history = ""): string {
-    for (const [, used] of history.matchAll(/\bsa-(\d+)\b/g)) this.childCounter = Math.max(this.childCounter, Number(used));
-    this.childCounter += 1;
-    return `sa-${this.childCounter}`;
-  }
-
-  /** Keep a child for later follow-ups; the oldest beyond the limit is dropped. */
-  retain(entry: RetainedChild): void {
-    this.retained.delete(entry.id);
-    this.retained.set(entry.id, entry);
-    while (this.retained.size > MAX_RETAINED_CHILDREN) {
-      const oldest = this.retained.keys().next().value;
-      if (oldest === undefined) break;
-      this.retained.delete(oldest);
-    }
-  }
-
-  retainedChild(id: string): RetainedChild | undefined {
-    return this.retained.get(id.trim());
-  }
-
-  get retainedCount(): number {
-    return this.retained.size;
-  }
-
-  /** The active session changed: its children may not be continued from another one. */
-  clearRetained(): void {
-    this.retained.clear();
-  }
-
-  setActiveStop(id: string, stop: () => void): void {
-    this.activeStops.set(id, stop);
-  }
-
-  deleteActiveStop(id: string): void {
-    this.activeStops.delete(id);
-  }
-
-  /** Stop one child by id. Other services with the same id are untouched. */
-  abort(id: string, reason?: string): void {
-    if (reason && this.activeStops.has(id)) this.stopReasons.set(id, reason);
-    this.activeStops.get(id)?.();
-    this.activeStops.delete(id);
-  }
-
-  /** The reason a stopped child settles with; "Stopped by user" when none was given. */
-  takeStopReason(id: string): string {
-    const reason = this.stopReasons.get(id);
-    this.stopReasons.delete(id);
-    return reason ?? "Stopped by user";
-  }
-
-  setPendingErrorDetails(id: string, details: SubagentDetails): void {
-    this.pendingErrorDetails.set(id, details);
-  }
-
-  takePendingErrorDetails(id: string): SubagentDetails | undefined {
-    const details = this.pendingErrorDetails.get(id);
-    if (details) this.pendingErrorDetails.delete(id);
-    return details;
-  }
-
-  clearPendingErrorDetails(id?: string): void {
-    if (id) this.pendingErrorDetails.delete(id);
-    else this.pendingErrorDetails.clear();
-  }
-
-  /** Drop all state. Used when a session is cleared or replaced: running children stop first. */
-  clear(): void {
-    this.gen += 1;
-    this.abortAll();
-    this.running.clear();
-    this.pendingErrorDetails.clear();
-    this.retained.clear();
-  }
-
-  get pendingErrorCount(): number {
-    return this.pendingErrorDetails.size;
-  }
-
-  get activeStopCount(): number {
-    return this.activeStops.size;
-  }
-}
-
 export interface SubagentToolDeps {
   /** The subagent roles available to dispatch right now. */
   getSubagents: () => Subagent[];
@@ -206,6 +40,8 @@ export interface SubagentToolDeps {
   createChildAgent: (subagent: Subagent, selection?: ResolvedChildModel) => Agent;
   /** Resolve and validate a start's optional profile/model/effort (S6, #673). */
   resolveChildModel?: (request: ChildModelRequest) => ResolvedChildModel;
+  /** Re-resolve a pinned profile's current config for `continue` (throws if deleted/invalid). */
+  resolvePinnedProfile?: (pinned: ResolvedChildModel) => ResolvedChildModel;
   /**
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
@@ -278,8 +114,9 @@ const SubagentParameters = Type.Object({
  */
 export function createSubagentTool(
   deps: SubagentToolDeps,
-): AgentTool<typeof SubagentParameters, SubagentDetails> & { precheck: ToolPrecheck } {
+): AgentTool<typeof SubagentParameters, SubagentDetails> & { precheck: ToolPrecheck; discardPrecheck: ToolPrecheckDiscard } {
   const registry = deps.registry ?? new SubagentRegistry();
+  const pendingProfileStarts = new Map<string, { profileId: string; destination: string }>();
   const limit = (): number =>
     Math.max(1, Math.trunc(deps.maxParallel?.() ?? DEFAULT_PARALLEL_SUBAGENTS) || DEFAULT_PARALLEL_SUBAGENTS);
   /** Every check before a start or continue; the precheck runs it before any card, `execute` again before the child starts. */
@@ -314,7 +151,15 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      selection = resolveContinuedChildModel(deps.resolveChildModel, params, retained && registry.pinned.get(retained.child));
+      let pinned = retained ? registry.pinned.get(retained.child) : undefined;
+      if (pinned && deps.resolvePinnedProfile) pinned = deps.resolvePinnedProfile(pinned);
+      selection = resolveContinuedChildModel(deps.resolveChildModel, params, pinned);
+      const expectedDestination = retained ? registry.destinations.get(retained.child) : undefined;
+      if (expectedDestination && selection && childDestinationKey(selection.config) !== expectedDestination) {
+        throw new Error(
+          `subagent: cannot continue child "${retained?.id ?? ""}" because its provider or server changed since it ran. Start a new subagent with {agent, task} instead.`,
+        );
+      }
     } else {
       if (!deps.resolveChildModel && (params.profile?.trim() || params.model?.trim() || params.effort?.trim())) {
         throw new Error("subagent: profile, model and effort are not available for this dispatch.");
@@ -341,16 +186,39 @@ export function createSubagentTool(
       "Keep the default model/effort/profile; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
-    precheck: (args) => {
+    precheck: (args, callId) => {
       const params = (args ?? {}) as SubagentParams;
       const action = params.action ?? "start";
-      return action === "start" || action === "continue" ? refusal(() => startable(params)) : null;
+      if (action !== "start" && action !== "continue") return null;
+      return refusal(() => {
+        const result = startable(params);
+        if (action === "start" && callId && result.selection?.pinnedProfile) {
+          pendingProfileStarts.set(callId, {
+            profileId: result.selection.pinnedProfile,
+            destination: childDestinationKey(result.selection.config),
+          });
+        }
+      });
+    },
+    discardPrecheck: (_args, callId) => {
+      if (callId) pendingProfileStarts.delete(callId);
     },
     execute: async (toolCallId, params) => {
       const action = params.action ?? "start";
+      const approvedStart = pendingProfileStarts.get(toolCallId);
+      pendingProfileStarts.delete(toolCallId);
       if (action === "status") return statusResult(registry);
       if (action === "stop") return stopResult(registry, params.id);
       const { agent, task, retained, subagent, selection } = startable(params);
+      if (approvedStart) {
+        const sameProfile = selection?.pinnedProfile === approvedStart.profileId;
+        const sameDestination = selection ? childDestinationKey(selection.config) === approvedStart.destination : false;
+        if (!sameProfile || !sameDestination) {
+          throw new Error(
+            `subagent: profile "${params.profile?.trim() ?? ""}" changed while waiting for approval. Ask again to run on the updated profile.`,
+          );
+        }
+      }
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent, selection);

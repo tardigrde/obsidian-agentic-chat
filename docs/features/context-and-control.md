@@ -12,7 +12,7 @@ The ignore list always wins: ignored notes stay out of listings and search, are 
 
 Read-only vault tools need no approval. Mutating tools use one policy, global or per tool: **allow** (run without asking), **ask** (show the arguments, with a diff or preview where available), or **deny** (block).
 
-**Allow in this chat** on an approval card stops asking for that tool until the chat ends or you switch to Safe. It does not change settings. For a lasting rule, set the tool in **Agent > Approval gates > Per-tool overrides**.
+**Allow in this chat** on an approval card stops asking for that tool until the chat ends or you switch to Safe. It does not change settings. The button is not there for a folder delete with its contents, or for a subagent on another profile: those ask each time. For a lasting rule, set the tool in **Agent > Approval gates > Per-tool overrides**.
 
 YOLO auto-approves most mutating tools until you switch back; a per-tool **Ask** or **Deny** and an MCP server **Deny** still apply. A recursive folder delete still asks unless that tool is set to Allow.
 

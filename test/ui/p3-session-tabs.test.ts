@@ -14,8 +14,8 @@ afterEach(async () => {
 
 type Internals = {
   service: AgentService;
-  tabs: Array<{ service: AgentService; state: { attachments: string[]; queuedPromptArmed: boolean; draft: string } }>;
-  activeTab: { state: { attachments: string[]; queuedPromptArmed: boolean; draft: string } };
+  tabs: Array<{ service: AgentService; state: { attachments: string[]; queued: Array<{ text: string }>; draft: string } }>;
+  activeTab: { state: { attachments: string[]; queued: Array<{ text: string }>; draft: string } };
   actions: { deleteSessionFromList: (path: string) => Promise<void> };
   getState: () => Record<string, unknown>;
   renderChips: () => void;
@@ -88,7 +88,7 @@ describe("P3 session and tab identity", () => {
       await ui.queue("beta follow-up");
       internals(ui).activeTab.state.attachments.push("Notes/beta-chip.md");
       internals(ui).renderChips();
-      expect(internals(ui).activeTab.state.queuedPromptArmed).toBe(true);
+      expect(internals(ui).activeTab.state.queued.map((message) => message.text)).toEqual(["beta follow-up"]);
 
       tabs(ui)[0]?.click();
       await settle();
@@ -116,7 +116,7 @@ describe("P3 session and tab identity", () => {
       expect(ui.root.textContent).toContain("beta question");
       expect(ui.root.textContent).toContain("beta-chip");
       expect(state.attachments).toEqual(["Notes/beta-chip.md"]);
-      expect(state.queuedPromptArmed).toBe(true);
+      expect(state.queued.map((message) => message.text)).toEqual(["beta follow-up"]);
     } finally {
       releaseBetaTurn();
       await settle();
