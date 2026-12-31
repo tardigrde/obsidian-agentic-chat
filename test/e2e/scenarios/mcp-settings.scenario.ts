@@ -222,8 +222,7 @@ export const signInBanner: Scenario = {
       await expectUserSees(BANNER);
       const banner = await browser.execute((selector) => document.querySelector<HTMLElement>(selector)?.innerText ?? "", BANNER);
       must(/requires OAuth/.test(banner) && banner.includes("Authenticate & test"), `the banner says ${JSON.stringify(banner)}`);
-      // From here a sign-in can work. Neither the settings page nor a chat turn may start one.
-      options.challengeUrl = undefined;
+      // Neither reopening the settings page nor a chat turn may start sign-in on its own (while HTTPS challengeUrl is still active).
       await closeAgenticChatSettings();
       await openMcpSettings();
       await expectUserSees(BANNER);
@@ -234,6 +233,8 @@ export const signInBanner: Scenario = {
       await waitForIdle();
       const early = await signInTraces();
       must(early.length === 0, `a sign-in started on its own: ${early.join(", ")}`);
+      // Now switch to the stub's own address so the explicit Authenticate & test button can complete sign-in.
+      options.challengeUrl = undefined;
       await openMcpSettings();
       await clickServerButton("Authenticate & test");
       const link = await readSignInLink();

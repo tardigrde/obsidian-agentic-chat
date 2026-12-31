@@ -90,6 +90,9 @@ describe("two-tab Stop", function () {
       { timeout: 5_000, timeoutMsg: "both tabs did not have a turn in flight" },
     );
 
+    // A turn counts as in flight before its request leaves: a Stop then sends none.
+    await gateway.waitForRequests(2);
+
     const stop = await $('[data-ac="stop"]');
     await stop.waitForDisplayed({ timeout: 5_000 });
     await stop.click();
@@ -104,7 +107,6 @@ describe("two-tab Stop", function () {
     );
 
     // Release both held answers: tab one's lands, the stopped tab's does not.
-    await gateway.waitForRequests(2);
     gateway.release(1);
     try {
       gateway.release(2);

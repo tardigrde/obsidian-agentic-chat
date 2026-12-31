@@ -34,6 +34,13 @@ executes no test, or skips one, fails. `--live` works only for a scenario that
 drives a real model (`live-chat`); its cost is not measured (the report says 0).
 A used `--out` is refused.
 
+After each acceptance scenario the chat is drawn again and compared with itself,
+as a fuzz run does. The check classifies each scenario as `checked`,
+`not-applicable` (when no chat view is open), `invariant-failed`, or
+`probe-failed`; redraw differences and probe failures print
+`[screen-check] <scenario>: …` and fail the scenario. The final summary line
+reports counts across all four states.
+
 ## Doctor
 
 Before you trust a run:
@@ -74,10 +81,11 @@ what is visible. Wait on a state, never on a fixed sleep.
 
 ## Explore
 
-Explore is a live exploratory run, not a gate. An explorer model reads every
-Obsidian window, acts (click, type, command, prompt, resize, reload), and a miner
-writes `findings.md` and issue drafts under `logs/chaos/<run>/`. Nothing is
-filed: a human reads the drafts.
+Explore is an exploratory run, not a gate. Either the offline deterministic
+fuzzer or an explorer model reads every Obsidian window and acts (click, type,
+command, prompt, resize, reload), writing `report.md` and `driver-result.json`
+under `logs/chaos/<run>/`. Nothing is filed automatically: a human reads the
+report.
 
 Two kinds of run:
 
@@ -86,16 +94,15 @@ Two kinds of run:
 | `--mode fuzz [--seed n]` | a seeded random user, offline provider | free, up to 10 min | first: crashes, lost text, writes without a card, broken layout |
 | `--mode explore --live --charter c` | a model with a charter | real calls | what needs judgement: wrong or confusing content |
 
-Both run the automatic checks after every step (`scripts/chaos/oracles.ts`) and
-end with a scoreboard in `report.md`: steps a minute, plugin controls used, and
-functions of `src/` that ran. `coverage.json` lists the files the run did not
-reach. `code reached` flat for a while means: try another seed or charter.
+Both run the automatic checks after every step (`scripts/chaos/oracles.ts`).
 A fuzz run also draws the open chat again every third step (it must show what it
 showed) and reads each model request: no answer twice, and nothing of the note
 it keeps on the ignore list (`Private/`).
 It starts with saved conversations (long, compacted, short; the seed picks the
 one that opens, one seed in three with full tabs), and attaches notes from the
-`@` list. Data the plugin does not know must stay in them.
+`@` list. Data the plugin does not know must stay in them. A stub MCP server is
+on, so its tool gets loaded, approved, and called. One seed in four runs in the
+phone layout (Obsidian's emulation, not a phone).
 
 - Charters: `charters/` next to this file, a path, or plain text. One per
   journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,
@@ -104,7 +111,7 @@ one that opens, one seed in three with full tabs), and attaches notes from the
   look before a release; run the focused charters for depth.
 - The explorer prompt tells every charter to lead with what the user sees and
   to rank findings by user impact (`explorerSystemPrompt`).
-- The explorer and miner use the `opencode` CLI by default (`--llm opencode`);
+- The explorer uses the `opencode` CLI by default (`--llm opencode`);
   OpenRouter is the fallback when the CLI is missing (`--llm openrouter`).
   The plugin under test stays on OpenRouter and needs `AGENTIC_CHAT_API_KEY`.
 - Parallel runs: build once, start each run a few seconds after the last, and
@@ -113,29 +120,28 @@ one that opens, one seed in three with full tabs), and attaches notes from the
 - A run keeps the laptop awake: on Linux it holds a `systemd-inhibit` lock
   (sleep, idle, lid switch) that ends with the run. If the system refuses the
   lock, the run goes on. Set `AGENTIC_CHAT_CHAOS_NO_INHIBIT=1` to turn it off.
-- The explorer and the miner share one severity scale (`SEVERITY_SCALE`).
+- The explorer uses one severity scale (`SEVERITY_SCALE`).
 - `--faults` puts a local proxy in front of the plugin's provider. A prompt with
   FAIL503, FLAKY503, FAIL429, BADKEY or FAILNET gets that error. Use it for
   `failure-paths`. `AGENTIC_CHAT_CHAOS_WEB=1` turns web access on.
 - A live run sends one small request to the plugin's provider first, and stops
   if it does not answer.
-- All charters, three at a time: `npm run chaos:all -- --faults`
-  (`--charters a,b`, `--parallel n`).
-- Model lock: the plugin, explorer, and miner use `deepseek/deepseek-v4.1-flash`.
+- Model lock: the plugin and explorer use `deepseek/deepseek-v4.1-flash`.
 - Caps: steps, seconds, calls, tokens. Stop a run with
   `touch logs/chaos/<run>/CANCEL`.
 - `--replay <run>` repeats recorded decisions without explorer calls, a fuzz run
   too.
-- The miner takes a second look at its own findings against the raw views. A
-  refuted one gets no draft.
-- Findings are leads: many are false. `npm run chaos:check -- <run folder...>`
-  has a read-only worker mark each one against the code.
 - Changing the harness itself? Measure it: `npm run chaos:score` plants the bugs
   of `scripts/chaos/score-set.json` one by one and counts which ones a fuzz run
   finds (#837). No model is called. `--only <ids>` runs a few, `--seeds`,
   `--parallel`, `--max-steps` size it, and `report.md` has the table. A change that
   catches more, or the same faster, is an improvement. Never swap a bug out of
-  the set to move the number.
+  the set to move the number. After such a change also run `--set fresh`, the bugs nothing
+  is tuned on: quote its count, and never change the harness to fit its misses.
+- The nightly (`chaos-nightly.yml`, `npm run chaos:nightly`) fuzzes new seeds
+  on main (25-minute budget), replays each new finding, shrinks it and lists it
+  once in the issue labeled `chaos-nightly`. It never gates. No model is called.
+  A false alarm there means a check needs a fix.
 - Check every finding in code or by replay before it becomes work. A real
   finding gets a deterministic test first (unit, replay, or e2e) that fails today.
 

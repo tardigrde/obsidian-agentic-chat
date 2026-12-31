@@ -91,11 +91,11 @@ describe("model profiles (#673)", function () {
     await selectSettingsTab("Models");
     // The setups from before the update are there as profiles; the used one is the default.
     expect(await readSettingSelect("Default profile")).toBe("openai-compatible");
-    await clickSettingButton("Edit profile", "Add profile");
+    await clickSettingButton("Profile", "Add profile");
     await pickSuggestion("OpenAI-compatible", { anyWindow: true });
-    await browser.waitUntil(async () => (await readSettingText("Profile name")) === "New profile", { timeout: 5_000, timeoutMsg: "the new profile is not shown" });
+    await browser.waitUntil(async () => (await readSettingText("Name")) === "New profile", { timeout: 5_000, timeoutMsg: "the new profile is not shown" });
 
-    await setSettingText("Profile name", "Work");
+    await setSettingText("Name", "Work");
     await browser.waitUntil(async () => (await profileIdByName("Work")) !== "", { timeout: 5_000, timeoutMsg: "the name was not saved" });
     workId = await profileIdByName("Work");
     await setSettingText("Base URL", home.replace(/\/v1$/, "/api/v1"));
@@ -108,13 +108,13 @@ describe("model profiles (#673)", function () {
     // The first setup did not change.
     expect(await readAgenticChatSettings()).toMatchObject({ openaiCompatibleBaseUrl: home, openaiCompatibleModel: "fake-model", openaiCompatibleApiKey: "wire-key" });
 
-    await clickSettingButton("Manage profile", "Duplicate");
-    await browser.waitUntil(async () => (await readSettingText("Profile name")) === "Work copy", { timeout: 5_000, timeoutMsg: "the copy is not shown" });
+    await clickSettingButton("Copy or delete", "Duplicate");
+    await browser.waitUntil(async () => (await readSettingText("Name")) === "Work copy", { timeout: 5_000, timeoutMsg: "the copy is not shown" });
     expect(await readSettingText("Model")).toBe("work-model");
     expect(await readSettingPlaceholder("API key")).not.toBe("••••••••");
     const copyId = await profileIdByName("Work copy");
     expect(copyId).not.toBe("");
-    await clickSettingButton("Manage profile", "Delete");
+    await clickSettingButton("Copy or delete", "Delete");
     await clickConfirmModalButton("Delete profile");
     await browser.waitUntil(async () => (await profileIdByName("Work copy")) === "", { timeout: 5_000, timeoutMsg: "the copy was not deleted" });
     expect(await profileIdByName("Work")).toBe(workId);
@@ -161,9 +161,9 @@ describe("model profiles (#673)", function () {
     await openAgenticChatSettings();
     await selectSettingsTab("Models");
     await setSettingSelect("Default profile", "openai-compatible");
-    await setSettingSelect("Edit profile", workId);
-    await browser.waitUntil(async () => (await readSettingText("Profile name")) === "Work", { timeout: 5_000 });
-    await clickSettingButton("Manage profile", "Delete");
+    await setSettingSelect("Profile", workId);
+    await browser.waitUntil(async () => (await readSettingText("Name")) === "Work", { timeout: 5_000 });
+    await clickSettingButton("Copy or delete", "Delete");
     await clickConfirmModalButton("Delete profile");
     await browser.waitUntil(async () => (await profileIdByName("Work")) === "", { timeout: 5_000 });
     expect(await readSecret(`agentic-chat-profile-${workId}-api-key`, 0)).toBe("");

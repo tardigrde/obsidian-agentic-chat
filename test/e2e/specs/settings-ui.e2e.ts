@@ -963,7 +963,7 @@ describe("agentic-chat settings UI", function () {
       const root = document.querySelector(".agentic-chat-settings-tabbody") ?? document;
       return Array.from(root.querySelectorAll<HTMLElement>(".setting-item .setting-item-name")).map((el) => el.innerText.trim());
     });
-    expect(names.slice(-3)).toEqual(["Network proxy (advanced)", "HTTP proxy", "No proxy"]);
+    expect(names.slice(-3)).toEqual(["Network proxy (all profiles, advanced)", "HTTP proxy", "No proxy"]);
   });
 
   it("keeps a moved setting (cost alert) after close and reopen", async function () {

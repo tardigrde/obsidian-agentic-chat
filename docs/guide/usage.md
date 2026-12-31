@@ -100,8 +100,9 @@ are skipped and one notice names how many.
 
 `/export` saves the conversation in the `Agentic Chat Exports` folder:
 
-- `/export` or `/export text`: a Markdown note that you can read. A subagent
-  report has its own section.
+- `/export` or `/export text`: a Markdown note that you can read. Each answer is
+  one section, with its text and steps in order; a step names its note, search or
+  script. A subagent report has its own section.
 - `/export json`: the raw transcript, a `.jsonl` file. It holds the full text of
   every note the agent read. It is in a normal vault folder, so the agent can
   read it again. Obsidian hides `.jsonl` files unless **Detect all file
@@ -121,9 +122,15 @@ and the spend cap. The conversation text does not change.
 - Shift+Enter inserts a newline. On a phone Return inserts a newline and only
   **Send** sends.
 - Up/Down recalls prompts you sent in this conversation, including after a
-  reload; while a queued draft waits, the preview chip follows the recalled text.
-- **Queue** holds the draft until the turn ends; keep editing it meanwhile.
-- **Stop** ends the turn. Send the draft after Stop to replace the turn.
+  reload.
+- **Queue** holds the message until the turn ends. It shows in the chat as a
+  dashed bubble, with its attached notes. Queue as many as you like: they are
+  sent in order, one turn each. The pencil puts a message back in the composer,
+  and the X deletes it (Up brings the text back).
+- **Stop** ends the turn. Send a new message after Stop to replace the turn.
+- After Stop, an error, the spend cap, or a new conversation, no queued message
+  is sent and the texts go back to the composer. After a reload the texts come
+  back too, but attach the notes again.
 
 ## Undo and retry
 

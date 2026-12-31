@@ -1,6 +1,7 @@
 import { browser } from "@wdio/globals";
 import { sendPrompt, waitForTranscript } from "../support/chat";
-import type { Scenario } from "../support/scenario";
+import { readSessionJsonl, type Scenario } from "../support/scenario";
+import { noticeText } from "../support/settings-scenario";
 import { fail, held, text } from "../../support/fake-gateway";
 
 /** A gateway that bends the protocol (TURN-12, rejected `stream_options`, stays at the Wire level: the e2e path never sends that field), a failed request the user retries, and a spend cap. */
@@ -29,7 +30,7 @@ export const gatewayStreamsWithoutFinishReason: Scenario = {
 
 export const retrySendsOnce: Scenario = {
   id: "TURN-retry-sends-once",
-  claims: [],
+  claims: ["TURN-19"],
   vault: {},
   turns: [fail(401, JSON.stringify({ error: { message: "Incorrect API key provided" } })), text("Second try worked.")],
   act: async () => {
@@ -41,8 +42,9 @@ export const retrySendsOnce: Scenario = {
   expect: {
     sees: ["Second try worked."],
     vault: {},
-    // The user text is in the session once, and in request 2 once.
-    session: { roles: ["user", "assistant"] },
+    notSees: ["Incorrect API key"],
+    // The user text is in the session once, and in request 2 once. The reason of the failure stays, also after Retry took its reply out.
+    session: { roles: ["user", "assistant"], contains: ["Incorrect API key provided"] },
     wire: {
       requests: 2,
       custom: (requests) => {
@@ -51,6 +53,21 @@ export const retrySendsOnce: Scenario = {
       },
     },
   },
+};
+
+export const costAlertStaysInSession: Scenario = {
+  id: "TURN-cost-alert-is-saved",
+  claims: ["TURN-19"],
+  settings: { notifications: { costAlertUsd: 0.01 } },
+  vault: {},
+  turns: [text("An answer that costs five cents.", { usage: USAGE })],
+  act: async () => {
+    await sendPrompt("hello");
+    await waitForTranscript("An answer that costs five cents.", 30_000);
+    await browser.waitUntil(async () => (await noticeText()).includes("$0.05"), { timeout: 5_000, timeoutMsg: "no notice names the cost" });
+    await browser.waitUntil(async () => (await readSessionJsonl()).includes('"alertUsd":0.01'), { timeout: 5_000, timeoutMsg: "the session file does not hold the cost alert" });
+  },
+  expect: { sees: ["An answer that costs five cents."], vault: {}, session: { roles: ["user", "assistant"] }, wire: { requests: 1 } },
 };
 
 export const spendCapBlocksSecondSend: Scenario = {

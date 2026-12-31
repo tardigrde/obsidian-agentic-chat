@@ -106,7 +106,7 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
       reasons.push(`a deleted ${ownGroup.tier} test from ${ownGroup.id}; its group still runs in check/CI`);
     } else if (ownGroup) {
       reasons.push(`is a ${ownGroup.tier} test in ${ownGroup.id}`);
-      if (ownGroup.id.startsWith("unit-")) changeTargets.add(file);
+      if (ownGroup.id.startsWith("unit-") || ownGroup.id === "acceptance") changeTargets.add(file);
       if (ownGroup.id === "app-specs" || ownGroup.id === "app-smoke") appSpecs.add(file);
     }
     const triggered = manifest.groups.filter((group) => matchesAny(file, group.triggers));
@@ -139,6 +139,10 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
       } else if (group.id === "app-dogfood-scripted") {
         add(command("app-dogfood", "npm run verify -- app --dogfood", {
           budgetSeconds: group.budgetSeconds, why: "the scripted dogfood vault and its invariants; production imports", needs: group.needs,
+        }));
+      } else if (group.id === "eval-decisions") {
+        add(command("eval-decisions", group.command, {
+          budgetSeconds: group.budgetSeconds, why: group.why, needs: group.needs, live: true,
         }));
       } else if (group.id === "eval-tool-use") {
         add(command("eval-canary", "npm run verify -- eval --canary --parallel 2", {
@@ -179,7 +183,7 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
     }
   }
 
-  const order = ["change:", "tear", "docs-build", "check", "app", "app:", "app-mobile", "app-dogfood", "live-", "eval-canary"];
+  const order = ["change:", "tear", "docs-build", "check", "app", "app:", "app-mobile", "app-dogfood", "live-", "eval-decisions", "eval-canary"];
   const rank = (id) => order.findIndex((prefix) => id === prefix || id.startsWith(prefix));
   const ordered = [...steps.values()].sort((a, b) => rank(a.id) - rank(b.id));
 
@@ -187,6 +191,11 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
   if (srcCount >= BIG_CHANGE_SRC_FILES) {
     proposals.push(
       `This is a big change (${srcCount} src/ files). Propose a chaos explore run to the owner: npm run verify -- explore --mode explore --live`,
+    );
+  }
+  if (files.some((file) => matchesAny(file, ["src/ui/**", "src/session/**"]))) {
+    proposals.push(
+      "The UI or saved sessions change. A short random run (no model) can find what the suites miss: npm run verify -- explore --max-steps 200 --no-record",
     );
   }
   const lenses = LENSES.filter((lens) => files.some((file) => matchesAny(file, lens.globs)));

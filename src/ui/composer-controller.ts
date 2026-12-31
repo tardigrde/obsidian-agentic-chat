@@ -24,10 +24,11 @@ import {
   isTextContextAttachment,
   type ContextAttachment,
 } from "./context-attachments";
-import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
+import { renderContextChips } from "./context-chip-renderer";
 import { parseDroppedVaultPaths } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
+import { MessageQueue } from "./queued-messages";
 import { visibleCommands } from "./commands";
 import { messageText } from "../agent/message-content";
 import { EditChips } from "./edit-attachments";
@@ -48,11 +49,15 @@ export interface ChatComposerDeps {
   inputEl: () => HTMLTextAreaElement;
   menu: () => AutocompleteMenu;
   chipsEl: () => HTMLElement;
+  messagesEl: () => HTMLElement;
   statusEl: () => HTMLElement;
   activeNotePath: () => string | null;
   setActiveNotePath: (path: string | null) => void;
   renderChips: () => void;
   syncChrome: () => void;
+  /** The queue may have changed: keep the saved layout in step. */
+  onQueueDrawn: () => void;
+  scrollToBottom: (options?: { force?: boolean }) => void;
 }
 
 /** How long the "can't read images" notice shows; repeats inside it are dropped. */
@@ -60,7 +65,7 @@ const NO_IMAGES_NOTICE_MS = 5000;
 
 /**
  * Owns composer editing, history recall, autocomplete, attachments, drop
- * handling, and the queued prompt. The view owns the DOM nodes; this class
+ * handling, and the queued messages. The view owns the DOM nodes; this class
  * owns the state and rules that drive them.
  */
 export class ChatComposer {
@@ -68,12 +73,25 @@ export class ChatComposer {
   private activeQuery: AcQuery | null = null;
   private mentionCache: MentionCandidate[] | null = null;
   private autocompleteTimer: number | null = null;
-  private pendingChipPreviewValue: string | null = null;
   private editingEl: HTMLElement | null = null;
   private readonly promptEdit = new PromptEditState();
   private editChips = new EditChips();
+  readonly queue: MessageQueue;
 
-  constructor(private readonly deps: ChatComposerDeps) {}
+  constructor(private readonly deps: ChatComposerDeps) {
+    this.queue = new MessageQueue({
+      app: deps.app,
+      state: deps.state,
+      messagesEl: deps.messagesEl,
+      inputEl: deps.inputEl,
+      setComposerValueQuiet: (value) => this.setComposerValueQuiet(value),
+      effectiveActiveNote: () => this.effectiveActiveNote(),
+      renderChips: deps.renderChips,
+      pushHistory: (text) => this.pushHistory(text),
+      scrollToBottom: deps.scrollToBottom,
+      onDrawn: deps.onQueueDrawn,
+    });
+  }
 
   get editIndex(): number | null {
     return this.promptEdit.index;
@@ -81,10 +99,6 @@ export class ChatComposer {
 
   get isEditing(): boolean {
     return this.promptEdit.isEditing;
-  }
-
-  get pendingChipPreview(): string | null {
-    return this.pendingChipPreviewValue;
   }
 
   /** Drop the cached mention list after the vault's file set changes. */
@@ -172,13 +186,9 @@ export class ChatComposer {
   }
 
   /** Attachments restored from the edited turn that are still staged. */
-  get editAttachments(): ContextAttachment[] {
-    return this.deps.state().attachments.filter((entry) => this.editChips.keys.has(contextAttachmentKey(entry)));
-  }
-
-  private editCancelEl(): HTMLElement | null {
-    return this.deps.statusEl().parentElement?.querySelector<HTMLElement>(".agentic-chat-edit-cancel") ?? null;
-  }
+  get editAttachments(): ContextAttachment[] { return this.deps.state().attachments.filter((entry) => this.editChips.keys.has(contextAttachmentKey(entry))); }
+  get editSessionToken(): number | null { return this.promptEdit.sessionToken; }
+  private editCancelEl(): HTMLElement | null { return this.deps.statusEl().parentElement?.querySelector<HTMLElement>(".agentic-chat-edit-cancel") ?? null; }
 
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
@@ -190,7 +200,7 @@ export class ChatComposer {
     const input = this.deps.inputEl();
     // Re-clicking the turn already being edited must not reset the composer and
     // discard the user's in-progress changes.
-    const edit = this.promptEdit.begin(index, input.value);
+    const edit = this.promptEdit.begin(index, input.value, service.getSessionToken());
     if (!edit.started) return;
     const state = this.deps.state();
     // A second click on another bubble drops the chips added by the first edit.
@@ -224,14 +234,15 @@ export class ChatComposer {
 
   /** The open edit as a function that reopens it, for a resend that did not start (A01-M6a). */
   snapshotEdit(): (() => void) | null {
-    const { index, draft } = this.promptEdit;
+    const { index, draft, sessionToken } = this.promptEdit;
     if (index === null) return null;
     const el = this.editingEl, chips = this.editChips;
     return () => {
-      if (!this.promptEdit.begin(index, draft).started) return;
+      if (sessionToken !== null && this.deps.service().getSessionToken() !== sessionToken) return;
+      if (!this.promptEdit.begin(index, draft, sessionToken).started) return;
       this.editChips = chips;
-      this.editingEl = el;
-      el?.addClass("is-editing");
+      const liveEl = el?.isConnected ? el : (this.deps.statusEl().closest('[data-ac="view"]')?.querySelector<HTMLElement>(`.agentic-chat-user[data-edit-index="${index}"]`) ?? null);
+      this.editingEl = liveEl; liveEl?.addClass("is-editing");
       this.showEditHint();
     };
   }
@@ -293,6 +304,7 @@ export class ChatComposer {
 
   private clearEditingHighlight(): void {
     // A redraw moves the mark to a new bubble, so clear it wherever it is.
+    this.editingEl?.removeClass("is-editing");
     this.deps.statusEl().closest('[data-ac="view"]')?.querySelector(".agentic-chat-user.is-editing")?.removeClass("is-editing");
     this.editingEl = null;
   }
@@ -323,7 +335,6 @@ export class ChatComposer {
     if (!result.handled) return false;
     if (result.value !== undefined) {
       this.setComposerValueQuiet(result.value);
-      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();
     }
     return true;
   }
@@ -401,15 +412,7 @@ export class ChatComposer {
         },
       },
     );
-    if (state.queuedPromptArmed) {
-      const text = this.deps.inputEl().value.trim();
-      if (text) {
-        renderPendingQueueChip(this.deps.chipsEl(), { text }, { cancel: () => this.cancelQueuedPrompt() });
-      }
-      this.pendingChipPreviewValue = text || null;
-    } else {
-      this.pendingChipPreviewValue = null;
-    }
+    this.queue.render();
   }
 
   /**
@@ -476,25 +479,11 @@ export class ChatComposer {
   }
 
   queueComposerPrompt(): void {
-    this.deps.state().queuedPromptArmed = true;
-    this.deps.statusEl().setText("Queued. It sends when this turn ends.");
-    this.deps.renderChips();
-    this.deps.syncChrome();
+    this.queue.add();
   }
 
-  /** Un-arm a queued prompt, keeping the draft in the composer for editing. */
-  cancelQueuedPrompt(): void {
-    if (!this.deps.state().queuedPromptArmed) return;
-    this.clearQueuedPrompt();
-    this.deps.inputEl().focus();
-  }
-
-  /** Drop the queued state without moving focus (session changes keep the draft). */
+  /** Send nothing more: every queued text goes back to the composer, without moving focus. */
   clearQueuedPrompt(): void {
-    if (!this.deps.state().queuedPromptArmed) return;
-    this.deps.state().queuedPromptArmed = false;
-    this.deps.statusEl().setText("");
-    this.deps.renderChips();
-    this.deps.syncChrome();
+    this.queue.giveBack();
   }
 }

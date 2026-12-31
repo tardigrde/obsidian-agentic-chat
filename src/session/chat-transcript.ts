@@ -38,6 +38,8 @@ export interface ChatTranscript {
   items: ChatTranscriptItem[];
   /** Every message on the active branch, before and after any compaction. */
   messages: AgentMessage[];
+  /** Count of persisted messages on the active branch (excluding transient live/synthesized extras). */
+  branchMessageCount?: number;
   /** Index in messages before which the latest compaction's cut line belongs. */
   contextStartIndex?: number;
 }
@@ -198,6 +200,7 @@ export function buildChatTranscript(
   return {
     items: state.items,
     messages,
+    branchMessageCount: branchCount,
     ...(contextStartIndex !== undefined ? { contextStartIndex } : {}),
   };
 }

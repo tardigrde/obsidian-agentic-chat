@@ -2,7 +2,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { blankComments } from "./lib/comments.mjs";
-import { svelteScripts } from "./lib/svelte-scripts.mjs";
 
 const root = process.cwd();
 const failures = [];
@@ -89,7 +88,7 @@ for (const [file, allow] of desktopOnlyAllowlist) {
   }
 }
 
-for (const file of listFiles(path.join(root, "src")).filter((candidate) => /\.(?:ts|svelte)$/.test(candidate))) {
+for (const file of listFiles(path.join(root, "src")).filter((candidate) => candidate.endsWith(".ts"))) {
   scanSourceFile(relative(file), readFile(file));
 }
 
@@ -103,10 +102,7 @@ if (failures.length > 0) {
 console.warn("[verify:mobile] mobile compatibility checks passed");
 
 function scanSourceFile(relPath, text) {
-  // The markup of a component holds code too, so all of it is scanned; only a script has comments to blank.
-  const source = relPath.endsWith(".svelte")
-    ? svelteScripts(text).reduce((rest, { code }) => rest.replace(code, () => blankComments(code)), text)
-    : blankComments(text, relPath);
+  const source = blankComments(text, relPath);
   const allow = desktopOnlyAllowlist.get(relPath);
   scanImports(relPath, source);
   scanExports(relPath, source);

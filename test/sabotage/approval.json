@@ -45,8 +45,16 @@
     "claim": "NONE",
     "bug": "\"Allow in this chat\" covers a recursive folder delete, so a grant given for single files lets a later bulk delete run without a card.",
     "path": "src/agent/approval-policy.ts",
-    "old": "  return !isRecursiveDeleteArgs(args) && grants.has(toolName);",
-    "new": "  return grants.has(toolName);"
+    "old": "  return !isRecursiveDeleteArgs(args) && !(toolName === \"subagent\" && isSubagentProfileStartArgs(args)) && grants.has(toolName);",
+    "new": "  return !(toolName === \"subagent\" && isSubagentProfileStartArgs(args)) && grants.has(toolName);"
+  },
+  {
+    "id": "APPR-subagent-named-profile-ask",
+    "claim": "NONE",
+    "bug": "Starting a subagent on a named profile does not ask for approval when subagent has no explicit per-tool allow, letting vault data leave to another provider silently.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  if (isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };",
+    "new": "  if (false && isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };"
   },
   {
     "id": "APPR-subagent-stop",
@@ -135,8 +143,8 @@
     "claim": "APPR-18",
     "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      if (now.kind !== \"ask\" || !now.auto) return",
-    "new": "      if (false) return"
+    "old": "      if (now.kind !== \"ask\" || !now.auto) {",
+    "new": "      if (false) {"
   },
   {
     "id": "AUTO-deny-reason-lifts-the-denial",
@@ -167,8 +175,8 @@
     "claim": "NONE",
     "bug": "In Auto mode, the check does not ask for zero data retention.",
     "path": "src/agent/auto-request.ts",
-    "old": "provider: { zdr: true } }),",
-    "new": "}),"
+    "old": "return { ...body, provider: { ...provider, zdr: true } };",
+    "new": "return { ...body, provider: { ...provider } };"
   },
   {
     "id": "AUTO-no-undo-low-bar",
@@ -208,7 +216,7 @@
     "claim": "NONE",
     "fix": "review of 31d235b (#816)",
     "bug": "In Auto mode, when a provider uses a call id again, the later result replaces the user's earlier denial.",
-    "path": "src/agent/auto-history.ts",
+    "path": "src/agent/message-content.ts",
     "old": "messages.slice(reply + 1, next < 0 ? undefined : next)",
     "new": "[...messages]"
   },
@@ -236,7 +244,7 @@
     "fix": "review of 31d235b (#816)",
     "bug": "In Auto mode, when one reply holds several MCP calls, the check of the second does not know that the user denied the first, or why.",
     "path": "src/agent/auto-history.ts",
-    "old": "if (result === undefined) return pendingSteps(step, sinceReply.get(call.id));",
+    "old": "if (result === undefined) return pendingSteps(step, denialsMap.sinceReply.get(call.id));",
     "new": "if (result === undefined) return [step];"
   },
   {
@@ -265,5 +273,47 @@
     "path": "src/agent/agent-service.ts",
     "old": "          this.queuedMessages = this.heldSteers.splice(0);\n          for (const { message } of this.queuedMessages)",
     "new": "          for (const { message } of this.heldSteers.splice(0))"
+  },
+  {
+    "id": "AUTO-stop-during-overruled-record",
+    "claim": "NONE",
+    "bug": "A call that a changed tool row allows during the Auto check still runs when Stop lands while its approval is recorded.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "gate: gate ?? (await this.stoppedAfterApproval(facts, signal))",
+    "new": "gate",
+    "fix": "#872"
+  },
+  {
+    "id": "AUTO-user-text-counts-as-own",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, a line the user added to the agent's note counts as the agent's own text after the agent writes the note again.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "(left !== undefined && (await sha256HexAsync(entry.before)) === left)",
+    "new": "left !== undefined"
+  },
+  {
+    "id": "AUTO-own-note-hides-removed-text",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, the check does not hear which text a new version of the agent's own note drops.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "return at < 0;",
+    "new": "return at < -1;"
+  },
+  {
+    "id": "AUTO-changed-note-still-own",
+    "claim": "APPR-22",
+    "bug": "In Auto mode, a note that the user changed after the agent's last write still counts as the agent's own.",
+    "path": "src/agent/auto-effect.ts",
+    "old": "return (await sha256HexAsync(text)) === left ? text : undefined;",
+    "new": "return text;"
+  },
+  {
+    "id": "AUTO-queued-message-unseen",
+    "claim": "APPR-21",
+    "fix": "acceptance test for 1.7.0-rc.4",
+    "bug": "In Auto mode, a message queued with the button while Auto checks a change does not bring the card.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        service.noteUserInput?.();\n        composer.queueComposerPrompt();",
+    "new": "        composer.queueComposerPrompt();"
   }
 ]

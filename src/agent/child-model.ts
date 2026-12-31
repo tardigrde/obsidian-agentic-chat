@@ -7,11 +7,26 @@ import {
   type ModelConfig,
   type ProviderId,
 } from "../llm/models";
+import { normalizeOllamaBaseUrl } from "../llm/model-urls";
 import { findCatalogModel, modelCatalogLoaded } from "../llm/pricing-cache";
 import { gatewayModelListed } from "../llm/capability-store";
 import { apiKeyForProfile, listProfiles, profileByName, profileModelConfig } from "../profile-settings";
-import type { AgenticChatSettings } from "../settings-schema";
+import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../settings-schema";
 import { urlWithUserinfo } from "../utils/url";
+
+/** Stable provider + server origin identity for a model destination. */
+export function childDestinationKey(config: ModelConfig): string {
+  if (config.provider === "openrouter") return "openrouter|https://openrouter.ai";
+  const raw =
+    config.provider === "ollama"
+      ? normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_SETTINGS.ollamaBaseUrl)
+      : normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat);
+  try {
+    return `${config.provider}|${new URL(raw.trim()).origin.toLowerCase()}`;
+  } catch {
+    return `${config.provider}|${raw.trim().toLowerCase()}`;
+  }
+}
 
 /** The chat's active provider, model config, and effort (structurally ActiveChatModelContext). */
 export interface ChildModelContext {

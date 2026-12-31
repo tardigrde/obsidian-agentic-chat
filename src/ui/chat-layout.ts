@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { Platform, setIcon, type App, type Component } from "obsidian";
 import type { AcItem } from "./autocomplete";
@@ -17,6 +18,7 @@ export interface ChatLayoutCallbacks {
   artifactPath(artifactId: string): string | undefined;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   isSubagentRunning(childId: string): boolean;
+  subagentReports(): AgentMessage[];
   chooseAutocomplete(item: AcItem, run: boolean): void;
   submit(source: ComposerSubmitSource): void;
   stopActiveTurn(): void;
@@ -41,7 +43,10 @@ export interface ChatLayoutCallbacks {
   isTurnInFlight(): boolean;
   /** Whether Web access is on; off blocks remote images in answers. */
   isWebEnabled?(): boolean;
-  reconcileQueuedInput(value: string, event: Event): void;
+  /** The composer text changed: the round button follows it. */
+  syncSendAvailability(): void;
+  /** Draw the queued messages again after a redraw of the chat. */
+  renderQueue(): void;
 }
 
 export interface ChatLayoutDeps {
@@ -143,6 +148,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     app: deps.app,
     component: deps.component,
     renderEmptyState: () => callbacks.renderEmptyState(),
+    renderQueue: () => callbacks.renderQueue(),
     beginEdit: (index, text, el) => callbacks.beginEdit(index, text, el),
     retryLast: (messageId?: number) => callbacks.retryLast(messageId),
     abortSubagentChild: (id) => callbacks.abortSubagentChild(id),
@@ -150,6 +156,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     artifactPath: (artifactId) => callbacks.artifactPath(artifactId),
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),
     isSubagentRunning: (childId) => callbacks.isSubagentRunning(childId),
+    subagentReports: () => callbacks.subagentReports(),
     isStreaming: () => callbacks.isStreaming(),
     isWebEnabled: () => callbacks.isWebEnabled?.() === true,
   });
@@ -230,12 +237,9 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   });
   // Real user typing both refreshes autocomplete and abandons history navigation.
   // Programmatic value changes (recall) set `.value` directly without an input event.
-  inputEl.addEventListener("input", (event) => {
+  inputEl.addEventListener("input", () => {
     callbacks.resetHistoryNav();
-    // Composition (IME) inputs may briefly leave the value empty; don't drop a
-    // queued prompt mid-composition — the trailing non-composing input event
-    // reconciles the state. The composer also sends plain `Event("input")`s.
-    callbacks.reconcileQueuedInput(inputEl.value, event);
+    callbacks.syncSendAvailability();
     callbacks.scheduleAutocomplete();
     autoGrow(inputEl);
   });

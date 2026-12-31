@@ -10,6 +10,7 @@ import type { ChatParts, ChatSnapshot, PageFacts } from "../../../scripts/chaos/
 export type RawWindow = {
   title: string;
   modalTitles: string[];
+  settingsTab?: string;
   notices: string[];
   elements: Array<Omit<UiElement, "window">>;
   hidden: number;
@@ -265,7 +266,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
   });
 
   const turnRuns = (chatView: HTMLElement): boolean =>
-    chatView.classList.contains("is-turn-running") || ["stop", "queue", "update"].includes(chatView.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
+    chatView.classList.contains("is-turn-running") || ["stop", "queue"].includes(chatView.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "");
   let chat: ChatState | undefined;
   const view = document.querySelector<HTMLElement>('[data-ac="view"]');
   if (view) {
@@ -282,7 +283,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
       }));
     chat = {
       open: true,
-      // Stop hides while the user has a draft; the send button's state then says "queue" or "update".
+      // Stop hides while the user has a draft; the send button's state then says "queue".
       running: turnRuns(view),
       key: `${flat(view.querySelector('[role="tab"][aria-selected="true"]')?.textContent)}|${flat(view.querySelector('[data-ac="user-message"]')?.textContent).slice(0, 60)}`,
       mode: flat(view.querySelector('[data-ac="mode-toggle"]')?.getAttribute("aria-label")).replace("Permission mode: ", "") || undefined,
@@ -318,6 +319,7 @@ export function collectWindow(windowNumber: number, limit: number): RawWindow {
       ? `${focused.getAttribute("data-chaos-ref") ?? focused.tagName.toLowerCase()} "${(flat(focused.getAttribute("aria-label")) || flat((focused as HTMLInputElement).placeholder) || flat(focused.textContent)).slice(0, 60)}"`
       : undefined,
     modalTitles: Array.from(document.querySelectorAll<HTMLElement>(".modal-title")).map((el) => flat(el.innerText)).filter(Boolean),
+    settingsTab: flat(document.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active")?.innerText) || undefined,
     notices: Array.from(document.querySelectorAll<HTMLElement>(".notice")).map((el) => flat(el.innerText)).filter(Boolean),
     elements,
     hidden: Math.max(0, items.length - kept.length),
@@ -410,8 +412,15 @@ export function collectFacts(): PageFacts {
   // The send button says it too: a check that reads only the class cannot see a fault in the class.
   const busy =
     view?.classList.contains("is-turn-running") === true ||
-    ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
+    ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "") ||
     Array.from(document.querySelectorAll('[data-ac="subagent-stop"]')).some(shown);
+  // Asked of the plugin itself: the screen alone cannot say that a turn is in flight.
+  type Service = { isTurnInFlight?: () => boolean };
+  const open = (target as unknown as { app?: { workspace: { getLeavesOfType: (type: string) => Array<{ view: { service?: Service } }> } } }).app?.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view;
+  const stop = view?.querySelector('[data-ac="stop"]');
+  // With text in the box, Queue takes Stop's place by design (Escape still stops).
+  const queueing = view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") === "queue";
+  const noStop = Boolean(view && shown(view) && open?.service?.isTurnInFlight?.()) && !(stop && shown(stop)) && !queueing;
   const orphanRows = busy
     ? []
     : Array.from(view?.querySelectorAll<HTMLElement>('[data-ac="step"][data-ac-state="running"]') ?? [])
@@ -420,7 +429,7 @@ export function collectFacts(): PageFacts {
 
   const longTaskMs = target.__CHAOS_LONG__ ?? 0;
   target.__CHAOS_LONG__ = 0;
-  return { hiddenApproval, badText: badText.slice(0, 5), unlabeled: unlabeled.slice(0, 5), cutOff: cutOff.slice(0, 5), covered: covered.slice(0, 5), orphanRows: orphanRows.slice(0, 3), longTaskMs };
+  return { hiddenApproval, badText: badText.slice(0, 5), unlabeled: unlabeled.slice(0, 5), cutOff: cutOff.slice(0, 5), covered: covered.slice(0, 5), orphanRows: orphanRows.slice(0, 3), noStop, longTaskMs };
 }
 
 /** A modal or menu can open late; read the window only when the DOM is quiet (H6). */
@@ -455,7 +464,7 @@ export function chatSnapshot(): Omit<ChatSnapshot, "tabs"> {
     assistant: texts('[data-ac="assistant-text"]'),
     // The same test as the step checks and the driver: a turn with a queued message still runs.
     running:
-      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
   };
 }
 
@@ -482,8 +491,17 @@ export function chatParts(): ChatParts {
       copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
       return flat(copy.textContent);
     }).filter(Boolean),
+    // Which line comes after which. A live answer and its row must keep their places.
+    order: Array.from(view?.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-text"], [data-ac="step"]') ?? [])
+      .filter((element) => !element.classList.contains("is-streaming") && !element.classList.contains("is-child-running") && element.getAttribute("data-ac-state") !== "running")
+      .map((element) => {
+        const copy = element.cloneNode(true) as Element;
+        copy.querySelectorAll(".agentic-chat-step-time").forEach((time) => time.remove());
+        return flat(copy.textContent);
+      })
+      .filter((line) => line && !line.startsWith("/")),
     running:
-      view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
+      view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? ""),
     // A running or waiting line, a card that asks: something that says the turn is alive.
     waiting: Boolean(view?.querySelector('[data-ac="activity"].is-running, [data-ac="activity"].is-needs-you, [data-ac="approval"]:not(.is-resolved), .agentic-chat-ask-user')),
   };

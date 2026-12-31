@@ -542,7 +542,7 @@ describe("loadImageAttachments", () => {
       supportsImages: true,
     });
 
-    expect(images).toEqual([{ type: "image", data: "AQID", mimeType: "image/png" }]);
+    expect(images).toEqual([{ type: "image", data: "AQID", mimeType: "image/png", path: "Image.png" }]);
   });
 
   it("sends the shrunk copy, not the full file, of a large image (U5 #8)", async () => {
@@ -560,7 +560,7 @@ describe("loadImageAttachments", () => {
         close: () => undefined,
       }),
     } as Parameters<typeof loadImageAttachments>[0]);
-    expect(images).toEqual([{ type: "image", data: "AAAA", mimeType: "image/jpeg" }]);
+    expect(images).toEqual([{ type: "image", data: "AAAA", mimeType: "image/jpeg", path: "Photo.png" }]);
   });
 });
 

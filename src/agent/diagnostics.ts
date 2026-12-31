@@ -182,8 +182,16 @@ function formatMcpServerDiagnostic(server: McpServerDiagnostic): string {
     return "connected, exposes no tools";
   }
   if (server.status === "disabled") return "disabled";
-  const category = server.errorCategory ? `${server.errorCategory}: ` : "";
-  return `error: ${category}${server.error ?? "unknown error"}`;
+  const category = server.errorCategory && server.errorCategory !== "unknown" ? `${server.errorCategory}: ` : "";
+  return `error: ${category}${mcpErrorText(server)}`;
+}
+
+/** The error of a server without its own name in front and without the last full stop: the text around it has both. */
+export function mcpErrorText(server: McpServerDiagnostic): string {
+  let text = server.error?.trim() || "unknown error";
+  for (const prefix of [`MCP ${server.serverName} `, "request failed: "]) if (text.startsWith(prefix)) text = text.slice(prefix.length);
+  while (text.endsWith(".")) text = text.slice(0, -1);
+  return text;
 }
 
 function formatMcpAuthDiagnostic(server: McpServerDiagnostic): string {

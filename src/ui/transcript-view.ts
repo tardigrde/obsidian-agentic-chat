@@ -1,9 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
-import { type App, type Component } from "obsidian";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
+import { CHAT_CLOSED_MESSAGE } from "../agent/cap-stop";
 import { attachedPaths } from "../agent/prompt-context";
 import { type ContextAttachment, attachmentsNamedIn } from "./context-attachments";
 import { placeLastCompactionCardAtEnd, renderChatTranscriptHistory, showCompactionResult } from "./chat-transcript-renderer";
@@ -13,7 +13,7 @@ import {
   messageText,
   textAroundToolCalls,
   thinkingText,
-  toolCalls,
+  toolCalls, toolResultText,
   type MessageImageLite,
   type ToolResultLite,
 } from "../agent/message-content";
@@ -24,34 +24,16 @@ import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
 import { parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
 import type { AgentProblem } from "../agent/agent-problems";
-import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report-event";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
+import type { TranscriptViewHost } from "./transcript-view-host";
+import { UNFINISHED_CALL_TEXT } from "../session/dangling-tool-calls";
+export type { TranscriptViewHost };
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
-
-/** What the transcript needs from the chat view that owns it. */
-export interface TranscriptViewHost {
-  readonly app: App;
-  /** Owns the markdown rendered into assistant bubbles. */
-  readonly component: Component;
-  renderEmptyState(): void;
-  beginEdit(index: number, text: string, el: HTMLElement): void;
-  retryLast(messageId?: number): void;
-  abortSubagentChild(id: string): void;
-  openSubagentReport?(artifactId: string, title: string): void;
-  /** The vault-relative path where a stored report artifact lives (#783). */
-  artifactPath?(artifactId: string): string | undefined;
-  loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
-  /** Whether a background child of this chat still runs; a replayed row without one is interrupted. */
-  isSubagentRunning?(childId: string): boolean;
-  /** Whether the tab that owns this transcript has a turn in flight. */
-  isStreaming?(): boolean;
-  isWebEnabled?(): boolean;
-}
 
 /**
  * The messages pane of one chat view: history replay, the live assistant
@@ -73,10 +55,9 @@ export class TranscriptView {
   turnBubbles: AssistantBubble[] = [];
   // Settled approvals by tool call id, so a re-render (tab switch) keeps the record line.
   approvalOutcomes = new Map<string, ApprovalRecord>();
-  private turnError = false;
+  private turnEnd: "done" | "partial" | "error" = "done";
   readonly pendingUserSlots = new PendingUserSlots();
-  // Usage of the current turn (every assistant message since the last user
-  // message), shown as the per-answer meta. A live run also times itself.
+  // Usage of every reply since the last user message: the per-answer meta. A live run also times itself.
   turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
   private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string; messageId?: number } | null = null;
@@ -100,6 +81,7 @@ export class TranscriptView {
     // A re-render during this run (tab switch) left its activity open; keep it.
     if (!this.activity) {
       this.turnUsage = null;
+      this.turnClock = undefined;
       this.startTurn(true);
     }
     this.runStartedAt = performance.now();
@@ -109,7 +91,7 @@ export class TranscriptView {
   private startTurn(live: boolean): ActivityLine {
     this.finishTurn();
     this.turnBubbles = [];
-    this.turnError = false;
+    this.turnEnd = "done";
     this.turnLive = live;
     return this.openSegment();
   }
@@ -144,7 +126,7 @@ export class TranscriptView {
     for (const id of [...(this.textAfter?.texts.keys() ?? [])]) this.placeTextAfter(id);
     this.turnSegments = [];
     this.segmentBubbles = [];
-    segments.forEach((segment, index) => segment.finish({ error: this.turnError && index === segments.length - 1 }));
+    segments.forEach((segment, index) => segment.finish(index === segments.length - 1 ? this.turnEnd : "done"));
     const sources = new Set<string>([...this.attachedSources, ...this.reportSources]);
     this.attachedSources.clear();
     this.reportSources.clear();
@@ -157,11 +139,6 @@ export class TranscriptView {
   /** The open segment is the turn's last one; none between turns. */
   get activity(): ActivityLine | null {
     return this.turnSegments.at(-1) ?? null;
-  }
-
-  /** The open segment of the turn in flight, if any. */
-  get currentActivity(): ActivityLine | null {
-    return this.activity;
   }
 
   /**
@@ -197,10 +174,7 @@ export class TranscriptView {
     if (!card.el.isConnected) (this.activity?.approvalSlot ?? this.messagesEl).appendChild(card.el);
   }
 
-  /**
-   * A call settled with no card (a rule blocked it): show the record on its
-   * live row, as replay will.
-   */
+  /** A call settled with no card (a rule blocked it): show the record on its live row, as replay will. */
   recordApprovalOutcome(id: string, outcome: ApprovalRecord): void {
     this.rememberApprovalOutcome(id, outcome);
     this.applyApprovalRecord(id);
@@ -248,7 +222,7 @@ export class TranscriptView {
 
   /** A background child changed: update its row, wherever its turn is (U5 #1). */
   updateSubagent(toolCallId: string, details: unknown): void {
-    for (const segment of this.allSegments) if (segment.updateSubagent(toolCallId, details)) return;
+    for (const segment of [...this.allSegments].reverse()) if (segment.updateSubagent(toolCallId, details)) return;
   }
 
   /**
@@ -272,13 +246,26 @@ export class TranscriptView {
   }
 
   /** message_end for a user message: skip the one this view already rendered. */
-  endUserMessage(message: AgentMessage): void {
+  endUserMessage(message: AgentMessage, editIndex?: number): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
-    const attached = this.collectAttached(message);
-    if (!this.pendingUserSlots.take())
-      this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
-        historyImages: messageImages(message),
-      });
+    if (this.pendingUserSlots.take()) { this.collectAttached(message); return; }
+    // The running turn took it: as in a redraw, the steps so far stay above it.
+    this.waitingBubble?.discard(); // a redraw mounted it above this message: the answer gets its own
+    this.turnBubbles = this.turnBubbles.filter((bubble) => bubble !== this.waitingBubble);
+    this.waitingBubble = this.bubble = null;
+    this.finishTurn();
+    this.turnClock = this.runStartedAt ?? undefined;
+    this.renderUserMessage(promptDisplayText(messageText(message)), this.collectAttached(message), editIndex, {
+      historyImages: messageImages(message),
+    });
+  }
+
+  /** Settle a still-running step after a mid-turn redraw missed its earlier tool_execution_end. */
+  reconcileToolResult(message: AgentMessage, approval?: ApprovalRecord): void {
+    const id = (message as { toolCallId?: string }).toolCallId, segment = id ? this.turnSegments.find((candidate) => candidate.isStepRunning(id)) : undefined;
+    if (!id || !segment) return;
+    if (approval === "blocked" || approval === "auto") segment.recordApproval(id, approval);
+    segment.endStep(id, toolResultText(message), Boolean((message as { isError?: boolean }).isError), message);
   }
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
@@ -341,12 +328,7 @@ export class TranscriptView {
     this.mountedBubbles.clear();
   }
 
-  /**
-   * Rebuild the pane. `approvals` are the session's recorded approval outcomes
-   * (from its audit events), so a replayed row shows the same "Denied by you"
-   * or "Blocked by your settings" line, and failed count, as the live row did.
-   * The session holds every record, so it replaces the live cache, uncapped.
-   */
+  /** Rebuild the pane from history messages, recorded approval outcomes, and problems. */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
     const items = messages.map((message, index) => ({ kind: "message" as const, message, index }));
     renderChatTranscriptHistory(this, { items, messages }, approvals, problems);
@@ -393,10 +375,9 @@ export class TranscriptView {
       current = this.placeTextAfter(call.id, current) ?? current;
       this.applyApprovalRecord(call.id);
       const result = toolResults.get(call.id);
-      // Pass the persisted details wrapped in the result shape endStep reads
-      // (`resultObject.details`), so replay re-derives the live verdict — a
-      // stopped subagent dispatch must render red here too, not green.
-      if (result) {
+      // endStep reads `resultObject.details`, so replay re-derives the live
+      // verdict: a stopped subagent dispatch renders red here too, not green.
+      if (result && result.text !== UNFINISHED_CALL_TEXT) { // a load's placeholder: the row says not run
         current.endStep(call.id, result.text, result.isError, { details: result.details });
         this.addToolResultUsage(result.details);
       }
@@ -432,7 +413,7 @@ export class TranscriptView {
     }
     const errorMessage = (message as { errorMessage?: string }).errorMessage;
     if (errorMessage) {
-      this.turnError = true;
+      this.turnEnd = errorMessage === CHAT_CLOSED_MESSAGE ? "partial" : "error"; // the user left: nothing failed
       bubble.showError(errorMessage, { canRetry: options.canRetry });
     }
   }
@@ -461,6 +442,8 @@ export class TranscriptView {
 
   /** tool_execution_start: the row goes to the live bubble; the text after the call follows it. */
   startStep(id: string, name: string, rawArgs: string): void {
+    // A redraw mid-run drew a row for every call of the reply: a later call's start finds its row there.
+    if (this.turnSegments.some((segment) => segment.claimDrawnStep(id))) return;
     const bubble = this.ensureBubble();
     bubble.startStep(id, name, rawArgs);
     const next = this.placeTextAfter(id, bubble);
@@ -481,7 +464,7 @@ export class TranscriptView {
   /**
    * Render a user bubble already known to the view. A chat prompt counts as a
    * pending local render so its message_end does not draw it twice; a slash
-   * command that never sends a user message must not leave a slot behind.
+   * command that sends none leaves no slot; the result then removes the bubble.
    */
   renderOutgoingUserMessage(
     text: string,
@@ -490,7 +473,7 @@ export class TranscriptView {
     pendingMessageEnd = true, editIndex?: number,
   ): () => void {
     this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });
-    return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};
+    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);
   }
 
   applyStreamDelta(event: { type: string; delta?: string }): void {
@@ -552,8 +535,5 @@ export class TranscriptView {
   updateScrollPinning(): void {
     this.pin.update();
   }
-
-  scrollToBottom(options: { force?: boolean } = {}): void {
-    this.pin.scrollToBottom(options);
-  }
+  scrollToBottom(options: { force?: boolean } = {}): void { this.pin.scrollToBottom(options); }
 }

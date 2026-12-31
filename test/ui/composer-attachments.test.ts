@@ -30,7 +30,7 @@ function holds(): { wait: () => Promise<void>; release: () => Promise<void> } {
 
 const userBubbles = () => ui.$$('[data-ac="user-message"]').map((el) => el.textContent ?? "");
 const composer = () => ui.$<HTMLTextAreaElement>('[data-ac="composer-input"]') as HTMLTextAreaElement;
-const attachmentChips = () => ui.$$(".agentic-chat-chip:not(.is-pending):not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
+const attachmentChips = () => ui.$$(".agentic-chat-chip:not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
 
 async function attachNote(path = "Notes/Seed.md"): Promise<void> {
   await seedFile(ui.app, path, "seed body");
@@ -69,7 +69,7 @@ describe("attachments after a send", () => {
     await ui.send("first");
     await attachNote();
     await ui.queue("queued");
-    expect(attachmentChips()).toHaveLength(1);
+    expect(attachmentChips()).toEqual([]);
     await held.release();
     await ui.idle();
     expect(attachmentChips()).toEqual([]);
@@ -129,5 +129,42 @@ describe("attachments after a send", () => {
     await ui.send("/help");
     await ui.idle();
     expect(attachmentChips()).toHaveLength(1);
+  });
+});
+
+describe("an attached image after a redraw", () => {
+  const labels = () => ui.$$(".agentic-chat-user-attachments").map((el) => el.textContent);
+  const redraw = async () => {
+    const view = ui.view as unknown as { service: { getMessages(): unknown[] }; transcript: { renderTranscript(messages: unknown[]): void } };
+    view.transcript.renderTranscript(view.service.getMessages());
+    await settle();
+  };
+
+  it("keeps the name in the Attached line, after the notes, as when it was sent", async () => {
+    await mount([replayTextTurn("one")], { settings: { openrouterModel: "google/gemini-2.5-flash" } });
+    // The mounted vault has no binary reads of its own.
+    (ui.app.vault as unknown as { readBinary(): Promise<ArrayBuffer> }).readBinary = async () => new Uint8Array([137, 80, 78, 71]).buffer;
+    await attachNote("Pics/photo.png");
+    await attachNote();
+    await ui.send("what is this?");
+    await ui.idle();
+    expect(labels()).toEqual(["Attached: Notes/Seed.md, Pics/photo.png"]);
+    await redraw();
+    expect(labels()).toEqual(["Attached: Notes/Seed.md, Pics/photo.png"]);
+  });
+
+  it("names it on the message Ask again sends, and its redrawn thumbnail opens it", async () => {
+    await mount([replayTextTurn("one"), replayTextTurn("two")], { settings: { openrouterModel: "google/gemini-2.5-flash" } });
+    (ui.app.vault as unknown as { readBinary(): Promise<ArrayBuffer> }).readBinary = async () => new Uint8Array([137, 80, 78, 71]).buffer;
+    await attachNote("Pics/photo.png");
+    await ui.send("what is this?");
+    await ui.idle();
+    ui.$<HTMLButtonElement>('[aria-label="Ask again"]')?.click();
+    await settle(30);
+    expect(labels()).toEqual(["Attached: Pics/photo.png", "Attached: Pics/photo.png"]);
+    await redraw();
+    ui.$$(".agentic-chat-user img.is-openable").at(-1)?.click();
+    await settle();
+    expect(ui.app.workspace.opened).toEqual(["Pics/photo.png"]);
   });
 });

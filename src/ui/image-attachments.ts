@@ -379,7 +379,7 @@ export function sanitizeImageMimeType(mimeType: unknown): string {
  */
 export function collectUserImageThumbs(
   attachments: readonly ContextAttachment[],
-  historyImages: ReadonlyArray<{ data: unknown; mimeType: unknown }> | undefined,
+  historyImages: ReadonlyArray<{ data: unknown; mimeType: unknown; path?: string }> | undefined,
   resolvePath: (path: string) => string | null,
   max = 8,
 ): UserImageThumb[] {
@@ -400,7 +400,7 @@ export function collectUserImageThumbs(
   thumbs.length = 0;
   for (const image of history) {
     if (thumbs.length >= max) break;
-    const thumb = historyImageThumb(image);
+    const thumb = historyImageThumb(image, resolvePath);
     if (thumb) thumbs.push(thumb);
   }
   return thumbs;
@@ -430,9 +430,17 @@ function attachmentImageThumb(
   return src ? { src, alt: base, path: base } : null;
 }
 
-/** A persisted vision block as a thumbnail, or null when empty. */
-function historyImageThumb(image: { data: unknown; mimeType: unknown }): UserImageThumb | null {
+/**
+ * A persisted vision block as a thumbnail, or null when empty. It shows what was
+ * sent, and opens the vault image it was attached from while that file is there.
+ */
+function historyImageThumb(
+  image: { data: unknown; mimeType: unknown; path?: string },
+  resolvePath: (path: string) => string | null,
+): UserImageThumb | null {
   const data = typeof image?.data === "string" ? image.data.trim() : "";
   if (!data) return null;
-  return { src: `data:${sanitizeImageMimeType(image?.mimeType)};base64,${data}`, alt: "Attached image" };
+  const src = `data:${sanitizeImageMimeType(image?.mimeType)};base64,${data}`;
+  const vault = image.path ? attachmentImageThumb(image.path, resolvePath) : null;
+  return vault ? { src, alt: vault.alt, path: vault.path } : { src, alt: "Attached image" };
 }

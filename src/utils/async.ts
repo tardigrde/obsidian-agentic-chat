@@ -115,3 +115,12 @@ export function decodeUserinfoPart(value: string): string {
     return value;
   }
 }
+
+/** Keep `promise` in `pending` until it settles, so a shutdown can wait for it. */
+export function trackUntilSettled<T>(pending: Set<Promise<T>>, promise: Promise<T>): void {
+  pending.add(promise);
+  const done = (): void => {
+    pending.delete(promise);
+  };
+  void promise.then(done, done);
+}

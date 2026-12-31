@@ -48,6 +48,8 @@ export type WindowObservation = {
   index: number;
   title: string;
   modalTitles: string[];
+  /** The entry highlighted in the settings sidebar. A sub-page has its own title, so only this says whose page it is. */
+  settingsTab?: string;
   notices: string[];
   elements: UiElement[];
   /** Elements that matched but did not fit the per-window limit. */
@@ -391,6 +393,25 @@ export type ElementTarget = Pick<UiElement, "window" | "region" | "role" | "labe
 
 export function targetOf(element: UiElement): ElementTarget {
   return { window: element.window, region: element.region, role: element.role, label: element.label };
+}
+
+/**
+ * The step number that the checks and the fake answers go by. A replay keeps the
+ * numbers of the run it repeats: by position, a shortened replay would check
+ * after other actions than the run that found something.
+ */
+export function scheduledStep(recorded: ReadonlyArray<{ step: number }> | undefined, step: number): number {
+  return recorded?.[step - 1]?.step ?? step;
+}
+
+/** The draw of step `at`, asked in rising order. A skipped step uses up its draw. */
+export function drawAt(rng: () => number): (at: number) => number {
+  let taken = 0;
+  let value = 0;
+  return (at) => {
+    for (; taken < at; taken += 1) value = rng();
+    return value;
+  };
 }
 
 /**

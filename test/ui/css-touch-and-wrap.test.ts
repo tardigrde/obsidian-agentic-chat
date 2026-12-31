@@ -10,6 +10,16 @@ function rule(selector: string): string {
 }
 
 describe("small-screen rules in styles.css", () => {
+  it("leaves the keyboard room to Obsidian in its own phone sidebar page", () => {
+    const block = rule("body.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android) .workspace-drawer .agentic-chat-view");
+    expect(block).toContain("--ac-safe-bottom: 0px");
+  });
+
+  it("scrolls only the history rows, so the search stays on top", () => {
+    expect(rule(".agentic-chat-session-list")).toContain("flex-direction: column");
+    expect(rule(".agentic-chat-session-rows")).toContain("overflow-y: auto");
+  });
+
   it("gives history rename and delete the touch size (A03-M32)", () => {
     const block = rule(".agentic-chat-session-rename,\n.agentic-chat-session-delete");
     expect(block).toContain("min-width: var(--ac-hit)");

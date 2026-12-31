@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addProfile, defaultProfileId, listProfiles } from "../../../src/profile-settings";
+import { addProfile, defaultProfileId, listProfiles, resolveProfile, setProfileThinkingLevel, updateProfile, type ProfilePatch } from "../../../src/profile-settings";
 import type { ModelProfile } from "../../../src/profiles";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { openAICompatibleDefinitions } from "../../../src/settings-tab-models";
@@ -30,10 +30,8 @@ function open() {
     editedProfileId: () => shown,
     showProfile: (id: string) => { shown = id; },
     redraw: () => {},
-    editProfile: async (edit: (target: typeof settings) => void, id = shown) => {
-      const target = { ...settings } as typeof settings;
-      edit(target);
-      (settings.profiles[id] as ModelProfile).contextWindow = target.openaiCompatibleContextWindow;
+    updateProfile: async (patch: ProfilePatch, id = shown) => {
+      updateProfile(settings, id, patch);
     },
     setControlValue: async (_key: string, value: number) => { (settings.profiles[shown] as ModelProfile).contextWindow = value; },
     getControlValue: () => 0,
@@ -61,7 +59,7 @@ const settle = async () => { for (let i = 0; i < 10; i += 1) await Promise.resol
 describe("a profile picked while a save runs stays shown (#806 review)", () => {
   it.each(["Duplicate", "Add profile", "Delete"])("%s", async (action) => {
     const page = open();
-    buttons(page, action === "Add profile" ? "Edit profile" : "Manage profile").get(action)?.();
+    buttons(page, action === "Add profile" ? "Profile" : "Copy or delete").get(action)?.();
     if (action === "Add profile") modals.pick?.("ollama");
     await settle();
     // The new or fallback profile is shown at once; the user then picks another one.
@@ -88,7 +86,7 @@ describe("a number typed for one profile (#806 review)", () => {
     let value = "";
     const text = { inputEl: { addEventListener: (name: string, run: () => void) => events.set(name, run) }, setValue: () => text, getValue: () => value };
     const setting = { setDesc: () => setting, descEl: { createDiv: () => ({ setText: () => {} }) }, addText: (build: (t: unknown) => void) => { build(text); return setting; } };
-    const item = openAICompatibleDefinitions(() => page.settings, page.host as never).find((entry) => (entry as { name?: string }).name === "Context window (tokens)");
+    const item = openAICompatibleDefinitions(() => resolveProfile(page.settings, page.host.editedProfileId())!, page.host as never).find((entry) => (entry as { name?: string }).name === "Context window (tokens)");
     (item as unknown as { render: (s: unknown) => void }).render(setting);
 
     value = "64000";
@@ -97,5 +95,24 @@ describe("a number typed for one profile (#806 review)", () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect((page.settings.profiles[page.work] as ModelProfile).contextWindow).toBe(64000);
     expect((page.settings.profiles[other] as ModelProfile).contextWindow).toBe(0);
+  });
+});
+
+describe("Effort row appears uniformly on starting and custom profiles", () => {
+  it("shows Effort for every starting profile and stores each starting profile's Effort independently", () => {
+    const page = open();
+    for (const id of ["openrouter", "ollama", "openai-compatible", page.work]) {
+      page.host.showProfile(id);
+      const names = profileDefinitions(page.settings, page.host as never).map((entry) => (entry as { name?: string }).name);
+      expect(names, id).toContain("Effort");
+    }
+    expect(setProfileThinkingLevel(page.settings, "ollama", "low")).toBe(true);
+    expect(setProfileThinkingLevel(page.settings, "openrouter", "high")).toBe(true);
+    expect(resolveProfile(page.settings, "ollama")?.thinkingLevel).toBe("low");
+    expect(resolveProfile(page.settings, "openrouter")?.thinkingLevel).toBe("high");
+    expect(resolveProfile(page.settings, "openai-compatible")?.thinkingLevel).toBe("high");
+    expect(setProfileThinkingLevel(page.settings, "openai-compatible", "minimal")).toBe(true);
+    expect(resolveProfile(page.settings, "openai-compatible")?.thinkingLevel).toBe("minimal");
+    expect(resolveProfile(page.settings, "openrouter")?.thinkingLevel).toBe("high");
   });
 });

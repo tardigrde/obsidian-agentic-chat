@@ -162,8 +162,9 @@ describe("compaction card during a running turn", () => {
     });
     await settle();
 
-    const transcript = (ui.view as unknown as { transcript: { currentActivity: unknown } }).transcript;
-    expect(transcript.currentActivity).not.toBeNull();
+    // Still the redrawn segment with the running call, not a fresh one opened after closing it.
+    const transcript = (ui.view as unknown as { transcript: { activity: { hasStep(id: string): boolean } | null } }).transcript;
+    expect(transcript.activity?.hasStep("call-1")).toBe(true);
     expect(ui.$(".agentic-chat-compaction")).not.toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { isSummaryMessage } from "./compaction";
 import { parseSubagentReport } from "./subagent-reports";
+import { isHealedResult } from "../session/dangling-tool-calls";
 
 /** A flattened tool result, keyed elsewhere by its tool-call id. */
 export interface ToolResultLite {
@@ -16,10 +17,17 @@ export interface ToolResultLite {
 }
 
 /** Index every `toolResult` message by its originating tool-call id. */
+/** The results of the reply at `reply`: they come before the next one. Some providers number every reply's calls alike. */
+export function resultsOfReply(messages: readonly AgentMessage[], reply: number): Map<string, ToolResultLite> {
+  const next = messages.findIndex((message, index) => index > reply && message.role === "assistant");
+  return collectToolResults(messages.slice(reply + 1, next < 0 ? undefined : next));
+}
+
 export function collectToolResults(messages: AgentMessage[]): Map<string, ToolResultLite> {
   const map = new Map<string, ToolResultLite>();
   for (const message of messages) {
-    if (message.role === "toolResult") {
+    // A result made on load never replaces a real one: the chat history holds it last.
+    if (message.role === "toolResult" && !(map.has(message.toolCallId) && isHealedResult(message))) {
       map.set(message.toolCallId, {
         text: toolResultText(message),
         isError: message.isError,
@@ -106,6 +114,8 @@ export function toolResultText(result: unknown): string {
 export interface MessageImageLite {
   data: string;
   mimeType: string;
+  /** The vault path it was attached from, so a redraw can name it. Never sent to a provider. */
+  path?: string;
 }
 
 /** Image blocks contained in a message (user vision attachments). */
@@ -116,9 +126,14 @@ export function messageImages(message: AgentMessage): MessageImageLite[] {
     const data = block.data;
     if (typeof data !== "string" || !data) continue;
     const mimeType = typeof block.mimeType === "string" && block.mimeType ? block.mimeType : "image/png";
-    images.push({ data, mimeType });
+    images.push({ data, mimeType, ...imagePath(block) });
   }
   return images;
+}
+
+function imagePath(block: object): { path?: string } {
+  const path = (block as { path?: unknown }).path;
+  return typeof path === "string" && path ? { path } : {};
 }
 
 function stringFromPrimitive(value: unknown): string {
@@ -162,6 +177,7 @@ export function lastUserTurn(messages: AgentMessage[]): LastUserTurn | undefined
         type: "image" as const,
         data: stringFromPrimitive(block.data),
         mimeType: stringFromPrimitive(block.mimeType),
+        ...imagePath(block),
       }))
       .filter((image) => image.data !== "" && image.mimeType !== "");
     return { text, images };

@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { startState } from "../../scripts/chaos/start-state";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findingKey, firstNewFinding, firstCatch, parseSeeds, cleanVerdict, flagValue, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
+import { findingKey, firstNewFinding, firstCatch, parseSeeds, cleanVerdict, flagValue, pickSet, plantRan, plantSource, readFinding, resolvePlants, summarize, type Plant, type ScoreRow, type ScoreSet } from "../../scripts/chaos/score-core";
 import { loadCorpus } from "../../scripts/sabotage.mjs";
 
 const plant = (id: string, patch: Partial<Plant> = {}): Plant => ({ id, bug: id, path: "src/a.ts", old: "ok()", new: "no()", ...patch });
@@ -12,6 +13,13 @@ describe("chaos score", () => {
     expect(findingKey(one)).toBe(findingKey(two));
     expect(firstNewFinding([one], new Set([findingKey(two)]))).toBeUndefined();
     expect(firstNewFinding([one, { source: "oracle:stuck", message: "x" }], new Set([findingKey(two)]))?.source).toBe("oracle:stuck");
+  });
+
+  it("matches a star inside a known key as any text", () => {
+    const known = new Set(['oracle:redraw|gone: "Row*done*model*']);
+    const row = (state: string) => ({ source: "oracle:redraw", message: `gone: "Row: List the notes.${state} by model · default"` });
+    expect(firstNewFinding([row("done")], known)).toBeUndefined();
+    expect(firstNewFinding([row("stopped")], known)).toBeDefined();
   });
 
   it("refuses a set with an unknown id, a stale anchor, or a bug listed twice", () => {
@@ -69,11 +77,15 @@ describe("chaos score", () => {
     expect(cleanVerdict({ steps: 30, findings: [] }, "x030", key)).toBe("caught");
     expect(cleanVerdict({ steps: 30, findings: [same] }, "x030", key)).toBe("also-on-clean");
     expect(cleanVerdict({ steps: 12, findings: [] }, "x030", key)).toBe("flaky");
+    expect(cleanVerdict({ steps: 0, findings: [] }, "end", key, 30)).toBe("flaky");
+    expect(cleanVerdict({ steps: 30, findings: [] }, "end", key, 30)).toBe("caught");
   });
 
-  it("gives the same key to a finding that names the run's own temp folder", () => {
+  it("gives the same key to a finding that names the run's own temp folder or session file", () => {
     const at = (folder: string) => findingKey({ source: "oracle:error", message: `boom @ file:///tmp/${folder}/vault/main.js:10` });
     expect(at("chaos-monkey-BCg8YM")).toBe(at("chaos-monkey-Y9fnen"));
+    const session = (name: string) => findingKey({ source: "oracle:error", message: `corrupt sessions/${name}.jsonl` });
+    expect(session("2026-04-19T10-00-00_abc123")).toBe(session("2026-04-19T11-22-33_xyz999"));
   });
 
   it("refuses a flag that has no value", () => {
@@ -84,7 +96,7 @@ describe("chaos score", () => {
   });
 
   it("refuses seeds that would run nothing", () => {
-    expect(parseSeeds(undefined)).toEqual([1, 2]);
+    expect(parseSeeds(undefined)).toEqual([1, 2, 3]);
     expect(parseSeeds("21,3")).toEqual([21, 3]);
     for (const bad of [",", "", "foo", "1,1", "-1", "1.5"]) expect(() => parseSeeds(bad)).toThrow("--seeds");
   });
@@ -95,7 +107,7 @@ describe("chaos score", () => {
     expect(plantRan(source, plant("p", { old: "ok()" }), ran)).toBe(true);
     expect(plantRan(source, plant("p", { old: "later()" }), ran)).toBe(false);
     expect(plantRan("const x = ok();", plant("p"), ran)).toBeUndefined();
-    expect(plantRan(source, plant("p", { path: "src/a.svelte" }), ran)).toBeUndefined();
+    expect(plantRan(source, plant("p", { path: "src/a.css" }), ran)).toBeUndefined();
   });
 
   it("keeps the committed set planted on real code", () => {
@@ -104,5 +116,25 @@ describe("chaos score", () => {
     expect(errors).toEqual([]);
     expect(plants.length).toBe(set.bugs.length + 1);
     expect(set.bugs.length).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe("the score set", () => {
+  const set = JSON.parse(readFileSync("scripts/chaos/score-set.json", "utf8")) as ScoreSet;
+  it("holds unseen bugs apart from the ones the harness is tuned on, and both resolve", () => {
+    const corpus = loadCorpus();
+    const read = (file: string): string | null => (existsSync(file) ? readFileSync(file, "utf8") : null);
+    const scored = set.bugs.map((bug) => bug.id);
+    expect(set.holdout?.length).toBe(20);
+    expect(set.holdout?.filter((id) => scored.includes(id))).toEqual([]);
+    expect(set.fresh?.length).toBe(20);
+    expect(set.fresh?.filter((id) => scored.includes(id) || set.holdout?.includes(id))).toEqual([]);
+    for (const name of ["main", "holdout", "fresh"] as const) expect(resolvePlants(pickSet(set, name), corpus, read).errors).toEqual([]);
+  });
+
+  it("runs a phone seed and a full-tabs seed when none is named", () => {
+    const states = parseSeeds(undefined).map(startState);
+    expect(states.some((state) => state.phone)).toBe(true);
+    expect(states.some((state) => state.fullTabs)).toBe(true);
   });
 });

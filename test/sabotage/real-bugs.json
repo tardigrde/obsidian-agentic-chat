@@ -95,8 +95,8 @@
     "fix": "2bba1093",
     "bug": "a subagent's per-tool Ask is allowed without a card",
     "path": "src/agent/approval-policy.ts",
-    "old": "  if (perTool === \"ask\") return { policy: \"ask\" };\n  return { policy: \"allow\" };",
-    "new": "  if (perTool === \"ask\") return { policy: \"allow\" };\n  return { policy: \"allow\" };"
+    "old": "  if (perTool === \"ask\") return { policy: \"ask\" };\n  if (isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };",
+    "new": "  if (perTool === \"ask\") return { policy: \"allow\" };\n  if (isSubagentProfileStartArgs(query.args) && perTool !== \"allow\") return { policy: \"ask\" };"
   },
   {
     "id": "PRIVACY-tag-rules-cache-not-ready",
@@ -1696,8 +1696,8 @@
     "claim": "NONE",
     "bug": "A slash command or # instruction runs without taking a report waiting after Stop (A07-M6).",
     "path": "src/agent/agent-service.ts",
-    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
-    "new": "    await this.runPrompt((agent) => agent.prompt(plan.prompt));\n",
+    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    }, expectedSessionToken);\n",
+    "new": "    await this.runPrompt((agent) => agent.prompt(plan.prompt), expectedSessionToken);\n",
     "fix": "G7 pending reports (A07-M6)"
   },
   {
@@ -1912,8 +1912,8 @@
     "claim": "NONE",
     "bug": "A slash command blocked by preflight lifts the post-Stop report pause before any turn is accepted, so a later child report starts a turn (A07-M6 follow-up).",
     "path": "src/agent/agent-service.ts",
-    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
-    "new": "    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
+    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    }, expectedSessionToken);\n",
+    "new": "    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    }, expectedSessionToken);\n",
     "fix": "b29d88c9 (review notes)"
   },
   {
@@ -1929,7 +1929,7 @@
     "id": "PENDING-save-not-retried",
     "claim": "NONE",
     "bug": "A failed waiting-report append is not retried, so live spend is settled before the report is durable and a reload can lose it (A02-M5 follow-up).",
-    "path": "src/agent/subagent-reports.ts",
+    "path": "src/agent/report-persist.ts",
     "old": "  return attempt().catch(attempt);\n",
     "new": "  return attempt();\n",
     "fix": "b29d88c9 (review notes)"
@@ -2021,17 +2021,8 @@
     "fix": "281c83e7",
     "bug": "a just-sent message has no edit index, so clicking it does nothing until a redraw (A01-M24)",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length + waitingReports);",
-    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length);"
-  },
-  {
-    "id": "P2-queued-chip-recall",
-    "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "ArrowUp recall while a queued prompt waits leaves the chip preview naming the old queued text (A01-M27)",
-    "path": "src/ui/composer-controller.ts",
-    "old": "    if (result.value !== undefined) {\n      this.setComposerValueQuiet(result.value);\n      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();\n    }",
-    "new": "    if (result.value !== undefined) this.setComposerValueQuiet(result.value);"
+    "old": "        if (acceptedKind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, nextUserMessageIndex(service) + waitingReports);",
+    "new": "        if (acceptedKind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, nextUserMessageIndex(service));"
   },
   {
     "id": "P2-retry-inflight-guard",
@@ -2200,8 +2191,8 @@
     "claim": "NONE",
     "bug": "Session export drops the provider error message of a failed assistant turn (A03-M15).",
     "path": "src/session/export.ts",
-    "old": "  if (error) lines.push(`Error: ${error}`, \"\");\n",
-    "new": "  if (false && error) lines.push(`Error: ${error}`, \"\");\n",
+    "old": "  if (error) addText(left ? error : `Error: ${error}`);",
+    "new": "  if (false && error) addText(left ? error : `Error: ${error}`);",
     "fix": "5e3cda0e (P4)"
   },
   {
@@ -2606,8 +2597,8 @@
     "fix": "69faa313 (P3)",
     "bug": "A saved tab that fails to load disappears without a notice (A03-M26).",
     "path": "src/ui/chat-actions.ts",
-    "old": "        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);",
-    "new": "        // notice suppressed"
+    "old": "      showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);",
+    "new": "      // notice suppressed"
   },
   {
     "id": "P3-a03-m27-close-only-tab",
@@ -3537,15 +3528,6 @@
     "new": "      const next = \", or switch to OAuth from the banner.\";"
   },
   {
-    "id": "P7-bare-at-queued-deliver",
-    "claim": "NONE",
-    "fix": "P7 (#756)",
-    "bug": "a queued prompt edited to a bare @ is still delivered as a user message (CH-140-2).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (isBareMention(text)) return;\n    const input = this.deps.inputEl();",
-    "new": "    const input = this.deps.inputEl();"
-  },
-  {
     "id": "P1-idle-stream-timeout",
     "claim": "NONE",
     "fix": "e0d3ae9b (#750)",
@@ -3605,8 +3587,8 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "a /compact result renders in whichever tab is active after the await (OWN-3).",
     "path": "src/ui/slash/session.ts",
-    "old": "  if (ctx.service !== service || service.getSessionToken() !== sessionToken) return;",
-    "new": "  if (false && (ctx.service !== service || service.getSessionToken() !== sessionToken)) return;"
+    "old": "  if (!scope.isCurrentView()) return;",
+    "new": "  if (false && !scope.isCurrentView()) return;"
   },
   {
     "id": "P1-report-turn-usage",
@@ -3686,8 +3668,8 @@
     "fix": "v4.1 (A01-M6b)",
     "bug": "An edit-resend rewinds before the send is prepared, so a Stop or a failed prepare drops the later turns.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    const rewind = { index, done: false };\n",
-    "new": "    const rewind = { index, done: false };\n    await service.truncateMessages(index);\n"
+    "old": "    const rewind = { index, done: false, token: editToken };\n",
+    "new": "    const rewind = { index, done: false, token: editToken };\n    await tab.service.truncateMessages(index, editToken);\n"
   },
   {
     "id": "TURN-blocked-resend-leaves-edit",
@@ -3713,7 +3695,7 @@
     "fix": "v4.1 (A03-M24)",
     "bug": "/undo after a download reverts the edit before it.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {",
+    "old": "    } else if (MUTATING_TOOLS.has(context.toolCall.name) && !signal?.aborted) {",
     "new": "    } else if (MUTATING_TOOLS.has(\"none\")) {"
   },
   {
@@ -3884,8 +3866,8 @@
     "fix": "v4.1 PR-4",
     "bug": "an edit in the open settings tab was lost after Sync replaced data.json (RW-14).",
     "path": "src/main.ts",
-    "old": "      this.settingTab?.update();\n",
-    "new": ""
+    "old": "      // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).\n      this.settingTab?.update();\n",
+    "new": "      // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).\n"
   },
   {
     "id": "SET-double-click-add",
@@ -4046,8 +4028,8 @@
     "fix": "v4.1 (A10-M11)",
     "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
     "path": "src/ui/slash/model.ts",
-    "old": "      void ctx.service.setActiveModel(profileId, model.id, binding).then(",
-    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProfile().id, model.id, binding).then("
+    "old": "      void scope.service.setActiveModel(profileId, model.id, binding).then(",
+    "new": "      void scope.service.setActiveModel(scope.service.getActiveProfile().id, model.id, binding).then("
   },
   {
     "id": "CAP-empty-answer-replaces-good",
@@ -4244,8 +4226,8 @@
     "fix": "#782 review",
     "bug": "A model picked while a turn runs shows up in that turn's audit end event, compaction, and subagents, though the turn still runs on the old model.",
     "path": "src/agent/agent-chat-model.ts",
-    "old": "    this.turnSnapshot ??= { context: this.nextContext(), observability: this.nextObservability() };",
-    "new": "    this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };"
+    "old": "    if (event.type === \"agent_start\") {\n      this.turnSnapshot ??= { context: this.nextContext(), observability: this.nextObservability() };",
+    "new": "    if (event.type === \"agent_start\") {\n      this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };"
   },
   {
     "id": "MODEL-picker-binding-taken-after-fetch",
@@ -4343,8 +4325,8 @@
     "fix": "#789",
     "bug": "/export after a compaction writes only what the model still sees.",
     "path": "src/ui/slash/session.ts",
-    "old": "const messages = service.getChatMessages();",
-    "new": "const messages = service.getMessages();"
+    "old": "const messages = scope.service.getChatMessages();",
+    "new": "const messages = scope.service.getMessages();"
   },
   {
     "id": "RC2-rewind-pins-reply-model",
@@ -4563,15 +4545,6 @@
     "new": "    const input = activeDocument.createEl(\"input\", { type: \"file\" });"
   },
   {
-    "id": "QUEUE-plain-input-event",
-    "claim": "NONE",
-    "fix": "chaos fuzz 2026-12-25",
-    "bug": "with a draft queued, the attach (@) button threw before the note list could open, so it seemed to do nothing.",
-    "path": "src/ui/chat-view.ts",
-    "old": "(\"isComposing\" in inputEvent && inputEvent.isComposing)) return;",
-    "new": "((inputEvent as UIEvent).instanceOf(InputEvent) && (inputEvent as InputEvent).isComposing)) return;"
-  },
-  {
     "id": "SESS-first-turn-tab-lost",
     "claim": "SESS-12",
     "fix": "chaos fuzz 2026-12-27",
@@ -4588,5 +4561,194 @@
     "path": "src/ui/retry-turn.ts",
     "old": "renderOutgoingUserMessage(display, attachmentsNamedIn(prompt), images",
     "new": "renderOutgoingUserMessage(display, [], images"
+  },
+  {
+    "id": "CHAT-redraw-drops-image-name",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "after a redraw a message with an attached picture lost its \"Attached:\" line: the chat did not keep the picture's vault path.",
+    "path": "src/ui/context-builder.ts",
+    "old": "mimeType: shrunk.mimeType, path: file.path };",
+    "new": "mimeType: shrunk.mimeType };"
+  },
+  {
+    "id": "CHAT-redrawn-thumbnail-inert",
+    "claim": "TURN-8",
+    "fix": "follow-up to #867",
+    "bug": "after a redraw an attached picture's thumbnail no longer opened the vault image.",
+    "path": "src/ui/image-attachments.ts",
+    "old": "const vault = image.path ? attachmentImageThumb(image.path, resolvePath) : null;",
+    "new": "const vault = null as UserImageThumb | null;"
+  },
+  {
+    "id": "CHAT-opened-chat-shows-placeholder-result",
+    "claim": "TURN-8",
+    "fix": "#850",
+    "bug": "an opened chat showed a placeholder result under a cut-off call, which a redraw then dropped.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "if (result && result.text !== UNFINISHED_CALL_TEXT) {",
+    "new": "if (result) {"
+  },
+  {
+    "id": "CHAT-redraw-placeholder-takes-later-result",
+    "claim": "TURN-8",
+    "fix": "#850",
+    "bug": "a redraw put a load's placeholder last, where it replaced the result of a later call with the same id.",
+    "path": "src/agent/message-content.ts",
+    "old": " && !(map.has(message.toolCallId) && isHealedResult(message))",
+    "new": ""
+  },
+  {
+    "id": "SESS-turn-end-reason-lost",
+    "claim": "TURN-19",
+    "fix": "follow-up to #872",
+    "bug": "after Retry nothing in the session file said why the turn before it had failed.",
+    "path": "src/agent/action-audit-log.ts",
+    "old": "      ...(ended ? { ended:",
+    "new": "      ...(ended && !ended ? { ended:"
+  },
+  {
+    "id": "SESS-closed-chat-says-aborted",
+    "claim": "SESS-15",
+    "fix": "follow-up to #872",
+    "bug": "a chat closed while it worked showed \"Request aborted\" when it opened again.",
+    "path": "src/agent/cap-stop.ts",
+    "old": "    else if (this.closing) message.errorMessage = CHAT_CLOSED_MESSAGE;",
+    "new": ""
+  },
+  {
+    "id": "TURN-busy-provider-short-waits",
+    "claim": "TURN-20",
+    "fix": "follow-up to #872",
+    "bug": "a busy provider got two retries within about 1.5 seconds, so the turn failed while the load was still there.",
+    "path": "src/agent/error-classifier.ts",
+    "old": "if (maxRetries <= 0 || !isProviderBusy(classified))",
+    "new": "if (maxRetries <= 0 || classified)"
+  },
+  {
+    "id": "CMD-doctor-cap-says-switch-model",
+    "claim": "CMD-20",
+    "fix": "follow-up to #872",
+    "bug": "/doctor told the user to switch the model after a spend cap stop.",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  if (!isCostCapError(error)) return",
+    "new": "  if (error) return"
+  },
+  {
+    "id": "CMD-export-section-per-reply",
+    "claim": "CMD-21",
+    "fix": "follow-up to #872",
+    "bug": "/export wrote a new Assistant heading for each model reply, so one answer became many sections.",
+    "path": "src/session/export.ts",
+    "old": "      turn ??= {",
+    "new": "      endTurn();\n      turn = {"
+  },
+  {
+    "id": "APPR-card-for-same-properties",
+    "claim": "APPR-20",
+    "fix": "follow-up to #872",
+    "bug": "a property change that changes nothing asked for approval.",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "        if (unchanged) noChange",
+    "new": "        if (unchanged && !unchanged) noChange"
+  },
+  {
+    "id": "TURN-queued-message-other-active-note",
+    "claim": "TURN-4",
+    "fix": "follow-up to #874",
+    "bug": "a queued message named the note that was open when it was sent, not the one it was written about.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "noted === undefined ?",
+    "new": "noted === undefined || noted ?"
+  },
+  {
+    "id": "SESS-left-chat-has-no-end",
+    "claim": "SESS-15",
+    "fix": "follow-up to #872",
+    "bug": "/new during a turn left the old chat with a message, no reason and no Retry.",
+    "path": "src/agent/conversation.ts",
+    "old": "      await this.stopRunningTurn();\n    } finally {",
+    "new": "      await Promise.resolve();\n    } finally {"
+  },
+  {
+    "id": "UNDO-stale-copy-loses-outside-edit",
+    "claim": "NONE",
+    "bug": "The undo keeps an old cached copy of a note that another program just changed, so /undo does not bring that change back.",
+    "path": "src/agent/undo.ts",
+    "old": "await app.vault.read(entry) : null;",
+    "new": "await app.vault.cachedRead(entry) : null;",
+    "fix": "1.7.0-rc.4 review follow-ups"
+  },
+  {
+    "id": "APPR-phone-mode-menu-closes-sidebar",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "The phone's mode menu is an in-page menu, so Obsidian 1.16 closes the sidebar and the note is left on screen.",
+    "path": "src/ui/mode-control.ts",
+    "old": "if (!Platform.isMobile) menu.setUseNativeMenu(false);",
+    "new": "menu.setUseNativeMenu(false);"
+  },
+  {
+    "id": "SESS-phone-window-over-note",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "A window opened from the phone sidebar shows over the note page, because Obsidian still marks that page as active.",
+    "path": "src/ui/sidebar-window.ts",
+    "old": "    Object.assign(window, { activeWindow: doc.defaultView, activeDocument: doc });\n",
+    "new": ""
+  },
+  {
+    "id": "SESS-phone-history-opens-keyboard",
+    "claim": "SESS-8",
+    "fix": "1.7.0-rc.4 phone check (Obsidian 1.16)",
+    "bug": "History opens the phone keyboard over the list and its close button.",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "if (!Platform.isMobile) search.focus();",
+    "new": "search.focus();"
+  },
+  {
+    "id": "SESS-new-tab-chip-late",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "The new tab shows in the tab strip only after its conversation is made.",
+    "path": "src/ui/chat-tabs.ts",
+    "old": "    this.syncTabStrip();\n    await this.deps.initializeFreshTab(tab);",
+    "new": "    await this.deps.initializeFreshTab(tab);"
+  },
+  {
+    "id": "TURN-message-waits-for-mcp",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "A sent message shows only after the turn connected to every MCP server, up to a second later.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "this.deps.transcript()?.renderOutgoingUserMessage?.(text, staged.attachments, undefined, false)",
+    "new": "undefined"
+  },
+  {
+    "id": "TURN-tab-switch-loses-sending-bubble",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.5 review",
+    "bug": "A switch to another tab and back while a turn prepares loses the sent message until the turn starts.",
+    "path": "src/ui/chat-view.ts",
+    "old": "this.turn.sending.show(); ",
+    "new": ""
+  },
+  {
+    "id": "CMD-export-no-change-is-error",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "The export marks a property change that changed nothing as an error.",
+    "path": "src/session/export.ts",
+    "old": "\" (no change)\" : \" (error)\"",
+    "new": "\" (error)\" : \" (error)\""
+  },
+  {
+    "id": "TURN-stop-leaves-sending-bubble",
+    "claim": "NONE",
+    "fix": "1.7.0-rc.4 owner test",
+    "bug": "Stop while a turn prepares leaves the early bubble of a message that was not sent.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    this.sending.drop();\n",
+    "new": ""
   }
 ]

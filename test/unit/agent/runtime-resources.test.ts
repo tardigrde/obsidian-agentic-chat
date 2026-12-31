@@ -612,4 +612,24 @@ describe("agent runtime resources", () => {
       }),
     ]);
   });
+
+  it("reads ignoredGlobs from a live settings getter after an external settings object swap", async () => {
+    const app = await seededApp();
+    let current = settings({ ignoredGlobs: "" });
+    const resources = await loadAgentRuntimeResources(
+      app,
+      current,
+      undefined,
+      undefined,
+      undefined,
+      [],
+      false,
+      undefined,
+      () => current,
+    );
+    expect(resources.ignoreMatcher("Private/secret.md")).toBe(false);
+    // Simulate SettingsStore.replace(next) swapping the settings object reference.
+    current = settings({ ignoredGlobs: "Private/**" });
+    expect(resources.ignoreMatcher("Private/secret.md")).toBe(true);
+  });
 });

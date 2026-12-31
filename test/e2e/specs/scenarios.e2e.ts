@@ -1,5 +1,5 @@
-import { describe, it } from "mocha";
-import { PHONE_PASS, runScenario, runsInThisPass, type Scenario } from "../support/scenario";
+import { after, describe, it } from "mocha";
+import { formatScreenCheckSummary, PHONE_PASS, runScenario, runsInThisPass, screenChecks, type Scenario } from "../support/scenario";
 import * as approval from "../scenarios/approval.scenario";
 import * as approvalCards from "../scenarios/approval-cards.scenario";
 import * as limits from "../scenarios/limits.scenario";
@@ -30,6 +30,10 @@ const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMo
 const SCENARIOS = ALL.filter(runsInThisPass);
 
 describe("acceptance scenarios", function () {
+  after(function () {
+    console.warn(formatScreenCheckSummary(screenChecks, SCENARIOS.length));
+  });
+
   for (const scenario of SCENARIOS) {
     it(`${scenario.id} [${scenario.claims.join(", ")}]${PHONE_PASS ? " (phone)" : ""}`, async function () {
       await runScenario(scenario);

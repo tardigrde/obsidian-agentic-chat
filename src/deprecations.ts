@@ -67,6 +67,13 @@ export const DEPRECATIONS = {
     replacement: "choose the model normally; /model switches it again, and /effort sets reasoning effort",
     removeIn: "2.0.0",
   },
+  "session-missing-profile-no-fallback": {
+    what: "a chat whose saved provider or profile is missing or has no API key no longer falls back silently to the default provider",
+    kind: "hint",
+    since: "1.7.0",
+    replacement: "run /model (or click the model name) to pick a profile, or add the missing key in Settings → Models",
+    removeIn: "2.0.0",
+  },
   "settings-approval-global-policy": {
     what: "approval.mutating (the global \"Before mutating tools\" policy) is dropped on load: a stored deny becomes a Deny row on each change tool and MCP server, a stored allow asks (ADR 0017)",
     kind: "migration",

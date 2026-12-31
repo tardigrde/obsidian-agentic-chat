@@ -165,7 +165,7 @@ The `ask_user` tool pauses a turn and asks a question.
   cycles the level, as does Alt+click), a spacer, the **context ring** with its %,
   **Safe / YOLO** (a shield, orange while YOLO, icon only on touch), and one round
   button: **Stop** on an empty draft, **Queue** once the user types, else send
-  (`data-ac-state` `send`, `stop`, `queue`, `update`). Escape stops the turn;
+  (`data-ac-state` `send`, `stop`, `queue`). Escape stops the turn;
   Enter while a turn runs steers.
 - **Context ring:** % only. The breakdown is the hover tooltip on desktop; a tap,
   Enter, or Space opens it as a panel above the card, and Esc or a tap outside
@@ -173,8 +173,8 @@ The `ask_user` tool pauses a turn and asks a question.
   the last reply. Deferred MCP tools are not sent, so they show as a count, not
   tokens.
 - **Status line** above the card, only while it has news (`Waiting for your
-  approval`, `Restored your draft`). **Queued follow-up:** the dashed chip in the
-  chips row.
+  approval`, `Restored your draft`). **Queued messages:** dashed bubbles
+  at the end of the chat, each with a pencil and an X.
 
 ## Other surfaces
 

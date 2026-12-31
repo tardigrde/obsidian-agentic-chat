@@ -111,9 +111,14 @@ describe("multi-tab background approval (effort + notify+label)", function () {
       const style = getComputedStyle(dot);
       return { name: style.animationName, seconds: parseFloat(style.animationDuration), playState: style.animationPlayState };
     });
-    expect(pulse.name).toBe("agentic-chat-pulse");
-    expect(pulse.seconds).toBe(2.8);
-    expect(pulse.playState).toBe("running");
+    // With reduced motion (the Windows CI runner) the dot stays still on purpose.
+    if (await browser.execute(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      expect(pulse.name).toBe("none");
+    } else {
+      expect(pulse.name).toBe("agentic-chat-pulse");
+      expect(pulse.seconds).toBe(2.8);
+      expect(pulse.playState).toBe("running");
+    }
     expect(activeIndex).toBe(1);
 
     // Switching back shows the waiting card in tab one, below its activity line.

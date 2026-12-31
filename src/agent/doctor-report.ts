@@ -3,7 +3,8 @@ import type { LoadedPlugin } from "../plugins/loader";
 import type { ModelCatalogStatus } from "../llm/pricing-cache";
 import type { CapabilityField, ModelCapabilities } from "../llm/capabilities";
 import type { AgentRuntimeDiagnostics } from "./diagnostics";
-import { formatMcpDiagnosticRows } from "./diagnostics";
+import { formatMcpDiagnosticRows, mcpErrorText } from "./diagnostics";
+import { isCostCapError } from "./error-classifier";
 
 /**
  * `/doctor` as one object (U4 #17, owner decision 2026-11-21): problems first,
@@ -49,6 +50,8 @@ export interface DoctorInput {
   /** True when the active model's cost is unknown (no price, or gateway omitted usage). */
   priceUnknown?: boolean;
   hasApiKey: boolean;
+  /** Web access is on, but this search service has no API key. */
+  webSearchWithoutKey?: string;
   /** Why this chat's profile cannot send (deleted or without a key); the chat asks for another one. */
   lostProfile?: string;
   builtinSkillNames: readonly string[];
@@ -75,7 +78,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   if (input.lostProfile) {
     problems.push({ code: "lost_profile", severity: "error", text: input.lostProfile, fix: "Run /model and pick a profile, or add its key in Settings → Models." });
   } else if (!input.hasApiKey && d.provider !== "ollama") {
-    problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Provider: add the key." });
+    problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Models: add the key." });
   }
   if (!d.model.trim()) {
     problems.push({ code: "no_model", severity: "error", text: `No model is selected for ${d.provider}.`, fix: "Settings → Models: choose a model." });
@@ -114,7 +117,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     problems.push({
       code: "mcp_error",
       severity: "warn",
-      text: `MCP server "${server.serverName}" fails: ${server.error ?? "unknown error"}.`,
+      text: `MCP server "${server.serverName}" fails: ${mcpErrorText(server)}.`,
       fix: server.authType === "oauth" ? "Settings → MCP: sign in again." : "Settings → MCP: check the URL and the key, then Test.",
     });
   }
@@ -133,7 +136,10 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     });
   }
   if (d.state.lastError) {
-    problems.push({ code: "last_error", severity: "warn", text: `The last run ended in an error: ${d.state.lastError}`, fix: "Ask again, or switch the model." });
+    problems.push({ code: "last_error", severity: "warn", text: `The last run ended in an error: ${d.state.lastError}`, fix: lastErrorFix(d.state.lastError) });
+  }
+  if (input.webSearchWithoutKey) {
+    problems.push({ code: "web_search_no_key", severity: "warn", text: "Web search has no API key.", fix: `Add the ${input.webSearchWithoutKey} key in the settings.` });
   }
   if (d.observability.enabled && !d.observability.endpointConfigured) {
     problems.push({
@@ -174,7 +180,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const costText = priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd) + subagentCost;
   const essentials: Array<[string, string]> = [
     ["Model", `${d.provider} · ${d.model}`],
-    ["Mode", d.approval.perToolOverrides > 0 ? `${d.mode} · ${d.approval.perToolOverrides} per-tool rows` : d.mode],
+    ["Mode", d.mode + ownRules(d.approval.perToolOverrides)],
     // The active level, clamped to what the model supports (was in `/status`, U5 #4).
     ["Thinking", d.thinkingLevel],
     ["Context", d.state.contextPercent === null ? "unknown" : `${d.state.contextPercent}%`],
@@ -204,7 +210,12 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const mcp = d.resources.mcpServers;
   const mcpFailing = (server: (typeof mcp)[number]) =>
     server.status === "error" || (server.status === "ok" && server.toolCount === 0);
+  const mcpOk = mcp.filter((server) => server.status === "ok" && server.toolCount > 0).length;
+  const mcpDisabled = mcp.filter((server) => server.status === "disabled").length;
   const mcpFailed = mcp.filter(mcpFailing).length;
+  const mcpSummaryParts = [`${mcpOk} ok`];
+  if (mcpDisabled > 0) mcpSummaryParts.push(`${mcpDisabled} disabled`);
+  if (mcpFailed > 0) mcpSummaryParts.push(`${mcpFailed} failing`);
   const sections: DoctorSection[] = [
     {
       title: "Session and cost",
@@ -233,7 +244,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     },
     {
       title: "MCP",
-      summary: mcp.length === 0 ? "none" : `${mcp.length - mcpFailed} ok${mcpFailed > 0 ? `, ${mcpFailed} failing` : ""}`,
+      summary: mcp.length === 0 ? "none" : mcpSummaryParts.join(", "),
       rows: mcp.length === 0 ? [["MCP", "(none)"]] : formatMcpDiagnosticRows(mcp),
     },
     {
@@ -251,7 +262,18 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   return { status, problems, essentials, notes, sections };
 }
 
-function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
+function lastErrorFix(error: string): string {
+  if (!isCostCapError(error)) return "Ask again, or switch the model.";
+  if (error.includes("across all conversations")) return 'Raise "Spend cap, all conversations" in the settings.';
+  return 'Raise "Spend cap per conversation" in the settings, or start a new chat.';
+}
+
+function ownRules(tools: number): string {
+  if (tools === 0) return "";
+  return tools === 1 ? " · 1 tool with its own rule" : ` · ${tools} tools with their own rules`;
+}
+
+export function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
   const from = (field: CapabilityField): string => (caps.sources[field] ? ` · ${caps.sources[field]}` : "");
   const unknown = "unknown";
   const levels = caps.levels

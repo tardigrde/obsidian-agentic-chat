@@ -26,24 +26,6 @@ function holds(): { wait: () => Promise<void>; release: () => Promise<void> } {
 }
 
 describe("P2 composer and live edit", () => {
-  it("A01-M27: recalling history while a prompt is queued updates the pending chip preview", async () => {
-    const held = holds();
-    await mount([replayTextTurn("one", { hold: true })], { waitForRelease: held.wait });
-    await ui!.send("first");
-    await settle();
-    await ui!.queue("queued A");
-    const input = ui!.$<HTMLTextAreaElement>('[data-ac="composer-input"]')!;
-    const chipText = () => ui!.$(".agentic-chat-chip.is-pending")?.textContent ?? "";
-    expect(chipText()).toContain("queued A");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
-    await settle();
-    expect(input.value).toBe("first");
-    expect(chipText()).toContain("first");
-    expect(chipText()).not.toContain("queued A");
-    await held.release();
-    await ui!.idle();
-  });
-
   it("A01-M34: clicking the live just-sent bubble while streaming shows why it cannot be edited", async () => {
     const held = holds();
     await mount([replayTextTurn("one", { hold: true })], { waitForRelease: held.wait });

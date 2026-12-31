@@ -8,6 +8,10 @@ describe("chaos start states", () => {
     expect([1, 2, 3].map((seed) => startState(seed).fullTabs)).toEqual([false, true, false]);
   });
 
+  it("runs one seed in four in the phone layout, and not the score's seeds", () => {
+    expect([1, 2, 3, 4, 7].map((seed) => startState(seed).phone)).toEqual([false, false, true, false, true]);
+  });
+
   it("writes conversations the plugin reads, the one to open last", () => {
     const sessions = startSessions("obsidian-vault:v", "compacted");
     expect(sessions.map((session) => session.name)).toEqual(["short", "long", "compacted"]);

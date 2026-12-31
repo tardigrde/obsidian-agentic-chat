@@ -7,14 +7,14 @@ import type { AssistantBubble } from "./assistant-bubble";
 import type { ContextAttachment } from "./context-attachments";
 import type { ChatTranscript } from "../session/chat-transcript";
 import {
-  collectToolResults,
+  resultsOfReply,
   messageImages,
   messageText,
   type MessageImageLite,
   type ToolResultLite,
 } from "../agent/message-content";
 import { stripContextPreamble } from "../agent/prompt-context";
-import { isSubagentReportMessage } from "../agent/subagent-reports";
+import { isSubagentReportMessage, parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
 import { isSummaryMessage } from "../agent/compaction";
 import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
 import { promptDisplayText } from "./prompt-display";
@@ -27,9 +27,11 @@ interface TranscriptHistoryHost {
   readonly app: App;
   readonly component: Component;
   renderEmptyState(): void;
+  renderQueue?(): void;
   isStreaming?(): boolean;
   isWebEnabled?(): boolean;
   isSubagentRunning?(childId: string): boolean;
+  subagentReports?(): AgentMessage[];
 }
 
 export interface TranscriptHistoryView {
@@ -95,7 +97,6 @@ export function placeLastCompactionCardAtEnd(view: CompactionCardTarget): boolea
 
 interface RenderContext {
   messages: AgentMessage[];
-  toolResults: Map<string, ToolResultLite>;
   lastPrompt: number;
   lastAssistant: number;
 }
@@ -125,7 +126,7 @@ function renderAssistantHistoryMessage(view: TranscriptHistoryView, message: Age
   const lastTurn =
     index === context.lastAssistant &&
     !context.messages.slice(index + 1).some((next) => next.role === "user");
-  view.renderAssistantMessage(message, context.toolResults, lastTurn, index);
+  view.renderAssistantMessage(message, resultsOfReply(context.messages, index), lastTurn, index);
 }
 
 function renderHistoryItem(view: TranscriptHistoryView, item: ChatTranscript["items"][number], context: RenderContext): void {
@@ -171,11 +172,26 @@ function finishHistoryRender(
   liveSnapshot: { text: string; reasoning: string } | undefined,
 ): void {
   for (const stopped of unreportedStoppedChildren(problems, messages)) view.updateSubagent(stopped.toolCallId, stoppedChildDetails(stopped));
+  // A report still on its way to the transcript already says how its child ended.
+  for (const message of view.host.subagentReports?.() ?? []) {
+    const report = parseSubagentReport(messageText(message));
+    if (report) view.updateSubagent(report.toolCallId, reportChildDetails(report, reportText(report)));
+  }
   const isRunning = (childId: string) => view.host.isSubagentRunning?.(childId) ?? false;
   for (const segment of view.allSegments) segment.settleOrphanedChildren(isRunning);
+  if (streaming) for (const segment of view.allSegments) segment.markDrawnSteps();
   if (!streaming) view.finishTurn();
   else if (!view.activity || messages.at(-1)?.role !== "assistant") view.showWaiting(liveSnapshot);
   view.turnClock = undefined;
+}
+
+/** The prompt that started the newest turn, or -1: a message marked as sent mid-turn started none. */
+function turnPromptIndex(messages: readonly AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role === "user" && !("midTurn" in message) && !isSubagentReportMessage(message)) return index;
+  }
+  return -1;
 }
 
 /**
@@ -197,8 +213,7 @@ export function renderChatTranscriptHistory(
   resetHistoryView(view, approvals);
   const context: RenderContext = {
     messages,
-    toolResults: collectToolResults(messages),
-    lastPrompt: streaming ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1,
+    lastPrompt: streaming ? turnPromptIndex(messages) : -1,
     lastAssistant: lastIndex(messages, (message) => message.role === "assistant"),
   };
   let cutRendered = false;
@@ -212,5 +227,6 @@ export function renderChatTranscriptHistory(
   if (!cutRendered && transcript.contextStartIndex !== undefined) renderCutLine(view);
   finishHistoryRender(view, messages, problems, streaming, liveSnapshot);
   if (transcript.items.length === 0) view.host.renderEmptyState();
+  view.host.renderQueue?.();
   restoreEditMark();
 }

@@ -10,9 +10,10 @@ import {
   type AutoCall,
   type AutoQuestionId,
   type AutoSkipCause,
+  type AutoState,
 } from "./auto-mode";
+import type { ChatChanges } from "./auto-effect";
 import { autoHistory, type Denials } from "./auto-history";
-import { askAutoModel, type AutoRequestOptions } from "./auto-request";
 
 const FAILURES_BEFORE_NOTICE = 3;
 
@@ -20,6 +21,15 @@ export const AUTO_ALLOW_REASON = "Allowed by Auto.";
 
 /** Why Auto leaves the card: the weakest answer, no answer, or no check. */
 export type AutoCardCause = AutoQuestionId | AutoSkipCause | "failed" | "provider" | "spend-cap" | "new-message";
+
+export interface AutoClassification {
+  answers?: AutoAnswers;
+  costUsd: number;
+  error?: string;
+}
+
+/** Provider-agnostic decision classifier seam consumed by the Auto judge. */
+export type AutoClassifier = (state: AutoState, signal?: AbortSignal) => Promise<AutoClassification>;
 
 export interface AutoVerdict {
   allowed: boolean;
@@ -29,19 +39,24 @@ export interface AutoVerdict {
   costUsd?: number;
 }
 
-export type AutoCheck = (call: AutoCall & { id: string }, signal?: AbortSignal) => Promise<AutoVerdict>;
+/** `changes`: what the calls of this chat changed so far. */
+export type AutoCheck = (call: AutoCall & { id: string; changes?: ChatChanges }, signal?: AbortSignal) => Promise<AutoVerdict>;
 
 /** What a check reads at that moment. */
 export interface AutoCheckContext {
   messages: readonly AgentMessage[];
   denials: Denials;
   queued: readonly string[];
-  /** The key and transport of the chat's own OpenRouter profile; undefined with another provider or no key. */
-  request?: Omit<AutoRequestOptions, "signal">;
+  /** Bound classifier for this chat's provider/credentials; undefined when Auto cannot check. */
+  classify?: AutoClassifier;
 }
 
 export interface AutoJudgeOptions {
   getContext: () => AutoCheckContext;
+  /** Monotonic user-input revision; any bump while the check runs vetoes an Auto allow. */
+  getInputVersion?: () => number;
+  /** True while user input is still preparing asynchronously before entering the queue. */
+  isPreparingInput?: () => boolean;
   recordCost: (usd: number) => void;
   /** The chat reached its spend cap: no more paid checks. */
   isCapped: () => boolean;
@@ -59,12 +74,14 @@ export function createAutoJudge(options: AutoJudgeOptions): AutoCheck {
     return { allowed: false, cause: "failed" };
   };
   const judge: AutoCheck = async (call, signal) => {
-    const { messages, denials, queued, request } = options.getContext();
-    if (!request) return { allowed: false, cause: "provider" };
+    const versionBefore = options.getInputVersion?.() ?? 0;
+    const { messages, denials, queued, classify } = options.getContext();
+    if (!classify) return { allowed: false, cause: "provider" };
     if (options.isCapped()) return { allowed: false, cause: "spend-cap" };
+    if (options.isPreparingInput?.()) return { allowed: false, cause: "new-message" };
     const built = buildAutoState(autoHistory({ messages, pendingCallId: call.id, denials, queued }), call);
     if ("skip" in built) return { allowed: false, cause: built.skip };
-    const { answers, costUsd, error } = await askAutoModel(built.state, { ...request, ...(signal ? { signal } : {}) });
+    const { answers, costUsd, error } = await classify(built.state, signal);
     if (costUsd > 0) options.recordCost(costUsd);
     const cost = costUsd > 0 ? { costUsd } : {};
     // A Stop is not a failure of the model.
@@ -73,7 +90,10 @@ export function createAutoJudge(options: AutoJudgeOptions): AutoCheck {
     failures = 0;
     if (autoAllows(call.tool, autoScore(answers))) {
       // The model did not see what the user wrote while it answered: "stop, not that file".
-      const wrote = options.getContext().queued.some((text, index) => text !== queued[index]);
+      const wrote =
+        options.isPreparingInput?.() === true ||
+        (options.getInputVersion?.() ?? 0) !== versionBefore ||
+        options.getContext().queued.some((text, index) => text !== queued[index]);
       return wrote ? { allowed: false, cause: "new-message", answers, ...cost } : { allowed: true, answers, ...cost };
     }
     return { allowed: false, cause: weakestAnswer(answers), answers, ...cost };

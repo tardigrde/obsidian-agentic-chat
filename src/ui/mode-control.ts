@@ -1,4 +1,4 @@
-import { Menu, setIcon, type App } from "obsidian";
+import { Menu, Platform, setIcon, type App } from "obsidian";
 import { autoCanCheck } from "../agent/auto-check";
 import { AUTO_MODEL_ID } from "../agent/auto-mode";
 import { MODES, validateModeTransition, type AgentMode } from "../agent/modes";
@@ -73,7 +73,9 @@ function openModeMenu(options: ModeSwitchOptions): void {
   const { plugin, anchor, apply } = options;
   const autoWorks = autoCanCheck(plugin.settings, options.profileId);
   const menu = new Menu();
-  menu.setUseNativeMenu(false);
+  // Desktop keeps the in-page menu. On a phone, Obsidian 1.16 closes the sidebar for
+  // an in-page menu, so the chat would be gone; its own menu keeps it open.
+  if (!Platform.isMobile) menu.setUseNativeMenu(false);
   for (const mode of MODE_ORDER) {
     const disabled = mode === "auto" && !autoWorks;
     menu.addItem((item) =>
@@ -104,9 +106,9 @@ async function confirmSwitch({ app, plugin }: ModeSwitchOptions, mode: AgentMode
       "Before a card, Auto asks a small model whether you asked for the change. If it is sure, the change runs with no card. It can be wrong. " +
       `Each check sends this to ${AUTO_MODEL_ID} on OpenRouter, with zero data retention:`,
     points: [
-      "your messages in this chat, and the replies you answered",
-      "the change that waits, with its full text",
-      "recent steps: tool names, file names, and arguments",
+      "your messages in this chat (including answers to questions and deny reasons), and the replies you answered",
+      "the change that waits, with its full text, and the text it removes from a note that the agent wrote in this chat",
+      "recent steps: tool names, vault file paths, and arguments",
       "text from web pages and web searches",
     ],
     footer: "It does not get the text of notes the agent read, or results of MCP tools. The chat returns to Safe when Obsidian restarts.",

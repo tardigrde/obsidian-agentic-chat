@@ -1,7 +1,9 @@
 import { browser } from "@wdio/globals";
 import { FakeGateway, listenGateway, type GatewayOptions, type GatewayTurn } from "../../support/fake-gateway";
 import { checkSession, checkSessionKeeps, checkVault, checkWire, diffVault, parseSession, type SessionExpectation, type VaultExpectation, type VaultSnapshot, type WireExpectation } from "../../support/scenario-oracles";
+import { createScreenCheckCounters, formatScreenCheckSummary, recordAndAssertScreenCheck } from "../../support/screen-check";
 import { openChat, transcriptText, waitForIdle } from "./chat";
+import { runRedrawCheck } from "../chaos/redraw-check";
 
 /**
  * The acceptance scenario runner (plan B3). One scenario is data plus one
@@ -41,6 +43,8 @@ export interface Scenario {
   turns: GatewayTurn[];
   /** What the user does: send, allow, deny, stop. Use the helpers in `./chat`. */
   act: (gateway: FakeGateway) => Promise<void>;
+  /** Removes files the transcript shows. It runs after the screen check, which draws the chat again. */
+  cleanup?: () => Promise<void>;
   expect: {
     /** Text the transcript shows when the scenario ends. */
     sees?: string[];
@@ -221,6 +225,15 @@ export async function readSessionJsonl(): Promise<string> {
   }, CHAT_VIEW);
 }
 
+/** Screen-check outcome counters across scenarios in the current spec run. */
+export const screenChecks = createScreenCheckCounters();
+export { formatScreenCheckSummary };
+
+async function checkScreen(id: string): Promise<void> {
+  const result = await runRedrawCheck();
+  recordAndAssertScreenCheck(id, result, screenChecks);
+}
+
 export async function runScenario(scenario: Scenario): Promise<void> {
   const base = await snapshotVault();
   const settingsBase = await snapshotSettings();
@@ -253,9 +266,11 @@ export async function runScenario(scenario: Scenario): Promise<void> {
       const dump = gateway.chatRequests.map((request, index) => `request ${index}: ${JSON.stringify(request.body).slice(0, 600)}`).join("\n");
       throw new Error(`scenario ${scenario.id} failed:\n- ${failures.join("\n- ")}\n${dump}`);
     }
+    await checkScreen(scenario.id);
   } finally {
     await served.close();
     try {
+      await scenario.cleanup?.();
       await restoreVault(base);
     } finally {
       await restoreSettings(settingsBase);

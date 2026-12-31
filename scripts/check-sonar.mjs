@@ -20,8 +20,8 @@ import { compareStrings } from "./lib/glob.mjs";
  *   node scripts/check-sonar.mjs [--base <ref>]
  */
 
-const SOURCE_SCOPE = /^src\/.*\.(?:ts|svelte)$/;
-const CHECKED_COMMENT_FILES = /\.(?:[cm]?[jt]sx?)$/;
+const SOURCE_SCOPE = /^src\/.*\.ts$/;
+const CHECKED_COMMENT_FILES = /\.[cm]?[jt]sx?$/;
 
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 

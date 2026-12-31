@@ -132,8 +132,9 @@ export async function selectSettingsTab(label: string): Promise<void> {
   await browser.waitUntil(
     async () =>
       await browser.execute(
+        // Obsidian 1.16 keeps a hidden "Settings" title ahead of the page's own.
         (tabLabel) =>
-          document.querySelector<HTMLElement>(".setting-page-title")?.innerText.trim() === tabLabel,
+          document.querySelector<HTMLElement>(".setting-page .setting-page-title")?.innerText.trim() === tabLabel,
         label,
       ),
     { timeout: 5_000, timeoutMsg: `Settings tab "${label}" did not become active` },

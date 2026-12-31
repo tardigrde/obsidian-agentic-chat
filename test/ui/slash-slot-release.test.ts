@@ -43,7 +43,7 @@ function setup(service: Record<string, unknown>) {
       view.renderOutgoingUserMessage(text, attachments, images as never, pending),
     renderInfoMessage: vi.fn(),
     showServiceError: vi.fn(),
-    service: { getSkills: () => [], ...service },
+    service: { getSkills: () => [], initialize: async () => {}, ...service },
   } as unknown as SlashContext;
   const count = (text: string): number => (el.textContent ?? "").split(text).length - 1;
   return { view, ctx, el, count };
@@ -178,5 +178,46 @@ describe("pending bubble slots, through the view", () => {
     expect(count(el, "BODY-ONE") + count(el, "BODY-TWO")).toBe(0);
     view.endUserMessage(userMessage("BODY-THREE"));
     expect(count(el, "BODY-THREE")).toBe(1);
+  });
+});
+
+describe("a command typed while its tab still opens", () => {
+  /** The first `initialize` creates the session, which gives the chat a new token. */
+  const openingService = (calls: unknown[][]) => {
+    let token = 1;
+    return {
+      getSessionToken: () => token,
+      initialize: async () => {
+        token = 2;
+      },
+      getSkills: () => [{ name: "Review", description: "Review code" }],
+      invokeSkill: async (...args: unknown[]) => void calls.push(["skill", ...args]),
+      invokeAgent: async (...args: unknown[]) => void calls.push(["agent", ...args]),
+      invokeInit: async (...args: unknown[]) => void calls.push(["init", ...args]),
+    };
+  };
+
+  it("runs in the session that the tab gets, not against a stale token", async () => {
+    const calls: unknown[][] = [];
+    const { ctx, count } = setup(openingService(calls));
+    await runSkill(ctx, "Review", "");
+    await runAgent(ctx, "explorer", "look");
+    await runInit(ctx, "");
+    expect(calls).toEqual([["skill", "Review", undefined, 2], ["agent", "explorer", "look", 2], ["init", "", 2]]);
+    expect(count("/init")).toBe(1);
+    expect(ctx.showServiceError).toHaveBeenCalledTimes(3);
+  });
+
+  it("still runs in its own tab after a tab switch, and draws nothing in the other one", async () => {
+    const calls: unknown[][] = [];
+    const { ctx, el } = setup(openingService(calls));
+    const other = { getSessionToken: () => 9 };
+    const run = runSkill(ctx, "Review", "");
+    (ctx as { service: unknown }).service = other;
+    await run;
+    expect(calls).toEqual([["skill", "Review", undefined, 2]]);
+    expect(el.textContent).toBe("");
+    expect(ctx.renderInfoMessage).not.toHaveBeenCalled();
+    expect(ctx.showServiceError).not.toHaveBeenCalled();
   });
 });

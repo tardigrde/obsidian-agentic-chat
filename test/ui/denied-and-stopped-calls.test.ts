@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { replayMixedTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, settle, type MountedChatView, type MountOptions } from "./support/mount-chat-view";
 import { shownNotices } from "./support/obsidian-dom";
+import { healDanglingToolCalls } from "../../src/session/dangling-tool-calls";
 
 /** Behavior of the last polish before v1.0.0 (chaos findings). */
 
@@ -193,6 +194,19 @@ describe("denied and stopped calls", () => {
     await settle();
     expect(ui.root.textContent).toContain("First answer.");
     expect(ui.root.textContent).toContain("Second answer.");
+  });
+
+  it("shows an opened chat's cut-off call as a redraw does: not run, with no result", async () => {
+    await mount([]);
+    const transcript = (ui.view as unknown as { transcript: { renderTranscript: (messages: unknown[]) => void } }).transcript;
+    transcript.renderTranscript(
+      healDanglingToolCalls([
+        { role: "user", content: [{ type: "text", text: "create a note" }] },
+        { role: "assistant", content: [{ type: "toolCall", id: "c-1", name: "write", arguments: { path: "a.md", content: "x" } }] },
+      ] as never),
+    );
+    expect(notRunText()).toBe("1 not run");
+    expect(ui.root.textContent).not.toContain("did not finish");
   });
 
   it("shows a call a reload cut off as not run", async () => {

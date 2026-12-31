@@ -7,13 +7,13 @@ import { monkeyVerdict, redactSecrets, type ChaosCaps, type ChaosPlan } from "..
 import { closeAgenticChatSettings } from "../support/settings-ui";
 import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
-import { fuzzTurns, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
+import { fuzzTurns, MCP_STUB_SERVER, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
 import { lostKept, startSessions, startState, type StartSession } from "../../../scripts/chaos/start-state";
-import { IGNORED_NOTE } from "../../../scripts/chaos/oracles";
+import { IGNORED_NOTE, IGNORED_SKILL } from "../../../scripts/chaos/oracles";
 import { FakeGateway, listenGateway } from "../../support/fake-gateway";
 import { EXPERIMENTS } from "../../../src/experiments";
 import { startMcpStub } from "../support/mcp-stub";
-import { installStubPackage, setMcpEnabled } from "../support/mcp-scenario";
+import { setMcpEnabled } from "../support/mcp-scenario";
 import { addProfiles } from "../support/profiles";
 import { configurePlugin, installScriptedTurns, openChat, type ScriptedTurn } from "../probe/support/probe-helpers";
 import { withHangTimeout } from "../../../scripts/chaos/hang-timeout";
@@ -46,7 +46,6 @@ type DriverResult = {
   caps: ChaosCaps;
   explorer?: ExplorerOutcome["explorer"];
   plugin?: ExplorerOutcome["plugin"];
-  metrics?: ExplorerOutcome["metrics"];
 };
 
 /** Generic answers for a dry replay: the plugin side stays scripted and free. */
@@ -110,6 +109,17 @@ async function lostStartData(): Promise<string[]> {
     }),
   );
   return lostKept(files.flatMap((entry) => entry ?? []), seeded);
+}
+
+/** Add the stub the way "Add MCP server" does: a server from a dropped-in package starts off. */
+async function addStubServer(url: string): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, input) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { pluginService: { generateMcpServerPackage(value: { serverName: string; url: string }): Promise<unknown> } }> } }).plugins.plugins["agentic-chat"];
+      await plugin.pluginService.generateMcpServerPackage(input);
+    },
+    { serverName: MCP_STUB_SERVER, url },
+  );
 }
 
 /** Every tab the strip allows, so what happens at the limit is reached. */
@@ -225,12 +235,13 @@ describe("chaos monkey live driver", function () {
         openaiCompatibleApiFormat: "chat-completions",
         approval: { perTool: {} },
         web: { enabled: false },
-        ignoredGlobs: IGNORED_NOTE.rule,
+        ignoredGlobs: `${IGNORED_NOTE.rule}\n${IGNORED_SKILL.rule}`,
+        plugins: { folder: ".agentic-plugins", enabled: { "fuzz-pack": true, [IGNORED_SKILL.plugin]: true } },
       });
       await turnOnExperiments();
       const stub = await startMcpStub();
       stub.server.unref();
-      await installStubPackage(stub.url);
+      await addStubServer(stub.url);
       await setMcpEnabled(true);
       await addProfiles(["work"]);
       await seedStartSessions(plan.seed);
@@ -303,7 +314,6 @@ describe("chaos monkey live driver", function () {
     result.tokens = outcome.tokens;
     result.explorer = outcome.explorer;
     result.plugin = outcome.plugin;
-    result.metrics = outcome.metrics;
     result.stopReason = outcome.stopReason;
     expect(result.steps.length).toBeGreaterThan(0);
   });

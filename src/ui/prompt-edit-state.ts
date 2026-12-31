@@ -15,6 +15,9 @@ export interface EndPromptEditResult {
 
 /** The status line while a sent message is edited: what sending removes, and what stays (#784). */
 export function rewindHint(after: readonly AgentMessage[]): string {
+  if (after.length === 0) {
+    return "Rewind to here: sending replaces this message. Files stay changed. /commands are sent as text.";
+  }
   // Reports and compaction summaries are stored as user messages, but the user did not send them.
   const later = after.filter((message) => message.role === "user" && !isSummaryMessage(message) && !parseSubagentReport(messageText(message))).length;
   const plural = later === 1 ? "" : "s";
@@ -28,10 +31,14 @@ export function rewindHint(after: readonly AgentMessage[]): string {
  */
 export class PromptEditState {
   /** The turn being edited and the composer text from before the edit; null when none is open. */
-  private edit: { index: number; draft: string } | null = null;
+  private edit: { index: number; draft: string; sessionToken: number | null } | null = null;
 
   get index(): number | null {
     return this.edit?.index ?? null;
+  }
+
+  get sessionToken(): number | null {
+    return this.edit?.sessionToken ?? null;
   }
 
   /** The composer text from before the edit, which Esc restores. */
@@ -48,10 +55,10 @@ export class PromptEditState {
     return this.edit !== null;
   }
 
-  begin(index: number, currentDraft: string): BeginPromptEditResult {
-    if (this.edit?.index === index) return { started: false, index };
+  begin(index: number, currentDraft: string, sessionToken: number | null = null): BeginPromptEditResult {
+    if (this.edit?.index === index && this.edit.sessionToken === sessionToken) return { started: false, index };
     // A move to another turn keeps the draft from before the first edit.
-    this.edit = { index, draft: this.edit?.draft ?? currentDraft };
+    this.edit = { index, draft: this.edit?.draft ?? currentDraft, sessionToken };
     return { started: true, index };
   }
 

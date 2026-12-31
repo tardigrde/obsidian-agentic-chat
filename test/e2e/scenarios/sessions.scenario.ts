@@ -276,8 +276,8 @@ async function editProfile(name: string, steps: () => Promise<void>): Promise<vo
   await openAgenticChatSettings();
   try {
     await selectSettingsTab("Models");
-    await setSettingSelect("Edit profile", name.replace("Profile ", ""));
-    await browser.waitUntil(async () => (await readSettingText("Profile name")) === name, { timeout: 5_000, timeoutMsg: `Settings does not show ${name}` });
+    await setSettingSelect("Profile", name.replace("Profile ", ""));
+    await browser.waitUntil(async () => (await readSettingText("Name")) === name, { timeout: 5_000, timeoutMsg: `Settings does not show ${name}` });
     await steps();
   } finally {
     await closeAgenticChatSettings();
@@ -317,7 +317,7 @@ export const lostProfile: Scenario = {
     await mustAskForProfile("Spare one.", "has no API key");
     await browser.keys("Escape");
     await editProfile("Profile work", async () => {
-      await clickSettingButton("Manage profile", "Delete");
+      await clickSettingButton("Copy or delete", "Delete");
       await clickConfirmModalButton("Delete profile");
     });
     await selectTab(0);
@@ -331,5 +331,35 @@ export const lostProfile: Scenario = {
     sees: ["Work one.", "Home at last."],
     session: { roles: ["user", "assistant", "user", "assistant"] },
     wire: { requests: 3, custom: (requests) => (senders(requests)[2] === HOME ? [] : [`the last request went to ${String(senders(requests)[2])}`]) },
+  },
+};
+
+export const closedWhileWorking: Scenario = {
+  id: "SESS-closed-while-working",
+  claims: ["SESS-15"],
+  turns: [held(text("NEVER-SHOWN-REPORT")), text("The report is here now.")],
+  act: async (gateway) => {
+    await submitComposer("write the heron report");
+    await gateway.waitForRequests(1);
+    const { paths } = await openTabs();
+    await addTab();
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="tab"] [data-ac="tab-close"]')?.click());
+    await browser.waitUntil(async () => (await tabCount()) === 1, { timeout: 5_000, timeoutMsg: "the tab with the running turn did not close" });
+    await openFromHistory("heron report");
+    await waitForTabs([paths[0]], 0, "the closed conversation did not open again");
+    // The reason in plain words, and the message to try again.
+    await waitForTranscript("Stopped: this chat was closed while it worked.");
+    const shown = await transcriptText();
+    must(shown.includes("write the heron report"), "the message of the closed chat is gone");
+    must(!/aborted/i.test(shown), "the chat shows the word of the program for the stop");
+    await expectUserSees('[aria-label="Retry the failed request"]');
+    await $('[aria-label="Retry the failed request"]').click();
+    await waitForTranscript("The report is here now.", 30_000);
+  },
+  expect: {
+    sees: ["write the heron report", "The report is here now."],
+    notSees: ["NEVER-SHOWN-REPORT", "Stopped:"],
+    session: { roles: ["user", "assistant"], contains: ["chat_closed"] },
+    wire: { requests: 2 },
   },
 };

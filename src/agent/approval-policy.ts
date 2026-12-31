@@ -40,6 +40,7 @@ export interface McpPolicyQuery extends BasePolicyQuery {
 
 export interface SubagentPolicyQuery extends BasePolicyQuery {
   family: "subagent";
+  args?: unknown;
 }
 
 export type ApprovalPolicyQuery = VaultPolicyQuery | McpPolicyQuery | SubagentPolicyQuery;
@@ -88,7 +89,7 @@ export function resolveNamedToolPolicy(
 ): ApprovalPolicyDecision {
   const base = { mode, approval: settings.approval };
   if (toolName === SUBAGENT_TOOL_NAME) {
-    return resolveToolPolicy({ ...base, family: "subagent" });
+    return resolveToolPolicy({ ...base, family: "subagent", args: call.args });
   }
   if (isMcpToolName(toolName)) {
     const serverId = mcpServerIdFromToolName(toolName);
@@ -169,20 +170,29 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
   // Dispatch itself is delegation; the child's tool calls are gated where they
-  // run. The exceptions are the user's own per-tool choice for `subagent`: deny
-  // refuses, and ask prompts before the agent starts (#426 item 1).
+  // run. The exceptions are the user's own per-tool choice for `subagent` (#426
+  // item 1), and starting a child on a named profile (which can send vault data
+  // to another provider/server) unless `subagent` has an explicit per-tool allow.
   const perTool = getPerToolApproval(query.approval, "subagent");
   if (perTool === "deny") return { policy: "deny", reason: SUBAGENT_DENIED_REASON };
   if (perTool === "ask") return { policy: "ask" };
+  if (isSubagentProfileStartArgs(query.args) && perTool !== "allow") return { policy: "ask" };
   return { policy: "allow" };
 }
 
 /**
  * True when an "Allow in this chat" grant covers the call. A grant never covers
- * a recursive delete: bulk destruction always asks, as it does for a setting.
+ * a recursive delete or a subagent start on a named profile: both always ask.
  */
 export function chatGrantCovers(grants: ReadonlySet<string>, toolName: string, args: unknown): boolean {
-  return !isRecursiveDeleteArgs(args) && grants.has(toolName);
+  return !isRecursiveDeleteArgs(args) && !(toolName === "subagent" && isSubagentProfileStartArgs(args)) && grants.has(toolName);
+}
+
+/** True when the args start a subagent on an explicit profile name (`action` defaults to `"start"`). */
+function isSubagentProfileStartArgs(args: unknown): boolean {
+  if (typeof args !== "object" || args === null) return false;
+  const { action, profile } = args as { action?: unknown; profile?: unknown };
+  return (action === undefined || action === "start") && typeof profile === "string" && profile.trim().length > 0;
 }
 
 /** True when the args request a recursive folder delete (bulk destruction). */

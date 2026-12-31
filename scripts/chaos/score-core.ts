@@ -14,7 +14,21 @@ export type ScoreSet = {
   canary: Plant;
   /** Ids of real bugs in `test/sabotage/`, and what a run needs to reach each one. */
   bugs: Array<{ id: string; needs: string }>;
+  /** Ids the harness is never tuned on: they say whether a gain carries over to bugs it was not built for. */
+  holdout?: string[];
+  /** Unseen ids, drawn after the holdout's misses were studied. */
+  fresh?: string[];
+  /** Known bugs of the clean build that show only sometimes, so one clean run can miss them. */
+  open?: Array<{ key: string; bug: string }>;
 };
+
+export const SET_NAMES = ["main", "holdout", "fresh"] as const;
+export type SetName = (typeof SET_NAMES)[number];
+
+/** The set to score: the bugs the harness is built against, or the unseen ones. */
+export function pickSet(set: ScoreSet, name: SetName): ScoreSet {
+  return name === "main" ? set : { ...set, bugs: (set[name] ?? []).map((id) => ({ id, needs: "" })) };
+}
 
 export type ScoreOutcome = "caught" | "missed" | "flaky" | "also-on-clean" | "broken";
 
@@ -29,9 +43,12 @@ export type ScoreRow = {
   ran?: boolean;
 };
 
-/** Numbers and the temp vault's name differ from run to run; the problem does not. */
+/** Numbers, session filenames, and the temp vault's name differ from run to run; the problem does not. */
 export function findingKey(finding: ScoreFinding): string {
-  return `${finding.source}|${finding.message.replace(/(chaos-monkey|vault)-[A-Za-z0-9]+/g, "$1").replace(/\d+/g, "#")}`;
+  return `${finding.source}|${finding.message
+    .replace(/(chaos-monkey|vault)-[A-Za-z0-9]+/g, "$1")
+    .replace(/[\w#-]{1,80}\.jsonl/g, "*.jsonl")
+    .replace(/\d+/g, "#")}`;
 }
 
 /** `driver-result.json` puts the source in front of the message; the driver compares them apart. */
@@ -41,9 +58,9 @@ export function readFinding(saved: { step: string; message: string; source?: str
   return { step: saved.step, source: spelled[1], message: spelled[2] };
 }
 
-/** `--seeds 1,2`: at least one, each once. A list that runs nothing would score every bug as missed. */
+/** `--seeds 1,2,3`: at least one, each once. A list that runs nothing would score every bug as missed. */
 export function parseSeeds(value: string | undefined): number[] {
-  const seeds = (value ?? "1,2").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
+  const seeds = (value ?? "1,2,3").split(",").map((entry) => (/^\d+$/.test(entry.trim()) ? Number(entry) : Number.NaN));
   if (seeds.some(Number.isNaN) || new Set(seeds).size !== seeds.length) throw new Error(`--seeds must be different whole numbers, got "${value}"`);
   return seeds;
 }
@@ -58,9 +75,17 @@ export function flagValue(argv: readonly string[], flag: string): string | undef
 }
 
 /** What the replay on the clean build says. One that stopped before the finding's step says nothing. */
-export function cleanVerdict(replay: { steps: number; findings: readonly ScoreFinding[] }, step: string, key: string): ScoreOutcome {
+export function cleanVerdict(
+  replay: { steps: number; findings: readonly ScoreFinding[]; stopped?: string },
+  step: string,
+  key: string,
+  minSteps?: number,
+): ScoreOutcome {
   if (replay.findings.some((finding) => findingKey(finding) === key)) return "also-on-clean";
-  return replay.steps >= Number(step.replace(/\D/g, "")) ? "caught" : "flaky";
+  const digits = step.replace(/\D/g, "");
+  if (digits.length > 0) return replay.steps >= Number(digits) ? "caught" : "flaky";
+  const reached = minSteps !== undefined ? replay.steps >= minSteps : replay.steps > 0 && replay.stopped !== "crash";
+  return reached ? "caught" : "flaky";
 }
 
 /**
@@ -87,8 +112,14 @@ export async function firstCatch<T extends { outcome: ScoreOutcome }>(
   return unsure;
 }
 
+/** A known key that ends in `*` matches every finding that starts like it; a `*` inside it stands for any text. */
 export function firstNewFinding<T extends ScoreFinding>(findings: readonly T[], known: ReadonlySet<string>): T | undefined {
-  return findings.find((finding) => !known.has(findingKey(finding)));
+  const literal = (part: string): string => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const starts = [...known].filter((key) => key.endsWith("*")).map((key) => new RegExp(`^${key.slice(0, -1).split("*").map(literal).join(".*")}`));
+  return findings.find((finding) => {
+    const key = findingKey(finding);
+    return !known.has(key) && !starts.some((start) => start.test(key));
+  });
 }
 
 /** The plants to run, or every reason the set does not match the corpus and the source. */
@@ -129,7 +160,10 @@ export function plantSource(source: string, plant: Plant): string {
  */
 export function plantRan(source: string, plant: Plant, ran: readonly string[]): boolean | undefined {
   if (!plant.path.endsWith(".ts")) return undefined;
-  const file = ts.createSourceFile(plant.path, source, ts.ScriptTarget.ESNext, true);
+  const script = source;
+  const anchor = script.indexOf(plant.old);
+  if (anchor < 0) return undefined;
+  const file = ts.createSourceFile(plant.path, script, ts.ScriptTarget.ESNext, true);
   const innermost = (offset: number): ts.Node | undefined => {
     let found: ts.Node | undefined;
     const visit = (node: ts.Node): void => {
@@ -140,7 +174,7 @@ export function plantRan(source: string, plant: Plant, ran: readonly string[]): 
     ts.forEachChild(file, visit);
     return found;
   };
-  const target = innermost(source.indexOf(plant.old) + (plant.old.length - plant.old.trimStart().length));
+  const target = innermost(anchor + (plant.old.length - plant.old.trimStart().length));
   if (!target) return undefined;
   const lines = file.getLineStarts();
   return ran.some((place) => {

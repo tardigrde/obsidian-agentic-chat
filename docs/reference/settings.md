@@ -9,11 +9,12 @@
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Default profile <!-- key: provider --> | OpenRouter (`openrouter`) | The profile of new chats. |
-| Edit profile | the default profile | Chooses the profile that the provider fields below belong to. **Add profile** asks for the provider; it cannot be changed later. **Manage profile** duplicates or deletes. A profile you add also has an **Effort** for new chats. |
+| Profile (under **Manage profiles**) | the default profile | Chooses the profile that the provider fields below belong to. **Add profile** asks for the provider; it cannot be changed later. **Copy or delete** duplicates or deletes. A profile you add also has an **Effort** for new chats. |
 | OpenRouter model <!-- key: openrouterModel --> | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL <!-- key: ollamaBaseUrl --> | `http://localhost:11434` | No API key needed. A trailing `/v1` is accepted and not doubled. |
 | Ollama model <!-- key: ollamaModel --> | `llama3.1` | The tag must support tools. |
 | OpenAI-compatible base URL <!-- key: openaiCompatibleBaseUrl --> | `http://localhost:3000/api` | Must serve `/chat/completions` (or `/responses` with API format Responses), streamed as server-sent events (as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do) or as one JSON answer; a bare gateway root resolves to `/api` for Chat Completions (with Responses, enter the full API base). A pasted `/chat/completions` or `/responses` endpoint is accepted and sets the API format. An OpenRouter URL here does not send the OpenRouter privacy routing; use the OpenRouter provider for that. |
+| OpenAI-compatible model <!-- key: openaiCompatibleModel --> | empty | Model ID served by the OpenAI-compatible gateway. |
 | OpenAI-compatible API format <!-- key: openaiCompatibleApiFormat --> | `chat-completions` | `chat-completions` (`POST /chat/completions`) fits most gateways; `responses` (`POST /responses`) for an endpoint that offers only the Responses shape. |
 | Context window (tokens), OpenAI-compatible only <!-- key: openaiCompatibleContextWindow --> | `0` (auto-detect) | Asks the gateway first (LiteLLM `/model_group/info`, `/models`, LM Studio, llama.cpp), then matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training <!-- key: privacy.denyDataCollection --> | on | OpenRouter only; providers that do not store or train on prompts. |
@@ -22,7 +23,7 @@
 | No proxy <!-- key: network.noProxy --> | `localhost,127.0.0.1,::1` | Hosts that skip the plugin proxy. |
 | HTTP proxy (desktop) <!-- key: network.proxyUrl --> | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, **web tools (search, fetch, download), the pricing catalog**, MCP, and observability. MCP and observability have optional overrides. A `user:pass@` in the URL moves to Obsidian secret storage on save; the field then shows the URL without it. Clear the URL to forget the credentials. On mobile, use the device or VPN proxy. |
 
-Sampling is fixed: temperature `0.3`, the model's own output cap (none sent to an OpenAI-compatible gateway that does not report one), a `90s` request timeout, and two retries on rate limits and transient errors.
+Sampling is fixed: temperature `0.3`, the model's own output cap (none sent to an OpenAI-compatible gateway that does not report one), a `90s` request timeout, and two retries on transient errors. A busy provider (rate limit, overload, high demand) gets three retries, after about 2, 5 and 10 seconds, or after the time its `Retry-After` names.
 
 Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 

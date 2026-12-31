@@ -614,6 +614,29 @@ describe("AgentToolCallController", () => {
     expect(undoNotifications.count).toBe(1);
   });
 
+  it("preserves in-flight background subagent undo checkpoints when beginTurn starts a new parent turn", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/child.md", "before child");
+    const { controller } = makeController({
+      app,
+      settings: { mode: "yolo", approval: { perTool: {} } },
+    });
+
+    const decision = await controller.beforeToolCall({
+      toolCall: { id: "subagent:1:call-child", name: "write" },
+      args: { path: "Notes/child.md", content: "after child" },
+    });
+    expect(decision).toBeUndefined();
+    controller.beginTurn();
+    await vault.modify(file, "after child");
+
+    await controller.afterToolCall({ toolCall: { id: "subagent:1:call-child" }, isError: false });
+    expect(controller.canUndo()).toBe(true);
+    expect(await controller.undoLastChange()).toBe("Reverted Notes/child.md.");
+    expect(vault.contentOf("Notes/child.md")).toBe("before child");
+  });
+
   it("audits approval decisions and pre-change checkpoints", async () => {
     const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");

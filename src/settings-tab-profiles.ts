@@ -9,12 +9,13 @@ import {
   listProfiles,
   profileNameProblem,
   renameProfile,
+  resolveProfile,
   setDefaultProfile,
-  settingsForProfile,
+  setProfileThinkingLevel,
 } from "./profile-settings";
 import { cleanProfileName, isStartingProfileId } from "./profiles";
 import { clearProfileSecrets, ObsidianSecretStore } from "./secrets/secret-store";
-import { row, validatedTextRow } from "./settings-definition-kit";
+import { headingRow, row, validatedTextRow } from "./settings-definition-kit";
 import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { ChoiceModal } from "./ui/choice-modal";
@@ -26,27 +27,29 @@ const PROVIDER_DETAILS: Record<ProviderId, string> = {
   "openai-compatible": "Any other gateway or server, by its base URL",
 };
 
-/** The rows that choose, name, copy and delete a profile (#673). The provider's own rows follow them. */
+/** The profile of new chats, then the rows that choose, name, copy and delete a profile (#673). The provider's own rows follow them. */
 export function profileDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const profiles = listProfiles(settings);
   const edited = profiles.find((profile) => profile.id === host.editedProfileId()) ?? profiles[0];
   const items: SettingDefinitionItem[] = [
+    headingRow("New chats"),
     row("Default profile", (setting) => {
       setting
         .setDesc("New chats start with this profile. Existing chats keep their own; change one with /model or the model name in the chat.")
         .addDropdown((dropdown) => {
           for (const profile of profiles) dropdown.addOption(profile.id, profile.name);
           dropdown.setValue(defaultProfileId(settings)).onChange(async (id) => {
-            // Shown before the save: a profile picked under "Edit profile" meanwhile stays.
+            // Shown before the save: a profile picked under "Profile" meanwhile stays.
             host.showProfile(id);
             await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));
             host.redraw();
           });
         });
     }),
-    row("Edit profile", (setting) => {
+    headingRow("Manage profiles"),
+    row("Profile", (setting) => {
       setting
-        .setDesc("A profile is one saved setup: provider, server, key, and model. The fields below belong to this profile only.")
+        .setDesc("A profile is one saved setup: provider, server, key, and model. The rows below belong to this profile only.")
         .addDropdown((dropdown) => {
           for (const profile of profiles) dropdown.addOption(profile.id, profile.isDefault ? `${profile.name} (default)` : profile.name);
           dropdown.setValue(edited.id).onChange((id) => host.showProfile(id));
@@ -54,7 +57,7 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         .addButton((button) => button.setButtonText("Add profile").onClick(() => pickNewProvider(host)));
     }),
     validatedTextRow({
-      name: "Profile name",
+      name: "Name",
       desc: `Provider: ${PROVIDER_LABELS[edited.provider]}.`,
       // The save redraws the tab, because both lists above show the name.
       commitOn: "change",
@@ -69,9 +72,9 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         host.redraw();
       },
     }),
-    row("Manage profile", (setting) => {
+    row("Copy or delete", (setting) => {
       setting
-        .setDesc(`A copy does not include the API key.${edited.isDefault ? " To delete this profile, make another one the default first." : ""}`)
+        .setDesc(`A copy does not include the API key or credentials in the URL.${edited.isDefault ? " To delete this profile, make another one the default first." : ""}`)
         .addButton((button) =>
           button.setButtonText("Duplicate").onClick(async () => {
             let copy: string | undefined;
@@ -94,7 +97,7 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         );
     }),
   ];
-  if (!isStartingProfileId(edited.id)) items.push(effortDefinition(host, edited.id));
+  items.push(effortDefinition(host, edited.id));
   return items;
 }
 
@@ -102,10 +105,8 @@ function effortDefinition(host: SettingsTabHost, id: string): SettingDefinitionI
   return row("Effort", (setting) => {
     setting.setDesc("Reasoning effort of new chats with this profile. \"default\" lets the provider decide.").addDropdown((dropdown) => {
       for (const level of THINKING_CHOICE_ORDER) dropdown.addOption(level, level);
-      dropdown.setValue(settingsForProfile(host.plugin.settings, id)?.thinkingLevel ?? "default").onChange(async (level) => {
-        await host.editProfile((target) => {
-          target.thinkingLevel = level as ThinkingChoice;
-        });
+      dropdown.setValue(resolveProfile(host.plugin.settings, id)?.thinkingLevel ?? "default").onChange(async (level) => {
+        await host.plugin.settingsStore.update((live) => setProfileThinkingLevel(live, id, level as ThinkingChoice));
       });
     });
   });

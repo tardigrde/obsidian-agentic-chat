@@ -17,6 +17,8 @@ import {
   parseExplorerDecision,
   parseKeyChord,
   resolveReplayRef,
+  drawAt,
+  scheduledStep,
   shouldBlockFallbackClick,
   summarizeDecision,
   sumSessionUsage,
@@ -24,7 +26,6 @@ import {
   type UiElement,
 } from "../../scripts/chaos/explorer-core";
 import { chatComplete, parseChatResponse } from "../../scripts/chaos/explorer-llm";
-import { minerSystemPrompt } from "../../scripts/chaos/miner-core";
 import {
   CHAOS_MODEL,
   ChaosGuardError,
@@ -181,10 +182,9 @@ describe("explorer view and prompt", () => {
     expect(system).toMatch(/surface/i);
   });
 
-  it("gives the explorer and the miner one severity scale", () => {
+  it("gives the explorer one severity scale", () => {
     expect(SEVERITY_SCALE).toMatch(/S1 .*data loss/);
     expect(explorerSystemPrompt([])).toContain(SEVERITY_SCALE);
-    expect(minerSystemPrompt()).toContain(SEVERITY_SCALE);
     // One definition only: the old inline scale on the report action is gone.
     expect(explorerSystemPrompt([]).split("S4 cosmetic").length).toBe(2);
   });
@@ -459,5 +459,25 @@ describe("chaos replay", () => {
     expect(replayDefaults('{"mode":"fuzz","seed":11}')).toEqual({ mode: "fuzz", seed: 11 });
     expect(replayDefaults('{"mode":"explore","seed":3}')).toEqual({ seed: 3 });
     expect(replayDefaults("not json")).toEqual({});
+  });
+});
+
+describe("the schedule of a replay", () => {
+  it("keeps the step numbers of the run it repeats, so a shortened one still checks after the same actions", () => {
+    const shortened = [{ step: 3 }, { step: 90 }, { step: 159 }];
+    expect([1, 2, 3].map((step) => scheduledStep(shortened, step))).toEqual([3, 90, 159]);
+    expect(scheduledStep(undefined, 7)).toBe(7);
+    expect(scheduledStep(shortened, 4)).toBe(4);
+  });
+
+  it("gives each step the draw it had in the whole run", () => {
+    const counting = (): (() => number) => {
+      let calls = 0;
+      return () => (calls += 1);
+    };
+    const whole = drawAt(counting());
+    expect([1, 2, 3, 4].map(whole)).toEqual([1, 2, 3, 4]);
+    const shortened = drawAt(counting());
+    expect([3, 90].map(shortened)).toEqual([3, 90]);
   });
 });

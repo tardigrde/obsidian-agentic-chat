@@ -1,7 +1,7 @@
 import type { AgentEvent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
-import { resolveTurnModel, type AgentModel, type ProviderId } from "../llm/models";
+import { resolveTurnModel, type AgentModel, type ModelConfig, type ProviderId } from "../llm/models";
 import { profileName } from "../profile-settings";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -84,8 +84,24 @@ export class AgentChatModel {
 
   /** A turn started: freeze its model until the turn ends, so a pick mid-turn waits for the next turn. */
   noteAgentEvent(event: AgentEvent): void {
-    if (event.type === "agent_start" && !this.turnSnapshot) {
-      this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };
+    if (event.type === "agent_start") {
+      this.turnSnapshot ??= { context: this.nextContext(), observability: this.nextObservability() };
+      this.pinEmptyModelSelection(this.turnSnapshot.context.modelConfig);
+    }
+  }
+
+  private pinEmptyModelSelection(config: ModelConfig): void {
+    const stored = this.options.sessionManager.storedModelSelection().model;
+    const modelId = config.modelId.trim();
+    if (!stored || stored.modelId.trim() || !modelId) return;
+    const profileId = config.profileId ?? stored.profile ?? config.provider;
+    try {
+      const next = storedModelFor(this.options.getSettings(), profileId, modelId);
+      void this.options.sessionManager.appendModelChange(next.provider, modelId, next.profile).catch((error: unknown) => {
+        console.warn("Agentic chat: could not pin active model id", error);
+      });
+    } catch {
+      // Profile disappeared concurrently; leave session as-is.
     }
   }
 
@@ -166,9 +182,15 @@ export class AgentChatModel {
     await this.initializeForWrite(initialize, binding);
     // Looked up after the wait: the profile can be deleted while a list loads.
     const next = storedModelFor(this.options.getSettings(), profileId, modelId);
-    const current = this.options.sessionManager.storedModelSelection().model;
+    const stored = this.options.sessionManager.storedModelSelection();
+    const current = stored.model;
+    const profileChanged = current?.provider !== next.provider || current?.profile !== next.profile;
+    const legacyThinking = stored.thinkingLevel === undefined && profileChanged ? this.options.turns.getActiveThinkingSelection() : undefined;
     if (current?.provider !== next.provider || current.modelId !== modelId || current.profile !== next.profile) {
       await this.options.sessionManager.appendModelChange(next.provider, modelId, next.profile);
+    }
+    if (legacyThinking !== undefined) {
+      await this.options.sessionManager.appendThinkingLevelChange(legacyThinking);
     }
     this.applyConfigurationIfIdle();
     this.noticeLostProfile();
@@ -214,7 +236,7 @@ export class AgentChatModel {
     this.noticeLostProfile();
   }
 
-  private applyConfigurationIfIdle(): void {
+  applyConfigurationIfIdle(): void {
     if (!this.options.hasAgent()) return;
     if (this.options.isTurnInFlight()) {
       this.configurationPending = true;

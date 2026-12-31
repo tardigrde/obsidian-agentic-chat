@@ -20,7 +20,9 @@ runtimes; the runtimes call `AgentSessionActions` for live-session changes. Only
 `AgentSessionActions` calls the mutating methods of `AgentConversation`, and only
 `AgentConversation` moves the pointer and rewrites the transcript. The recorders
 (`session-event-recorder.ts`, `file-checkpoints.ts`, `action-audit-log.ts`) and
-`agent-service.ts` append through `ObsidianSessionManager`.
+`agent-service.ts` append through `ObsidianSessionManager`. The `agent_end` audit
+event holds `ended`, the reason a turn did not finish, and a `cost` event holds a
+cost alert: a rewrite keeps both, so a Retry does not lose them.
 
 ## Layering
 
@@ -164,7 +166,8 @@ dependencies through a constructor interface, so none imports `chat-view.ts`.
 | Owner | State | File |
 |---|---|---|
 | `ChatTabs` | Tabs, active index, parked drafts, tab strip | `src/ui/chat-tabs.ts` |
-| `ChatComposer` | Autocomplete query, mention cache, edit target, attachments, queue | `src/ui/composer-controller.ts` |
+| `ChatComposer` | Autocomplete query, mention cache, edit target, attachments | `src/ui/composer-controller.ts` |
+| `MessageQueue` | The queued messages of the tab on screen: bubbles, pencil, X, giving texts back | `src/ui/queued-messages.ts` |
 | `ChatChrome` | Notifier, model pill, context ring, running state | `src/ui/chat-chrome.ts` |
 | `ChatTurn` | Submit, staged context, send/steer, retry, edit-and-resend, event switch | `src/ui/chat-turn.ts` |
 | `ChatActions` | Slash dispatch, shared session and model actions | `src/ui/chat-actions.ts` |

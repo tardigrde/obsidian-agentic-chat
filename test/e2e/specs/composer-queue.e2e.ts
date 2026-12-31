@@ -7,9 +7,17 @@ import { expectUserSees } from "../support/visible";
 import { closeGateway, useGateway } from "../support/wire";
 
 /**
- * U3 #12: the Queue control while a turn runs, in the real app. The owner saw
- * no queued chip and no queued send; an empty draft gave no hint at all.
+ * U3 #12: the Queue control while a turn runs, in the real app. A queued message
+ * is a dashed bubble in the chat, sent in order, one turn each.
  */
+
+const QUEUED = '[data-ac="queued-message"]';
+
+async function queuedTexts(): Promise<string[]> {
+  return await browser.execute(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-ac="queued-message"] .agentic-chat-user-text')).map((el) => el.innerText.trim()),
+  );
+}
 
 async function userBubbles(): Promise<string[]> {
   return await browser.execute(() =>
@@ -33,7 +41,7 @@ describe("composer queue", () => {
     await closeGateway();
   });
 
-  it("Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn", async () => {
+  it("Stop on an empty draft, Queue once the user types; the queued bubble is sent after the turn", async () => {
     await submitComposer("first held prompt");
     // U4: one round button. An empty draft has nothing to queue: it is Stop.
     await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
@@ -54,9 +62,13 @@ describe("composer queue", () => {
     expect(await $('[data-ac="stop"]').isDisplayed()).toBe(false);
     await send.click();
 
-    const chip = await $(".agentic-chat-chip.is-pending");
-    await chip.waitForDisplayed({ timeout: 3_000, timeoutMsg: "the queued chip never became visible" });
-    expect(await chip.getText()).toContain("follow-up queued prompt");
+    await expectUserSees(QUEUED);
+    expect(await queuedTexts()).toEqual(["follow-up queued prompt"]);
+    expect(await browser.execute(() => getComputedStyle(document.querySelector('[data-ac="queued-message"]')!).borderTopStyle)).toBe("dashed");
+    // The composer is empty again, so Stop is back.
+    expect(await input.getValue()).toBe("");
+    expect(await $('[data-ac="stop"]').isDisplayed()).toBe(true);
+    await browser.saveScreenshot("logs/pr-u4a-shots/queued-bubble.png");
 
     gateway.release();
     await waitForTranscript("Queued answer.", 10_000);
@@ -67,7 +79,88 @@ describe("composer queue", () => {
     const bubbles = await userBubbles();
     expect(bubbles).toHaveLength(2);
     expect(bubbles[1]).toContain("follow-up queued prompt");
-    expect(await $(".agentic-chat-chip.is-pending").isExisting()).toBe(false);
+    expect(await $(QUEUED).isExisting()).toBe(false);
+  });
+
+  it("shows a sent message while the turn still prepares", async () => {
+    gateway = await useGateway([text("Prepared answer.")]);
+    // Preparing connects to every MCP server: hold it, as a slow server would.
+    await browser.executeObsidian(({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as {
+        service: { runtimeResources: { reload(signal?: AbortSignal): Promise<unknown> } };
+      };
+      const resources = view.service.runtimeResources;
+      const reload = resources.reload.bind(resources);
+      resources.reload = async (signal) => {
+        await new Promise<void>((resolve) => ((window as unknown as { releaseReload: () => void }).releaseReload = resolve));
+        resources.reload = reload;
+        return await reload(signal);
+      };
+    });
+    await submitComposer("slow to prepare");
+    await expectUserSees(".agentic-chat-user");
+    expect((await userBubbles()).filter((bubble) => bubble.includes("slow to prepare"))).toHaveLength(1);
+    expect(gateway.chatRequests).toHaveLength(0);
+    await browser.execute(() => (window as unknown as { releaseReload: () => void }).releaseReload());
+    await waitForTranscript("Prepared answer.", 10_000);
+    await waitForIdle();
+    expect((await userBubbles()).filter((bubble) => bubble.includes("slow to prepare"))).toHaveLength(1);
+  });
+
+  it("sends three queued messages in order, one turn each", async () => {
+    gateway = await useGateway([held(text("Answer 0.")), held(text("Answer 1.")), text("Answer 2."), text("Answer 3.")]);
+    await submitComposer("start");
+    await gateway.waitForRequests(1);
+    await queue("message one");
+    await queue("message two");
+    await queue("message three");
+    expect(await queuedTexts()).toEqual(["message one", "message two", "message three"]);
+    gateway.release();
+    await gateway.waitForRequests(2);
+    // The first one is a sent message now, above the two that still wait.
+    await browser.waitUntil(async () => (await queuedTexts()).join() === "message two,message three", { timeout: 5_000 });
+    const below = await browser.execute(() => {
+      const sent = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-user")).at(-1)!.getBoundingClientRect();
+      return document.querySelector('[data-ac="queued-message"]')!.getBoundingClientRect().top >= sent.bottom;
+    });
+    expect(below).toBe(true);
+    gateway.release();
+    await waitForTranscript("Answer 3.", 15_000);
+    await waitForIdle();
+    expect(await userBubbles()).toEqual(["start", "message one", "message two", "message three"]);
+    expect(gateway.chatRequests).toHaveLength(4);
+  });
+
+  it("the pencil puts a queued message back in the composer, and the X deletes it", async () => {
+    gateway = await useGateway([held(text("Answer to start.")), text("Must not run.")]);
+    await submitComposer("start");
+    await gateway.waitForRequests(1);
+    await queue("edit me");
+    await queue("delete me");
+    const input = await $('[data-ac="composer-input"]');
+    await (await $('[data-ac="queued-edit"]')).click();
+    expect(await input.getValue()).toBe("edit me");
+    expect(await queuedTexts()).toEqual(["delete me"]);
+    await (await $('[data-ac="queued-delete"]')).click();
+    expect(await queuedTexts()).toEqual([]);
+    expect(await input.getValue()).toBe("edit me");
+    gateway.release();
+    await waitForIdle();
+    expect(gateway.chatRequests).toHaveLength(1);
+    expect(await userBubbles()).toEqual(["start"]);
+  });
+
+  it("after Stop, no queued message is sent and the texts go back to the composer", async () => {
+    gateway = await useGateway([held(text("Never shown.")), text("Must not run.")]);
+    await submitComposer("start");
+    await gateway.waitForRequests(1);
+    await queue("message one");
+    await queue("message two");
+    await $('[data-ac="stop"]').click();
+    await waitForIdle();
+    expect(await $('[data-ac="composer-input"]').getValue()).toBe("message one\n\nmessage two");
+    expect(await $(QUEUED).isExisting()).toBe(false);
+    expect(gateway.chatRequests).toHaveLength(1);
   });
 
   it("shows the slash menu while a turn runs, and Enter queues the command with no error", async () => {
@@ -81,7 +174,7 @@ describe("composer queue", () => {
     await input.setValue("/help ");
     await browser.keys("Enter");
 
-    await expectUserSees(".agentic-chat-chip.is-pending");
+    await expectUserSees(QUEUED);
     expect(await browser.execute(() => document.body.innerText.includes("Wait for the agent"))).toBe(false);
     gateway.release();
     await waitForIdle();
@@ -109,7 +202,7 @@ describe("composer queue", () => {
     expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
   });
 
-  it("the attach button opens the note list while a draft is queued", async () => {
+  it("the attach button opens the note list while a message is queued", async () => {
     gateway = await useGateway([held(text("Held for attach.")), text("Attach answer.")], { newConversation: false });
     await submitComposer("attach queue prompt");
     await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
@@ -117,25 +210,6 @@ describe("composer queue", () => {
     await $('button[aria-label="Attach a note (@)"]').click();
     await expectUserSees(".agentic-chat-autocomplete-item");
     await browser.keys("Escape");
-    gateway.release();
-    await waitForIdle(10_000);
-  });
-
-  it("A01-M27: ArrowUp recall updates the queued chip preview to the recalled text", async () => {
-    gateway = await useGateway([held(text("Held for recall."))], { newConversation: false });
-    await submitComposer("history recall prompt");
-    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
-    await queue("queued draft text");
-    const input = await $('[data-ac="composer-input"]');
-    await input.click();
-    await browser.keys("ArrowUp");
-    await browser.waitUntil(
-      async () => ((await $(".agentic-chat-chip.is-pending").getText()) || "").includes("history recall prompt"),
-      { timeout: 5_000, timeoutMsg: "the queued chip did not follow the recalled prompt" },
-    );
-    await expectUserSees(".agentic-chat-chip.is-pending");
-    expect(await input.getValue()).toBe("history recall prompt");
-    expect(await $(".agentic-chat-chip.is-pending").getText()).not.toContain("queued draft text");
     gateway.release();
     await waitForIdle(10_000);
   });
@@ -221,7 +295,7 @@ describe("composer polish", () => {
     wire.release();
     await waitForTranscript("Third answer.", 15_000);
     await waitForIdle();
-    await expect($(".agentic-chat-chip.is-pending")).not.toExist();
+    await expect($(QUEUED)).not.toExist();
     expect(wire.chatRequests).toHaveLength(3);
   });
 

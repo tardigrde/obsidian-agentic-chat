@@ -1,7 +1,7 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, describe, it } from "mocha";
 import { fail, held, text, tool } from "../../support/fake-gateway";
-import { openChat, stopFromComposer, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { openChat, stopFromComposer, submitComposer, waitForApproval, waitForIdle, waitForRestoredTabs, waitForTranscript } from "../support/chat";
 import { expectUserSees } from "../support/visible";
 import { closeGateway, useGateway } from "../support/wire";
 
@@ -58,7 +58,7 @@ describe("waiting, not-run changes, and tabs", function () {
     await gateway.waitForRequests(2, { timeoutMs: 20_000 });
 
     await expectUserSees(`${ACTIVITY} .agentic-chat-activity-state`);
-    await expect($(`${ACTIVITY} .agentic-chat-activity-state`)).toHaveText("· Server error (503), retry 1 of 2");
+    await expect($(`${ACTIVITY} .agentic-chat-activity-state`)).toHaveText("· Server error (503), retry 1 of 3");
     await expectUserSees(`${ACTIVITY} .agentic-chat-activity-time`);
 
     gateway.release();
@@ -195,12 +195,10 @@ describe("waiting, not-run changes, and tabs", function () {
 
     await reloadPlugin();
 
-    await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
-      timeout: 10_000,
-      timeoutMsg: `the tabs did not come back: ${JSON.stringify(await openTabs())}`,
-    });
+    // A tab is there before its conversation loads, so wait for the restore to end.
+    await waitForRestoredTabs();
+    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
     expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
     await waitForTranscript("Answer about apples.");
-    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
   });
 });

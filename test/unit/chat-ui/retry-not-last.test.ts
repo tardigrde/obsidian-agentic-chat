@@ -49,4 +49,41 @@ describe("Ask again on an older answer (CH-140-1)", () => {
     expect(status.setText).not.toHaveBeenCalled();
     expect(sendPrompt).toHaveBeenCalledTimes(1);
   });
+
+  it("does not render rewind errors into the active pane if the tab stopped being live during truncateMessages", async () => {
+    let live = true;
+    const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "boom", timestamp: 2 } as unknown as AgentMessage;
+    const service = {
+      isStreaming: () => false,
+      isTurnInFlight: () => false,
+      getMessages: () => [user("first"), failed],
+      getSessionToken: () => 1,
+      promptBlockReason: () => undefined,
+      truncateMessages: vi.fn(async () => {
+        live = false;
+        throw new Error("disk error");
+      }),
+      sendPrompt: vi.fn(async () => {}),
+      continueTurn: vi.fn(async () => {}),
+      reportSessionChanged: vi.fn(),
+    };
+    const tab = { service, state: freshChatTabState() } as unknown as ChatTab;
+    const renderErrorMessage = vi.fn();
+    await retryLastTurn(
+      {
+        activeTab: () => tab,
+        state: () => tab.state,
+        statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
+        clearEmptyState: vi.fn(),
+        scrollToBottom: vi.fn(),
+        isLiveTab: () => live,
+        renderOutgoingUserMessage: vi.fn(),
+        showServiceError: vi.fn(),
+        renderErrorMessage,
+        renderTranscript: vi.fn(),
+      },
+      () => false,
+    );
+    expect(renderErrorMessage).not.toHaveBeenCalled();
+  });
 });

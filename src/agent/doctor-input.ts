@@ -22,6 +22,11 @@ export interface DoctorSource {
   getActiveModelCapabilities(): ModelCapabilities;
 }
 
+function webSearchWithoutKey({ web }: AgenticChatSettings): string | undefined {
+  if (!web.enabled || web.searchProvider === "searxng" || web.searchApiKey.trim()) return undefined;
+  return web.searchProvider === "tavily" ? "Tavily" : "Brave";
+}
+
 /** The one input of the health report: `/doctor` and the `diagnostics` tool both read it, so they cannot drift apart. */
 export function collectDoctorInput(source: DoctorSource, settings: AgenticChatSettings, plugins: readonly LoadedPlugin[]): DoctorInput {
   return {
@@ -33,6 +38,7 @@ export function collectDoctorInput(source: DoctorSource, settings: AgenticChatSe
     subagentCostUsd: sumSubagentResultUsage(source.getMessages()).usage.cost.total,
     priceUnknown: source.isSessionPriceUnknown(),
     hasApiKey: source.hasProviderKey(),
+    webSearchWithoutKey: webSearchWithoutKey(settings),
     lostProfile: source.getActiveProfile().lost,
     builtinSkillNames: BUILTIN_SKILL_NAMES,
     deprecations: deprecationsInUse(),

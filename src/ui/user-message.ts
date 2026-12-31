@@ -18,6 +18,15 @@ export interface UserBubble {
 }
 
 /**
+ * What the "Attached:" line names. A stored prompt does not name its pictures, the
+ * images do, so they go last: the line reads the same sent and redrawn.
+ */
+function attachedWithImages(attachments: ContextAttachment[], images: MessageImageLite[] = []): ContextAttachment[] {
+  const paths = [...new Set(images.flatMap((image) => (image.path ? [image.path] : [])))];
+  return [...attachments.filter((entry) => typeof entry !== "string" || !paths.includes(entry)), ...paths];
+}
+
+/**
  * Call before a redraw, and the result after it: a message being edited stays
  * marked, so what sending removes stays hidden (#784).
  */
@@ -28,22 +37,28 @@ export function holdEditMark(pane: HTMLElement): () => void {
   };
 }
 
-export function renderUserBubble(
-  parent: HTMLElement,
-  host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
-  { text, attachments, editIndex, editText, historyImages }: UserBubble,
-): void {
-  const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
-  if (attachments.length > 0) {
-    const labels = attachments.map((entry) =>
+/** What a user message shows, sent or queued: its attachments, its pictures, its text. */
+export function renderUserContent(el: HTMLElement, app: App, { text, attachments, historyImages }: UserBubble): void {
+  const named = attachedWithImages(attachments, historyImages);
+  if (named.length > 0) {
+    const labels = named.map((entry) =>
       typeof entry === "string" && entry.startsWith(FOLDER_PREFIX)
         ? `${entry.slice(FOLDER_PREFIX.length)}/`
         : contextAttachmentLabel(entry),
     );
     el.createDiv({ cls: "agentic-chat-user-attachments", text: `Attached: ${labels.join(", ")}` });
   }
-  renderUserImageThumbs(el, host.app, attachments, historyImages);
+  renderUserImageThumbs(el, app, attachments, historyImages);
   el.createDiv({ cls: "agentic-chat-user-text", text });
+}
+
+export function renderUserBubble(
+  parent: HTMLElement,
+  host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
+  { text, attachments, editIndex, editText, historyImages }: UserBubble,
+): void {
+  const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
+  renderUserContent(el, host.app, { text, attachments, historyImages });
   // Persisted turns are editable: click to reload the prompt and rewrite it.
   if (editIndex !== undefined) {
     el.addClass("is-editable");

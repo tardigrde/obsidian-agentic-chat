@@ -110,4 +110,11 @@ describe("chatGrantCovers", () => {
     expect(chatGrantCovers(grants, "delete", { path: "Notes", recursive: "true" })).toBe(true);
     expect(chatGrantCovers(grants, "delete", undefined)).toBe(true);
   });
+
+  it("never covers a named-profile subagent start, while still covering non-subagent tools that accept a profile arg", () => {
+    const grants = new Set(["subagent", "mcp__aws__list_buckets"]);
+    expect(chatGrantCovers(grants, "subagent", { agent: "explorer", task: "look" })).toBe(true);
+    expect(chatGrantCovers(grants, "subagent", { agent: "explorer", task: "look", profile: "Work" })).toBe(false);
+    expect(chatGrantCovers(grants, "mcp__aws__list_buckets", { profile: "prod" })).toBe(true);
+  });
 });

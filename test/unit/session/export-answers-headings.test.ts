@@ -13,6 +13,14 @@ describe("export (1.6.1 owner test)", () => {
     expect(sessionToMarkdown(messages, undefined)).toContain("- `ask_user`: Which folder? → Projects");
   });
 
+  it("cuts the sign-in and the query of an address in the question and in the answer", () => {
+    const messages = [
+      { role: "assistant", content: [{ type: "toolCall", id: "q1", name: "ask_user", arguments: {} }] },
+      { role: "toolResult", toolCallId: "q1", isError: false, content: [], details: { kind: "ask_user", status: "answered", question: "Open https://me:pw@example.com/a?token=SIGNED now?", answer: "No, example.com/b#SIGNED" } },
+    ] as unknown as AgentMessage[];
+    expect(sessionToMarkdown(messages, undefined)).toContain("- `ask_user`: Open https://example.com/a now? → No, example.com/b\n");
+  });
+
   it("puts the headings of a subagent report below its section heading", () => {
     const text = "# Findings\n\n```sh\n# a comment\n```\n\n## Detail";
     const report = { childId: "sa-1", agent: "explorer", task: "t", toolCallId: "c", text, details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done" }] } } as unknown as SubagentReport;

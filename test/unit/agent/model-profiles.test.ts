@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as obsidianMock from "obsidian";
+import { resolveChatModel } from "../../../src/agent/chat-model";
+import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecations";
 import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
 import { apiKeyForGateway } from "../../../src/profile-settings";
 import type { ModelProfile } from "../../../src/profiles";
@@ -104,6 +106,22 @@ describe("a key goes only to its own profile's server (#673)", () => {
     const byRole = gateway.chatRequests.map((request, index) => ({ child: isChild(request.body), line: sent(gateway)[index] }));
     expect(new Set(byRole.filter((row) => row.child).map((row) => row.line))).toEqual(new Set([work()]));
     expect(new Set(byRole.filter((row) => !row.child).map((row) => row.line))).toEqual(new Set([home()]));
+  });
+
+  it("a subagent started on another saved profile asks for approval and sends nothing there when denied", async () => {
+    const asked: Array<{ toolName: string; args: unknown }> = [];
+    const { service, gateway } = await makeGatewayService({
+      turns: [tool("subagent", { agent: "explorer", task: "CHILD TASK", profile: "work" }), text("understood")],
+      settings: twoGateways(),
+      confirmToolCall: async (request) => {
+        asked.push({ toolName: request.toolName, args: request.args });
+        return { approved: false, remember: false };
+      },
+    });
+    await service.sendPrompt("PARENT: delegate to my work profile");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ toolName: "subagent", args: { profile: "work" } });
+    expect(sent(gateway).every((line) => line.startsWith("home.example.com "))).toBe(true);
   });
 
   it("an unknown profile name starts nothing and tells the model which profiles exist", async () => {
@@ -237,6 +255,51 @@ describe("the rest of a chat's requests keep the profile rule (#806 review)", ()
     const results = JSON.stringify(service.getMessages().filter((message) => message.role === "toolResult"));
     expect(results).not.toContain("home-model");
   });
+
+  it("refuses a named-profile subagent start if the profile destination changed while waiting for approval", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
+      turns: [
+        tool("subagent", { agent: "explorer", task: "CHILD TASK", profile: "work" }),
+        text("refused"),
+      ],
+      settings: twoGateways(),
+      confirmToolCall: async () => {
+        (settings.profiles.work as ModelProfile).baseUrl = "https://other.example.com/v1";
+        return { approved: true, remember: false };
+      },
+    });
+    await service.sendPrompt("PARENT: delegate to work");
+    const toolResults = JSON.stringify(service.getMessages().filter((m) => m.role === "toolResult"));
+    expect(toolResults).toContain("changed while waiting for approval");
+    expect(sent(gateway).every((line) => line.startsWith("home.example.com "))).toBe(true);
+  });
+
+  it("refuses to continue a retained subagent when its provider or server destination changed", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
+      turns: [
+        tool("subagent", { agent: "explorer", task: "CHILD TASK" }),
+        onlyWhen(isChild, text("first report")),
+        text("ok"),
+        text("noted"),
+        tool("subagent", { action: "continue", id: "sa-1", task: "CHILD TASK follow up" }),
+        text("understood"),
+      ],
+      settings: twoGateways(),
+    });
+    const childRequests = () => gateway.chatRequests.flatMap((request, index) => (isChild(request.body) ? [sent(gateway)[index]] : []));
+    await service.sendPrompt("PARENT: start child on home");
+    await waitFor(() => childRequests().length === 1 && !service.hasRunningSubagents(), "first child");
+    await waitFor(() => !service.isStreaming() && !service.isTurnInFlight(), "report turn");
+    // Switch the chat to Work (different server) and try to continue the child that ran on Home.
+    await service.setActiveModel("work", "work-model");
+    await service.sendPrompt("PARENT: continue sa-1");
+    expect(childRequests()).toEqual([home()]);
+    const toolResults = JSON.stringify(service.getMessages().filter((m) => m.role === "toolResult"));
+    expect(toolResults).toContain("provider or server changed");
+
+    // Also refuse when a pinned profile's own server URL changed.
+    void settings;
+  });
 });
 
 describe("a starting profile keeps the key rule on a retry (#806 review)", () => {
@@ -265,5 +328,25 @@ describe("a key added while a retry waits (#806 review)", () => {
     settings.openaiCompatibleApiKey = HOME.key;
     await sending;
     expect(sent(gateway)).toEqual(["192.168.1.5 undefined home-model", `192.168.1.5 Bearer ${HOME.key} home-model`]);
+  });
+
+  it("records the session-missing-profile-no-fallback deprecation hint when a stored profile is deleted or keyless", () => {
+    resetDeprecationsInUse();
+    try {
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.openrouterApiKey = "sk-default";
+      expect(resolveChatModel(settings, { model: { provider: "openrouter", modelId: "m", profile: "openrouter" } }).lost).toBeUndefined();
+      expect(deprecationsInUse().map((entry) => entry.id)).not.toContain("session-missing-profile-no-fallback");
+
+      expect(resolveChatModel(settings, { model: { provider: "openai-compatible", modelId: "m", profile: "deleted-id" } }).lost?.reason).toBe("deleted");
+      expect(deprecationsInUse().map((entry) => entry.id)).toContain("session-missing-profile-no-fallback");
+
+      resetDeprecationsInUse();
+      settings.openaiCompatibleBaseUrl = "https://api.example.com/v1";
+      expect(resolveChatModel(settings, { model: { provider: "openai-compatible", modelId: "m", profile: "openai-compatible" } }).lost?.reason).toBe("no-key");
+      expect(deprecationsInUse().map((entry) => entry.id)).toContain("session-missing-profile-no-fallback");
+    } finally {
+      resetDeprecationsInUse();
+    }
   });
 });

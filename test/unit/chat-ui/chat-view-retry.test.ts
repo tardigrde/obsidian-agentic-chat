@@ -275,6 +275,42 @@ describe("ChatView retry", () => {
     expect(view.renderOutgoingUserMessage).toHaveBeenCalledTimes(0);
   });
 
+  it("retries the failed turn also when a mid-turn message came after the last sent prompt", async () => {
+    const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 3 } as unknown as AgentMessage;
+    const messages = [userMessage("the prompt"), assistantMessage("Working."), userMessage("and this too"), failed];
+    const sendPrompt = vi.fn(async () => {});
+    const continueTurn = vi.fn(async () => {});
+    const truncateMessages = vi.fn(async () => "session-b");
+    let token = "session-a";
+    const view = chatViewHarness<RetryHarness>({
+      service: {
+        isStreaming: () => false,
+        getMessages: () => messages,
+        getSessionToken: () => token,
+        promptBlockReason: () => undefined,
+        truncateMessages: async (...args: unknown[]) => {
+          token = await truncateMessages(...(args as []));
+          return token;
+        },
+        sendPrompt,
+        continueTurn,
+        reportSessionChanged: vi.fn(),
+        getError: () => undefined,
+      },
+      state: { lastSentPrompt: "the prompt", lastSentDisplay: "the prompt" },
+      clearEmptyState: vi.fn(),
+      renderTranscript: vi.fn(),
+      renderOutgoingUserMessage: vi.fn(),
+      showServiceError: vi.fn(),
+    });
+
+    await view.retryLast();
+
+    expect(truncateMessages).toHaveBeenCalledWith(3, "session-a");
+    expect(continueTurn).toHaveBeenCalledWith("session-b");
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
   it("does not send a retry into a session swapped while truncate is pending", async () => {
     const messages = [
       userMessage("hello"),

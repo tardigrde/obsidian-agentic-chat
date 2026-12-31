@@ -14,6 +14,33 @@ export class AgentSteeringQueue {
   private readonly undelivered: string[] = [];
   /** Subagent reports drained with the queue: they go back to the report delivery, never to the composer. */
   private readonly drainedReports: AgentMessage[] = [];
+  /** Monotonic revision bumped whenever the user submits new text so Auto checks never outrace a steer. */
+  private inputVersion = 0;
+  /** Number of user send/steer submissions currently awaiting async context preparation. */
+  private preparingInputs = 0;
+
+  noteUserInput(): void {
+    this.inputVersion += 1;
+  }
+
+  beginPreparingInput(): () => void {
+    this.inputVersion += 1;
+    this.preparingInputs += 1;
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.preparingInputs = Math.max(0, this.preparingInputs - 1);
+    };
+  }
+
+  isPreparingInput(): boolean {
+    return this.preparingInputs > 0;
+  }
+
+  getInputVersion(): number {
+    return this.inputVersion;
+  }
 
   /** Each drained report is returned once. */
   takeDrainedReports(): AgentMessage[] {

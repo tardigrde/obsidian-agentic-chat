@@ -1,3 +1,4 @@
+import { bindChatContext, type ChatViewBinding } from "../ownership";
 import type { SlashContext } from "./context";
 
 /** Run a skill by name: render a loaded-signal, then invoke it as a prompt. */
@@ -11,20 +12,31 @@ export async function runSkill(
     showSkillList(ctx);
     return;
   }
-  ctx.clearEmptyState();
-  const extraPart = extra ? ` ${extra}` : "";
-  const release = ctx.renderOutgoingUserMessage(display ?? `/skill ${name}${extraPart}`, []);
-  try {
-    const skill = ctx.service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
+  await runAsPrompt(ctx, display ?? `/skill ${name} ${extra}`.trimEnd(), async ({ service, sessionToken, ifCurrent }) => {
+    const skill = service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
     // Visible success signal: /skill otherwise injects silently and the
     // transcript jumps straight to the first thought/tool step.
-    if (skill) ctx.renderInfoMessage("Skill", [[skill.name, skill.description]]);
-    await ctx.service.invokeSkill(name, extra || undefined);
+    if (skill) ifCurrent(() => ctx.renderInfoMessage("Skill", [[skill.name, skill.description]]));
+    await service.invokeSkill(name, extra || undefined, sessionToken);
+  });
+}
+
+/** Show a command as the user's message and run it as a prompt of the chat it was typed in. */
+async function runAsPrompt(ctx: SlashContext, display: string, invoke: (scope: ChatViewBinding) => Promise<void>): Promise<void> {
+  const service = ctx.service;
+  // As a normal send does: a tab that still opens gets its session first, else the token is stale before the turn starts.
+  await service.initialize();
+  const scope = bindChatContext(ctx, service);
+  const visible = scope.isCurrentView();
+  if (visible) ctx.clearEmptyState();
+  const release = visible ? ctx.renderOutgoingUserMessage(display, []) : undefined;
+  try {
+    await invoke(scope);
   } finally {
     // An unknown skill sends no prompt (or the call throws), so no message_end claims the bubble's slot.
     release?.();
   }
-  ctx.showServiceError();
+  scope.ifCurrent(() => ctx.showServiceError());
 }
 
 /** `/skill` with no argument: a clickable picker, not a static list. */
@@ -54,15 +66,7 @@ export async function runAgent(ctx: SlashContext, name: string | undefined, task
     showAgentList(ctx);
     return;
   }
-  ctx.clearEmptyState();
-  const taskPart = task ? ` ${task}` : "";
-  const release = ctx.renderOutgoingUserMessage(`/agent ${name}${taskPart}`, []);
-  try {
-    await ctx.service.invokeAgent(name, task);
-  } finally {
-    release?.();
-  }
-  ctx.showServiceError();
+  await runAsPrompt(ctx, `/agent ${name} ${task}`.trimEnd(), ({ service, sessionToken }) => service.invokeAgent(name, task, sessionToken));
 }
 
 /** `/agent` with no argument: a clickable picker that prefills the composer. */
@@ -98,14 +102,5 @@ function prefillComposer(ctx: SlashContext, text: string): void {
 
 /** `/init`: drive the agent to curate the vault's AGENTS.md standing-instructions file. */
 export async function runInit(ctx: SlashContext, instructions = ""): Promise<void> {
-  ctx.clearEmptyState();
-  const initPart = instructions.trim() ? ` ${instructions.trim()}` : "";
-  const display = `/init${initPart}`;
-  const release = ctx.renderOutgoingUserMessage(display, []);
-  try {
-    await ctx.service.invokeInit(instructions);
-  } finally {
-    release?.();
-  }
-  ctx.showServiceError();
+  await runAsPrompt(ctx, `/init ${instructions.trim()}`.trimEnd(), ({ service, sessionToken }) => service.invokeInit(instructions, sessionToken));
 }

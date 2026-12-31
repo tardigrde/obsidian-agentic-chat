@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
 import { assertChaosModel, decideStop, readsUsage, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
@@ -17,6 +17,8 @@ import {
   parseKeyChord,
   refWindow,
   resolveReplayRef,
+  drawAt,
+  scheduledStep,
   shouldBlockFallbackClick,
   summarizeDecision,
   sumSessionUsage,
@@ -43,6 +45,8 @@ import {
   reloadLoss,
   unapprovedWrite,
   unaskedToolWrites,
+  deniedRan,
+  untypedMessage,
   asksForEveryWrite,
   allowedTools,
   type ApprovalState,
@@ -51,14 +55,10 @@ import {
   type PageFacts,
   type VaultState,
   IGNORED_NOTE,
-  redrawLoss,
-  clockRestarted,
   sentIgnored,
   sentTwice,
 } from "../../../scripts/chaos/oracles";
 import { controlKey, fuzzDecision, seededRng, type Rng } from "../../../scripts/chaos/fuzz";
-import { leastCovered, ranOffsets, readSourceCoverage, type SourceCoverage, type V8Coverage } from "../../../scripts/chaos/coverage";
-import { coverageStalled, percent, type RunMetrics } from "../../../scripts/chaos/metrics";
 import { SLASH_COMMANDS } from "../../../src/ui/commands";
 import { DriverHang, withHangTimeout } from "../../../scripts/chaos/hang-timeout";
 import { llmHeaders } from "../../../scripts/chaos/llm-provider";
@@ -67,6 +67,7 @@ import { openAgenticChatSettings } from "../support/settings-ui";
 import { configurePlugin, openChat } from "../probe/support/probe-helpers";
 import { VIEW_TYPE_AGENT_CHAT } from "../support/chat";
 import { chatParts, chatSnapshot, chatText, collectFacts, collectWindow, untilQuiet, type RawWindow } from "./page-probe";
+import { redrawFindings } from "./redraw-check";
 
 /**
  * The step loop of `verify -- explore`, for `--mode explore`, `--mode fuzz`, and
@@ -99,7 +100,6 @@ export type ExplorerOutcome = {
     summary?: string;
   };
   plugin: { tokens: number; cost: number; assistantMessages: number; models: string[] };
-  metrics: RunMetrics;
 };
 
 export type ExplorerContext = {
@@ -137,10 +137,8 @@ const PROTECTED_KEY = /provider|model|baseurl|apikey/i;
 const AFTER_ACTION_MS = 60;
 /** The page counts as settled after this long without a change. */
 const QUIET_MS = 120;
-/** Steps between two coverage samples; each one costs about as much as one step. */
 /** A redraw undoes what only the first drawing got wrong, so it must not run on every step. */
 const REDRAW_EVERY = 3;
-const COVERAGE_EVERY = 20;
 /** A user edit can reach the vault this long after the step (the editor saves late). */
 const USER_EDIT_MS = 5_000;
 
@@ -178,6 +176,16 @@ async function focusMain(): Promise<void> {
   await switchTo(mainHandle);
 }
 
+/** Open a chat that Obsidian has not loaded because it is hidden, as a phone's closed drawer leaves it. */
+async function openHiddenChat(): Promise<void> {
+  await focusMain();
+  await browser.executeObsidian(async ({ app }) => {
+    for (const leaf of app.workspace.getLeavesOfType("agentic-chat-chat-view")) {
+      if ((leaf as unknown as { isDeferred?: boolean }).isDeferred) await app.workspace.revealLeaf(leaf);
+    }
+  });
+}
+
 // Observation
 
 async function observe(
@@ -212,6 +220,7 @@ async function observe(
         index,
         title: raw.title,
         modalTitles: raw.modalTitles,
+        settingsTab: raw.settingsTab ?? undefined,
         notices: raw.notices,
         // WebDriver turns undefined into null; normalize so a button is not read as "off".
         elements: raw.elements.map((element) => ({
@@ -303,7 +312,7 @@ async function chatRunning(): Promise<boolean> {
   return await browser.execute(() => {
     const view = document.querySelector('[data-ac="view"]');
     const button = view?.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state") ?? "";
-    return view?.classList.contains("is-turn-running") === true || ["stop", "queue", "update"].includes(button);
+    return view?.classList.contains("is-turn-running") === true || ["stop", "queue"].includes(button);
   });
 }
 
@@ -662,44 +671,6 @@ export function resolveCharter(plan: ChaosPlan): string {
   return plan.charter?.trim() || BUILTIN_CHARTERS.broad;
 }
 
-// Coverage
-
-/** Which plugin functions ran, summed over the run. V8 gives only what is new since the last sample. */
-class CoverageProbe {
-  private readonly ran = new Set<number>();
-  private on = false;
-  readonly curve: Array<{ step: number; run: number }> = [];
-
-  async start(): Promise<void> {
-    try {
-      await browser.sendCommandAndGetResult("Profiler.enable", {});
-      await browser.sendCommandAndGetResult("Profiler.startPreciseCoverage", { callCount: false, detailed: false });
-      this.on = true;
-    } catch {
-      // Coverage is extra evidence; the run goes on without it.
-    }
-  }
-
-  async sample(step: number): Promise<void> {
-    if (!this.on) return;
-    try {
-      const taken = (await browser.sendCommandAndGetResult("Profiler.takePreciseCoverage", {})) as unknown as V8Coverage;
-      for (const offset of ranOffsets(taken)) this.ran.add(offset);
-      this.curve.push({ step, run: this.ran.size });
-    } catch {
-      this.on = false;
-    }
-  }
-
-  bySource(): SourceCoverage | undefined {
-    try {
-      return readSourceCoverage([...this.ran], "main.js", "main.js.map");
-    } catch {
-      return undefined;
-    }
-  }
-}
-
 // Loop
 
 /** Where the next action comes from. */
@@ -711,13 +682,11 @@ type Choice = { decision: ExplorerDecision; by: "model" | "plan" | "fuzz" | "rep
 class ExplorerRun {
   private readonly outcome: ExplorerOutcome;
   private readonly oracles = new OracleLog();
-  private readonly coverage = new CoverageProbe();
   private readonly rng: Rng;
-  private readonly tickRng: Rng;
+  private readonly tickDraw: (at: number) => number;
   private readonly history: StepRecord[] = [];
   private readonly allSteps: StepRecord[] = [];
   private readonly tried = new Set<string>();
-  private readonly seen = new Set<string>();
   private readonly commandsUsed = new Set<string>();
   private readonly slashUsed = new Set<string>();
   private commands: string[] = [];
@@ -739,13 +708,15 @@ class ExplorerRun {
   private approvalWasOpen = false;
   private previous: { action: ExplorerAction; vault: VaultState } | undefined;
   private lastUserEdit = 0;
+  private lastActionStartedAt = Date.now();
+  /** Every text put in the composer or sent: what a message of the user's may hold. */
+  private readonly typed: string[] = [];
+  private denied = new Map<string, number>();
   /** Safe mode under these tool rules since then; unset in another mode. */
   private safe: { rules: string; since: number } | undefined;
   /** Messages sent into a running turn: the agent may take them later, or the app gives them back when the turn ends. */
   private inFlight: Array<{ text: string; key: string }> = [];
   private chatKey = "";
-  private hint = "";
-  private modelMs = 0;
 
   constructor(
     private readonly context: ExplorerContext,
@@ -753,7 +724,7 @@ class ExplorerRun {
   ) {
     const { plan } = context;
     this.rng = seededRng(plan.seed);
-    this.tickRng = seededRng(plan.seed ^ 0x5eed);
+    this.tickDraw = drawAt(seededRng(plan.seed ^ 0x5eed));
     this.outcome = {
       stopReason: "completed",
       steps: [],
@@ -762,7 +733,6 @@ class ExplorerRun {
       tokens: 0,
       explorer: { charter: resolveCharter(plan), model: plan.model, replay: Boolean(replay), calls: 0, tokens: 0, cost: 0, invalidReplies: 0 },
       plugin: { tokens: 0, cost: 0, assistantMessages: 0, models: [] },
-      metrics: {} as RunMetrics,
     };
   }
 
@@ -770,7 +740,6 @@ class ExplorerRun {
     this.commands = await pluginCommands().catch(() => []);
     this.system = explorerSystemPrompt(this.commands);
     this.expected = (await readApp()).guarded;
-    await this.coverage.start();
     for (let step = 1; !this.shouldStop(); step += 1) if (!(await this.step(step))) break;
     await this.finish();
     return this.outcome;
@@ -799,7 +768,9 @@ class ExplorerRun {
   private async step(step: number): Promise<boolean> {
     const { context } = this;
     const id = `x${String(step).padStart(3, "0")}`;
-    context.tick?.(this.tickRng);
+    const at = scheduledStep(this.replay, step);
+    const draw = this.tickDraw(at);
+    context.tick?.(() => draw);
     const seen = await this.look(step, id);
     if (!seen) return false;
     const { observation, errors, stats, app } = seen;
@@ -816,9 +787,10 @@ class ExplorerRun {
     await append(context.outDir, "observations.jsonl", { step, id, stats, text: this.redact(formatObservation(observation)) });
     // One line per step that ran, so a replay needs no model and no plan.
     const single = { ...decision, followUps: undefined };
-    await append(context.outDir, "explorer-decisions.jsonl", { step, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
+    await append(context.outDir, "explorer-decisions.jsonl", { step: at, decision: single, target: element ? targetOf(element) : undefined } satisfies RecordedDecision);
 
     this.noteUse(decision, element);
+    this.lastActionStartedAt = Date.now();
     const done = await this.act(id, decision, summary, by);
     if (!done) return false;
     const record = { step, summary, outcome: done.text };
@@ -830,10 +802,9 @@ class ExplorerRun {
     if (decision.action === "report") {
       this.find(id, { severity: decision.severity, oracle: "explorer", message: `${decision.title}: ${decision.detail}` }, "explorer");
     }
-    if (step % 10 === 0) await this.checkSessions(id);
-    if (step % REDRAW_EVERY === 0) await this.checkRedraw(id);
+    if (at % 10 === 0) await this.checkSessions(id);
+    if (at % REDRAW_EVERY === 0) await this.checkRedraw(id);
     await this.checkRequests(id);
-    if (step % COVERAGE_EVERY === 0) await this.steer(step);
     if (readsUsage({ live: context.plan.live, byModel: by === "model", step })) await this.refreshUsage();
     await append(context.outDir, "action-log.jsonl", {
       t: elapsed(context),
@@ -910,8 +881,11 @@ class ExplorerRun {
     found.push(...this.oracles.fresh(errors.flatMap((error) => pluginError(error) ?? [])));
 
     await this.checkInFlight(id, observation.chat);
+    const since = this.lastActionStartedAt;
+    this.denied = new Map(Object.entries(app.perTool).flatMap(([tool, policy]) => (policy === "deny" ? [[tool, this.denied.get(tool) ?? since] as const] : [])));
+    if (this.denied.size > 0) found.push(...this.oracles.fresh(deniedRan(await sessionTexts(this.context), this.denied)));
     const rules = app.mode === "safe" ? JSON.stringify(app.perTool) : undefined;
-    if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since: Date.now() };
+    if (rules !== this.safe?.rules) this.safe = rules === undefined ? undefined : { rules, since };
     const vault: VaultState = { files: app.files, asks: asksForEveryWrite(app) && observation.chat.open, allowedCards: observation.chat.allowedCards ?? 0 };
     // Only a changed file makes the log worth reading.
     if (this.safe && this.previous && JSON.stringify(this.previous.vault.files) !== JSON.stringify(vault.files)) {
@@ -938,9 +912,6 @@ class ExplorerRun {
     const guard = await guardSettings(this.expected, app.guarded).catch(() => undefined);
     if (guard) observation.signals.push(guard);
     observation.notTried = this.notTried();
-    for (const window of observation.windows) {
-      for (const element of window.elements) if (OUR_REGIONS.has(element.region)) this.seen.add(controlKey(element));
-    }
     return found.length;
   }
 
@@ -950,7 +921,6 @@ class ExplorerRun {
     return [
       ...(commands.length > 0 ? [`commands ${commands.join(" ")}`] : []),
       ...(slash.length > 0 ? [`slash ${slash.map((name) => `/${name}`).join(" ")}`] : []),
-      ...(this.hint ? [this.hint] : []),
     ];
   }
 
@@ -1005,7 +975,6 @@ class ExplorerRun {
     const { explorer } = this.outcome;
     for (this.invalid = 0; this.invalid < MAX_INVALID_REPLIES; this.invalid += 1) {
       const thinking = this.invalid > 0 || needsThought({ call: explorer.calls, ...this.askModel });
-      const startedAt = Date.now();
       try {
         const reply = await chatComplete({
           baseUrl: plan.baseUrl,
@@ -1047,15 +1016,13 @@ class ExplorerRun {
       } catch (error) {
         this.outcome.stopReason = `explorer-error: ${this.redact(message(error))}`;
         return undefined;
-      } finally {
-        this.modelMs += Date.now() - startedAt;
       }
     }
     this.outcome.stopReason = "explorer-invalid-replies";
     return undefined;
   }
 
-  /** Remember what this run has used, for the prompt, the random user, and the scoreboard. */
+  /** Remember what this run has used, for the prompt and the random user. */
   private noteUse(decision: ExplorerDecision, element: UiElement | undefined): void {
     if (element && OUR_REGIONS.has(element.region)) this.tried.add(controlKey(element));
     if (decision.action === "command") this.commandsUsed.add(decision.id);
@@ -1076,6 +1043,7 @@ class ExplorerRun {
     const loop = by === "fuzz" ? ({ action: "run" } as const) : loopVerdict(summary, this.allSteps);
     if (loop.action === "warn") this.signals.push(loop.message);
     if (this.previous) this.previous.action = decision;
+    if (decision.action === "send" || decision.action === "type") this.typed.push(decision.text);
     try {
       if (loop.action === "skip") throw new Error(loop.message);
       const limit = PERFORM_TIMEOUT_MS + (decision.action === "wait" ? decision.seconds * 1000 : 0);
@@ -1129,6 +1097,7 @@ class ExplorerRun {
     // A long conversation on a busy machine takes its time; only a real loss waits this long.
     const deadline = Date.now() + 15_000;
     for (;;) {
+      await openHiddenChat();
       const lost = reloadLoss(before, await this.snapshot());
       if (lost.length === 0) return lost;
       if (Date.now() > deadline) {
@@ -1166,7 +1135,9 @@ class ExplorerRun {
 
   /** A reload ends the old plugin, so none of its dialogs may stay. */
   private async checkLeftOpen(id: string): Promise<void> {
-    if (await browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') !== null)) {
+    // A phone's dialogs slide out, so one that is closing is still there for a moment.
+    const gone = (): Promise<boolean> => browser.execute(() => document.querySelector('.modal-container [class*="agentic-chat"]') === null);
+    if (!(await browser.waitUntil(gone, { timeout: 5_000, interval: 200 }).then(Boolean, () => false))) {
       this.report(id, { severity: "S2", oracle: "reload", message: "after a plugin reload a dialog of the old plugin is still open" });
     }
   }
@@ -1205,36 +1176,9 @@ class ExplorerRun {
   /** Draw the open chat again, as a tab switch does. It must show what it showed. */
   private async checkRedraw(id: string): Promise<void> {
     await focusMain().catch(() => undefined);
-    // A dialog can hold the keyboard, and a redraw would end an open edit's look.
-    if (await browser.execute(() => document.querySelector(".modal-container, .agentic-chat-user.is-editing") !== null)) return;
-    const before = await browser.execute(chatParts);
-    const failure = await browser.executeObsidian(({ app }) => {
-      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { renderActiveTab?: () => void } | undefined;
-      if (typeof view?.renderActiveTab !== "function") return "no view";
-      try {
-        view.renderActiveTab();
-        return "";
-      } catch (error) {
-        return String(error);
-      }
-    });
-    if (failure === "no view") return;
-    if (failure) {
-      this.report(id, { severity: "S2", oracle: "redraw", message: `drawing the chat again throws: ${failure.slice(0, 120)}` });
-      return;
-    }
-    await browser.execute(untilQuiet, 250);
-    // A turn that starts, ends or was just stopped moves for a moment: only what stays lost counts.
-    const deadline = Date.now() + 3_000;
-    const first = await browser.execute(chatParts);
-    const restarted = clockRestarted(before, first);
-    if (restarted) this.report(id, restarted);
-    let lost = redrawLoss(before, first);
-    while (lost.length > 0 && Date.now() < deadline) {
-      await browser.pause(300);
-      lost = redrawLoss(before, await browser.execute(chatParts));
-    }
-    for (const finding of lost) this.report(id, finding);
+    for (const finding of await redrawFindings()) this.report(id, finding);
+    const strange = untypedMessage((await browser.execute(chatParts)).user, this.typed);
+    if (strange) this.report(id, strange);
   }
 
   private requestsSeen = 0;
@@ -1265,20 +1209,6 @@ class ExplorerRun {
     for (const lost of (await this.context.lostKept?.()) ?? []) this.report(id, { severity: "S1", oracle: "session-data", message: lost });
   }
 
-  /** Sample the coverage, and point the explorer at code that has not run. */
-  private async steer(step: number): Promise<void> {
-    await focusMain();
-    await this.coverage.sample(step);
-    if (this.replay || this.context.plan.mode === "fuzz") return;
-    const source = this.coverage.bySource();
-    if (!source) return;
-    const cold = leastCovered({ ...source, files: source.files.filter((row) => row.file.startsWith("src/ui/") || row.file.startsWith("src/settings")) }, 8);
-    this.hint = `code not reached yet: ${cold.map((row) => `${row.file.replace(/^src\//, "")} (${percent(row.run, row.total)})`).join(", ")}`;
-    if (coverageStalled(this.coverage.curve)) {
-      this.signals.push("the last steps ran almost no new plugin code: leave this surface, and go to a control, command, or page you have not used");
-    }
-  }
-
   private async refreshUsage(): Promise<void> {
     const { outcome, context } = this;
     const usage = sumSessionUsage(await sessionTexts(context));
@@ -1298,36 +1228,13 @@ class ExplorerRun {
   }
 
   private async finish(): Promise<void> {
-    const { outcome, context } = this;
+    const { outcome } = this;
     await this.checkSessions("end");
     // A hung Obsidian would hang these WebDriver calls too.
     if (outcome.stopReason !== "obsidian-unresponsive") {
       await this.refreshUsage().catch(() => undefined);
       await focusMain().catch(() => undefined);
-      await this.coverage.sample(outcome.steps.length);
     }
-    const seconds = (Date.now() - context.startedAt) / 1000;
-    const source = this.coverage.bySource();
-    const findings: Record<string, number> = {};
-    for (const finding of outcome.findings) findings[finding.source] = (findings[finding.source] ?? 0) + 1;
-    const steps = outcome.steps.length;
-    outcome.metrics = {
-      steps,
-      failedSteps: outcome.steps.filter((step) => step.status === "failed").length,
-      seconds: Math.round(seconds * 10) / 10,
-      stepsPerMinute: Math.round((steps / Math.max(1, seconds)) * 600) / 10,
-      modelSeconds: Math.round(this.modelMs / 100) / 10,
-      appSeconds: Math.round(seconds * 10 - this.modelMs / 100) / 10,
-      modelCalls: outcome.explorer.calls,
-      stepsPerModelCall: outcome.explorer.calls > 0 ? Math.round((steps / outcome.explorer.calls) * 10) / 10 : 0,
-      controlsSeen: new Set([...this.seen, ...this.tried]).size,
-      controlsUsed: this.tried.size,
-      commandsUsed: [...this.commandsUsed].sort((a, b) => a.localeCompare(b)),
-      slashUsed: [...this.slashUsed].sort((a, b) => a.localeCompare(b)),
-      ...(source ? { code: { run: source.run, total: source.total, least: leastCovered(source), curve: this.coverage.curve } } : {}),
-      findings,
-    };
-    if (context.outDir && source) await writeFile(path.join(context.outDir, "coverage.json"), `${JSON.stringify(source, null, 2)}\n`);
   }
 }
 

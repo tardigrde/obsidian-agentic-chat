@@ -3,6 +3,7 @@ import type { UserMessage } from "@earendil-works/pi-ai";
 import type { ChildUsage } from "./usage";
 import type { SubagentChildStatus, SubagentReport } from "../tools/subagent-tool";
 import { unwrapToolOutput, wrapToolOutput } from "../tools/tool-output-wrapper";
+import { persistWithRetry } from "./report-persist";
 
 /**
  * A background child's report reaches the parent as a user-role message (U5
@@ -256,6 +257,8 @@ export class SubagentReportDelivery {
   private pending: PendingReport[] = [];
   /** The session file each report run belongs to, captured before any swap. */
   private readonly reportSessions = new Map<string, string | null>();
+  /** Every report of this conversation, delivered or not: a redraw reads a child's final state here. */
+  private readonly known = new Map<string, AgentMessage>();
   /** Set by a user Stop until the user sends again. */
   private paused = false;
 
@@ -267,7 +270,13 @@ export class SubagentReportDelivery {
 
   private bindReportSession(message: AgentMessage, sessionPath: string | null): void {
     const key = pendingReportKey(message);
-    if (key) this.reportSessions.set(key, sessionPath);
+    if (!key) return;
+    this.reportSessions.set(key, sessionPath);
+    if (sessionPath === this.activePath()) this.known.set(key, message);
+  }
+
+  knownReports(): AgentMessage[] {
+    return [...this.known.values()];
   }
 
   deliver(report: SubagentReport): void {
@@ -320,6 +329,7 @@ export class SubagentReportDelivery {
   /** Keep only waiting reports whose message still belongs to the transcript (same-session rewind). */
   retain(keep: (message: AgentMessage) => boolean): void {
     this.pending = this.pending.filter((entry) => keep(entry.message));
+    for (const [key, message] of this.known) if (!keep(message)) this.known.delete(key);
   }
 
   /** The user pressed Stop: no report starts a turn by itself until the user sends again. */
@@ -365,6 +375,7 @@ export class SubagentReportDelivery {
 
   /** The session was cleared or replaced: its waiting reports go with it (their files keep them). */
   reset(): void {
+    this.known.clear();
     this.pending = [];
     this.paused = false;
   }
@@ -409,6 +420,7 @@ export class SubagentReportDelivery {
   async markDelivered(message: AgentMessage): Promise<void> {
     const key = pendingReportKey(message);
     if (!key) return;
+    if (this.options.activeSessionPath && !this.reportSessions.has(key)) return;
     const sessionPath = this.reportSessions.get(key);
     try {
       await this.options.markDelivered?.(message, sessionPath);
@@ -458,18 +470,6 @@ export class SubagentReportDelivery {
       console.warn("Agentic Chat: could not start a turn for a subagent report.", error);
     });
   }
-}
-
-/** Save a waiting report once, retrying a failed append once before giving up. */
-function persistWithRetry(
-  persist: (message: AgentMessage, sessionPath: string) => Promise<void>,
-  message: AgentMessage,
-  sessionPath: string,
-): Promise<void> {
-  const attempt = async (): Promise<void> => {
-    await persist(message, sessionPath);
-  };
-  return attempt().catch(attempt);
 }
 
 /** The row status a report settles (live or replayed): what `SubagentChildView` draws. */

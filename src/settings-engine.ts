@@ -253,6 +253,22 @@ function preserveFieldValue(child: FieldSpec, path: readonly string[], stored: o
     out.push({ path: [...path], raw, healed: current });
   } else if (child.kind === "map" && isApprovalMapPath(path)) {
     collectDroppedMapValues(raw, current, path, out);
+  } else if (path.length === 1 && path[0] === "profiles") {
+    collectUnknownProfileThinkingLevels(raw, current, out);
+  }
+}
+
+function collectUnknownProfileThinkingLevels(raw: unknown, healed: unknown, out: PreservedSetting[]): void {
+  if (!isPlainRecord(raw) || !isPlainRecord(healed)) return;
+  for (const [id, rawEntry] of Object.entries(raw)) {
+    if (isUnsafeKey(id) || !isPlainRecord(rawEntry)) continue;
+    const healedEntry = Object.prototype.hasOwnProperty.call(healed, id) ? healed[id] : undefined;
+    if (!isPlainRecord(healedEntry)) continue;
+    const rawLevel = rawEntry.thinkingLevel;
+    const healedLevel = healedEntry.thinkingLevel;
+    if (typeof rawLevel === "string" && typeof healedLevel === "string" && rawLevel !== healedLevel) {
+      out.push({ path: ["profiles", id, "thinkingLevel"], raw: rawLevel, healed: healedLevel });
+    }
   }
 }
 
@@ -287,6 +303,19 @@ function collectDroppedMcpValues(raw: Record<string, unknown>, healedMap: Record
       if (isUnsafeKey(toolName) || typeof value !== "string") continue;
       if (Object.prototype.hasOwnProperty.call(healedRows, toolName)) continue;
       out.push({ path: [...path, serverId, toolName], raw: value, healed: undefined });
+    }
+  }
+}
+
+/** Drop preserved future values for a path once the user writes it explicitly. */
+export function clearPreservedSetting(settings: unknown, path: readonly string[]): void {
+  if (!settings || typeof settings !== "object") return;
+  const entries = (settings as Record<PropertyKey, unknown>)[PRESERVED_SETTINGS] as PreservedSetting[] | undefined;
+  if (!entries || entries.length === 0) return;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const candidate = entries[index].path;
+    if (candidate.length === path.length && candidate.every((part, i) => part === path[i])) {
+      entries.splice(index, 1);
     }
   }
 }

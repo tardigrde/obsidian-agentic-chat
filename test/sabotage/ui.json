@@ -12,8 +12,8 @@
     "claim": "NONE",
     "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
     "path": "src/ui/approval-card.ts",
-    "old": "    allow.disabled = always.disabled = this.blocked;",
-    "new": "    allow.disabled = this.blocked;"
+    "old": "    if (always) always.disabled = this.blocked;\n",
+    "new": ""
   },
   {
     "id": "UI-transcript-approval-reorder",
@@ -50,18 +50,18 @@
   {
     "id": "UI-turn-restore-inverted",
     "claim": "NONE",
-    "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",
+    "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost.",
     "path": "src/ui/chat-turn.ts",
-    "old": "typed.trim() === \"\" ? text :",
-    "new": "typed.trim() !== \"\" ? text :"
+    "old": "const messages = kind === \"send\" ? [unsent, ...tab.state.queued] : [unsent];",
+    "new": "const messages = kind === \"send\" ? [...tab.state.queued] : [unsent];"
   },
   {
     "id": "UI-turn-flush-while-streaming",
     "claim": "NONE",
-    "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
+    "bug": "A queued message flushes on any service change, including during the running turn, so it is sent at once instead of after the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (!state.queuedPromptArmed || service.isTurnInFlight() || this.prepOf(state).owner !== null) return;\n",
-    "new": "    if (!state.queuedPromptArmed) return;"
+    "old": "    if (state.queued.length === 0 || this.flushing.has(state) || service.isTurnInFlight() || this.prep.isActive(state)) return;\n",
+    "new": "    if (state.queued.length === 0) return;\n"
   },
   {
     "id": "UI-composer-chip-remove-inverted",
@@ -151,7 +151,7 @@
     "id": "UI-rename-commits-on-blur-to-nowhere",
     "claim": "NONE",
     "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
-    "path": "src/ui/session-list-row.svelte",
+    "path": "src/ui/session-list-modal.ts",
     "old": "      if (event.relatedTarget) void commit(true);",
     "new": "      void commit(true);",
     "fix": "#426 item 9"
@@ -160,8 +160,8 @@
     "id": "UI-rename-escape-closes-history",
     "claim": "NONE",
     "bug": "Escape in the inline session rename goes to the modal: the history window closes, and at phone width the typed name is saved.",
-    "path": "src/ui/session-list-row.svelte",
-    "old": "    modal.app.keymap?.pushScope(scope);\n",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.app.keymap?.pushScope(scope);\n",
     "new": "",
     "fix": "#818"
   },
@@ -169,8 +169,8 @@
     "id": "UI-history-reopen-shows-deleted",
     "claim": "NONE",
     "bug": "The history window keeps its first list, so a deleted conversation is back when the same window opens again.",
-    "path": "src/ui/session-list.svelte",
-    "old": "    changed(next);\n",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.sessions = removeSessionByPath(this.sessions, session.path);\n",
     "new": "",
     "fix": "#822 review"
   },
@@ -180,8 +180,8 @@
     "fix": "1.3.0 group G",
     "bug": "A blocked send whose tab switched during preparation drops its composer text instead of parking it in that tab's draft.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (!this.deps.isLiveTab(tab)) {\n      // The tab is in the background: park the text in its own draft, so a\n      // blocked send after a tab switch does not lose what deliver() cleared.\n      const parked = restoreUndeliveredText(tab.state.draft, [text]);\n      if (parked !== null) tab.state.draft = parked;\n      return;\n    }",
-    "new": "    if (!this.deps.isLiveTab(tab)) return;"
+    "old": "    else tab.state.draft = takeBackQueued(tab.state, tab.state.draft, messages);\n",
+    "new": ""
   },
   {
     "id": "UI-copy-split-answer-last-fragment",
@@ -216,7 +216,7 @@
     "fix": "1.3.0 group G",
     "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
     "path": "src/ui/transcript-view.ts",
-    "old": "    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};",
+    "old": "    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);",
     "new": "    const release = pendingMessageEnd ? this.pendingUserSlots.add() : () => {};\n    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return release;"
   },
   {
@@ -277,9 +277,9 @@
     "id": "UI-fetch-row-password-u16",
     "claim": "NONE",
     "bug": "The fetch row shows the password of a fetched URL.",
-    "path": "src/ui/activity-summary.ts",
-    "old": "arg: redactUrlUserinfo(text(args.url))",
-    "new": "arg: text(args.url)",
+    "path": "src/agent/step-row.ts",
+    "old": "(args) => redactUrlUserinfo(textArg(args.url))",
+    "new": "(args) => textArg(args.url)",
     "fix": "post-1.3.0 U16"
   },
   {
@@ -323,7 +323,7 @@
     "claim": "TURN-5",
     "bug": "A slash command during a turn adds an error panel on every Enter.",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (text.startsWith(\"/\")) {\n          composer.queueComposerPrompt();\n          return;\n        }",
+    "old": "if (text.startsWith(\"/\")) {\n          service.noteUserInput?.();\n          composer.queueComposerPrompt();\n          return;\n        }",
     "new": "if (text.startsWith(\"/\")) {\n          this.deps.renderErrorMessage(\"Wait for the agent to finish.\");\n          return;\n        }",
     "fix": "post-1.3.0 chaos run"
   },
@@ -389,5 +389,235 @@
     "path": "src/ui/chat-turn.ts",
     "old": "if (action !== \"send\" && composer.editIndex !== null) {",
     "new": "if (false) {"
+  },
+  {
+    "id": "UI-ctrl-w-not-on-mac",
+    "claim": "OPEN-8",
+    "fix": "#855",
+    "bug": "On macOS, Ctrl+W in the composer does not delete the previous word, unlike on every other system.",
+    "path": "src/ui/composer-key-scope.ts",
+    "old": "scope.register([\"Ctrl\"], \"w\"",
+    "new": "scope.register([\"Mod\"], \"w\""
+  },
+  {
+    "id": "UI-rewind-keeps-dropped-report",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A rewind keeps the reports it dropped for the next redraw.",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    for (const [key, message] of this.known) if (!keep(message)) this.known.delete(key);\n",
+    "new": ""
+  },
+  {
+    "id": "UI-late-session-load-draws-after-close",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A session load that ends after the view closed draws into it.",
+    "path": "src/ui/session-activation-coordinator.ts",
+    "old": "return !this.closed && token === this.generation;",
+    "new": "return token === this.generation;"
+  },
+  {
+    "id": "UI-steer-keeps-redraw-waiting-bubble",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "After a redraw mid-turn, the answer to a sent message lands above it.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.waitingBubble?.discard(); // a redraw mounted it above this message: the answer gets its own\n    this.turnBubbles = this.turnBubbles.filter((bubble) => bubble !== this.waitingBubble);\n    this.waitingBubble = this.bubble = null;\n",
+    "new": ""
+  },
+  {
+    "id": "UI-reopened-view-stays-closed",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A view opened again draws no transcript.",
+    "path": "src/ui/chat-view.ts",
+    "old": "this.closed = false; this.openGeneration += 1; this.activationOwner = undefined; // a closed coordinator never draws again",
+    "new": "this.closed = false; this.openGeneration += 1;"
+  },
+  {
+    "id": "UI-steer-keeps-restored-thought",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A thought restored by a redraw stays above the sent message.",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "      this.reasoning.entry.remove();\n      this.reasoning.segment.touch();\n      this.reasoning = { phase: \"dropped\" };\n",
+    "new": ""
+  },
+  {
+    "id": "UI-second-row-after-redraw",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A call that starts after a redraw mid-turn gets a second row.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (this.turnSegments.some((segment) => segment.claimDrawnStep(id))) return;\n",
+    "new": ""
+  },
+  {
+    "id": "UI-export-shares-a-repeated-call-id",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "An export puts one call's result on another call that has the same id.",
+    "path": "src/session/export.ts",
+    "old": "addReply(turn, message, resultsOfReply(messages, index))",
+    "new": "addReply(turn, message, resultsOfReply(messages, -1))"
+  },
+  {
+    "id": "UI-late-activation-on-closed-view",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A tab activation that ends after the view closed throws.",
+    "path": "src/ui/chat-view.ts",
+    "old": "  private renderActiveTab(): void {\n    if (this.closed) return;\n",
+    "new": "  private renderActiveTab(): void {\n"
+  },
+  {
+    "id": "UI-late-service-error-on-closed-view",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A command that finishes after the view closed throws.",
+    "path": "src/ui/chat-view.ts",
+    "old": "  private showServiceError(): void {\n    if (this.closed) return;\n",
+    "new": "  private showServiceError(): void {\n"
+  },
+  {
+    "id": "UI-redraw-stops-child-with-waiting-report",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redraw calls a finished child stopped while its report still waits.",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "    if (report) view.updateSubagent(report.toolCallId, reportChildDetails(report, reportText(report)));\n",
+    "new": "    void report;\n"
+  },
+  {
+    "id": "UI-question-row-keeps-waiting",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A question row still says \"waiting for user\" after the answer.",
+    "path": "src/ui/activity-line.ts",
+    "old": "    step.detail.querySelector(\".agentic-chat-step-ask-user\")?.remove();\n",
+    "new": ""
+  },
+  {
+    "id": "UI-redraw-selection-loses-lines",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redrawn message names a selection by the note alone.",
+    "path": "src/ui/context-attachments.ts",
+    "old": "return [lines ? `${path}:${lines}` : `${path} selection`];",
+    "new": "return [path];"
+  },
+  {
+    "id": "UI-approval-status-follows-tab-switch",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "The status line keeps another tab's approval wait.",
+    "path": "src/ui/chat-view.ts",
+    "old": "    } else if (this.statusEl.textContent === APPROVAL_STATUS) this.statusEl.setText(\"\");\n",
+    "new": "    }\n"
+  },
+  {
+    "id": "UI-redraw-clock-from-steer",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "A redraw times the turn from a message it took on the way.",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": " && !(\"midTurn\" in message)",
+    "new": ""
+  },
+  {
+    "id": "UI-steer-message-below-later-steps",
+    "claim": "NONE",
+    "fix": "#837",
+    "bug": "Steps after a message the turn took show above it.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.finishTurn();\n    this.turnClock = this.runStartedAt ?? undefined;\n",
+    "new": ""
+  },
+  {
+    "id": "UI-history-open-beats-rename",
+    "claim": "NONE",
+    "bug": "An Open that waits for a rename save closes the history window over the rename the user started meanwhile, and its text is lost.",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "    this.queuedOpen = null;\n    const current = sessionRenameDraft(session);",
+    "new": "    const current = sessionRenameDraft(session);",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-reopened-view-loses-tabs",
+    "claim": "NONE",
+    "bug": "A view that reopens while its earlier tab restore still waits for the disk does not restore its tabs.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (this.restoring?.isLive()) return;",
+    "new": "if (this.restoring) return;",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-approval-grant-not-covered",
+    "claim": "NONE",
+    "bug": "The card of a subagent on another profile offers \"Allow in this chat\" and says it stops asking, but the next such start asks again.",
+    "path": "src/ui/approval-card.ts",
+    "old": "this.grantCovers() ? this.alwaysButton() : undefined",
+    "new": "this.alwaysButton()",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-closed-view-load-blocks-reopened",
+    "claim": "NONE",
+    "bug": "A conversation that the closed view still loads is not restored in the reopened view, so its tab stays empty.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (this.loadingPaths.get(path)?.isLive()) return false;",
+    "new": "if (this.loadingPaths.has(path)) return false;",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-late-command-draws-in-reopened-view",
+    "claim": "NONE",
+    "bug": "A slash command of a closed view draws its late result into the reopened view.",
+    "path": "src/ui/slash/context.ts",
+    "old": "lifetime.isLive() ? draw(...args) : closed",
+    "new": "ctx.isViewClosed?.() ? closed : draw(...args)",
+    "fix": "#872"
+  },
+  {
+    "id": "UI-sessions-silent-after-reopen",
+    "claim": "NONE",
+    "bug": "After the view closes and reopens, /sessions and the History button show no result and no error.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "if (!this.workflow?.lifetime.isLive()) {",
+    "new": "if (!this.workflow) {",
+    "fix": "#872"
+  },
+  {
+    "id": "QUEUE-sends-after-failed-turn",
+    "claim": "TURN-10",
+    "bug": "After a failed turn the queued messages are still sent, one after the other.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (service.getError()) {",
+    "new": "    if (service.getError() === \"\") {"
+  },
+  {
+    "id": "QUEUE-send-wipes-draft",
+    "claim": "NONE",
+    "bug": "A queued message that is sent clears what the user is typing in the composer.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      await this.deliver(next.text, next);",
+    "new": "      this.deps.inputEl().value = \"\";\n      await this.deliver(next.text, next);"
+  },
+  {
+    "id": "QUEUE-loses-attachments",
+    "claim": "NONE",
+    "bug": "The pencil on a queued message brings its text back without the attached notes.",
+    "path": "src/ui/queued-messages.ts",
+    "old": "    state.attachments.push(entry);\n",
+    "new": ""
+  },
+  {
+    "id": "QUEUE-lost-on-reload",
+    "claim": "NONE",
+    "bug": "A reload with queued messages loses their texts.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        if (texts) tabs.returnText(tab, texts.join(\"\\n\\n\"));\n",
+    "new": ""
   }
 ]

@@ -102,7 +102,7 @@ describe("composer chips (UI-composer-chip-remove-inverted)", () => {
     ui.view.attachVaultEntryFromMenu(ui.app.vault.getFileByPath("Notes/One.md") as never);
     ui.view.attachVaultEntryFromMenu(ui.app.vault.getFileByPath("Notes/Two.md") as never);
     await settle();
-    const labels = () => ui!.$$(".agentic-chat-chip:not(.is-pending):not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
+    const labels = () => ui!.$$(".agentic-chat-chip:not(.is-private) .agentic-chat-chip-label").map((el) => el.textContent);
     expect(labels()).toEqual(["Notes/One.md", "Notes/Two.md"]);
 
     ui.$<HTMLElement>(".agentic-chat-chip .agentic-chat-chip-remove")?.click();

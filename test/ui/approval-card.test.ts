@@ -34,6 +34,24 @@ const key = (target: HTMLElement, value: string) =>
   target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
 
 describe("ApprovalCard rendering", () => {
+  it.each([
+    ["a subagent on a named profile", { toolName: "subagent", args: { agent: "explorer", task: "read", profile: "Work" } }],
+    ["a recursive delete", { toolName: "delete", args: { path: "Notes", recursive: true } }],
+  ])("%s asks each time, so the card offers no grant for the chat", async (_name, request) => {
+    const c = ask(fakeApp(), request);
+    await settle();
+    expect(button("Allow in this chat")).toBeUndefined();
+    expect(button("Deny")).toBeDefined();
+    button("Allow")?.click();
+    await expect(c.choice).resolves.toEqual({ approved: true, remember: false });
+  });
+
+  it("a subagent on the chat's own profile can get a grant for the chat", async () => {
+    ask(fakeApp(), { toolName: "subagent", args: { agent: "explorer", task: "read" } });
+    await settle();
+    expect(button("Allow in this chat")).toBeDefined();
+  });
+
   it("previews an edit as an exact diff with a +/- stat and expandable context; Allow settles once", async () => {
     const app = fakeApp();
     const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);

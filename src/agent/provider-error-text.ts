@@ -1,6 +1,11 @@
 import type { ClassifiedError } from "./error-classifier";
+import { NO_API_KEY_PLACEHOLDER } from "../constants";
+import { REDACTED_VALUE, redactText } from "../privacy/redaction";
 
 const MAX_PROVIDER_ERROR_CHARS = 1_000;
+const MIN_SECRET_REDACT_LEN = 4;
+/** What a keyless server is sent instead of a key: not secret, and "ollama" is also a common host name. */
+const PLACEHOLDER_KEYS = new Set(["ollama", NO_API_KEY_PLACEHOLDER]);
 
 /**
  * A provider error as the chat shows and stores it: the status prefix stays
@@ -33,7 +38,7 @@ function plainProviderMessage(text: string): { prefix: string; message: string }
   return { prefix: text.slice(0, prefixEnd), message: message.trim() };
 }
 
-export function shortProviderError(message: string): string {
+export function shortProviderError(message: string, secret?: string): string {
   const page = message.search(/<!doctype\b|<html\b/i);
   let text = message;
   if (page >= 0) text = `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
@@ -43,7 +48,14 @@ export function shortProviderError(message: string): string {
   const plain = plainProviderMessage(text);
   if (plain) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;
   // "error (503): 503 ..." names the status twice.
-  const once = text.replace(/\((\d{3})\): \1(?!\d)/, "($1)");
+  let once = redactText(text.replace(/\((\d{3})\): \1(?!\d)/, "($1)"), {
+    maxLength: Number.MAX_SAFE_INTEGER,
+    redactHighEntropy: true,
+  });
+  const trimmedSecret = secret?.trim();
+  if (trimmedSecret && trimmedSecret.length >= MIN_SECRET_REDACT_LEN && !PLACEHOLDER_KEYS.has(trimmedSecret)) {
+    once = once.split(trimmedSecret).join(REDACTED_VALUE);
+  }
   return once.length > MAX_PROVIDER_ERROR_CHARS ? `${once.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : once;
 }
 
@@ -81,9 +93,9 @@ export function providerErrorHint(message: string): string | undefined {
 }
 
 /** Cuts the event's error in place and returns the event. */
-export function shortenEventError(event: unknown): unknown {
+export function shortenEventError(event: unknown, secret?: string): unknown {
   const error = (event as { error?: { errorMessage?: unknown } } | null)?.error;
-  if (typeof error?.errorMessage === "string") error.errorMessage = shortProviderError(error.errorMessage);
+  if (typeof error?.errorMessage === "string") error.errorMessage = shortProviderError(error.errorMessage, secret);
   return event;
 }
 
@@ -95,7 +107,7 @@ export function retryReason(classified: ClassifiedError): string {
   if (status >= 400) return `Request failed (${status})`;
   const text = classified.message;
   if (/rate.?limit/i.test(text)) return "Rate limited";
-  if (/overload/i.test(text)) return "Server overloaded";
+  if (/overload|high demand|capacity/i.test(text)) return "Server overloaded";
   if (/timed out|timeout/i.test(text)) return "No answer in time";
   return /network|fetch|socket|connection|ECONN|ENOTFOUND/i.test(text) ? "Network error" : "Temporary error";
 }

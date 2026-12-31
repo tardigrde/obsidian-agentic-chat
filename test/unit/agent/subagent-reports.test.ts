@@ -346,6 +346,18 @@ describe("session-bound waiting queue (G7)", () => {
     expect(attempts).toBe(2);
     expect(paths).toEqual(["sessions/a.jsonl", "sessions/a.jsonl"]);
   });
+
+  it("does not fall back to the active session when markDelivered sees an unbound report", async () => {
+    const marked: Array<string | null | undefined> = [];
+    const h = harness({
+      activeSessionPath: () => "sessions/other.jsonl",
+      markDelivered: async (_message, sessionPath) => {
+        marked.push(sessionPath);
+      },
+    });
+    await h.delivery.markDelivered(subagentReportMessage(report("done", "sa-unbound")));
+    expect(marked).toEqual([]);
+  });
 });
 
 describe("subagent report format", () => {
@@ -467,5 +479,20 @@ describe("subagent report format", () => {
     const parsed = parseSubagentReport(withSources("found", paths));
     expect(parsed?.sources).toEqual(paths);
     expect(unwrapToolOutput(parsed?.body ?? "")).toBe("found");
+  });
+});
+
+describe("the reports a redraw reads", () => {
+  it("remembers a report it steered into the running turn, until a rewind or a new session drops it", () => {
+    const { delivery } = harness({ streaming: true });
+    delivery.deliver(report("done"));
+    expect(delivery.knownReports()).toHaveLength(1);
+    delivery.retain(() => true);
+    expect(delivery.knownReports()).toHaveLength(1);
+    delivery.retain(() => false);
+    expect(delivery.knownReports()).toEqual([]);
+    delivery.deliver(report("done"));
+    delivery.reset();
+    expect(delivery.knownReports()).toEqual([]);
   });
 });

@@ -242,5 +242,23 @@
     "path": "src/session/stored-model.ts",
     "old": "modelId: entry.modelId, ...profile };",
     "new": "modelId: entry.modelId };"
+  },
+  {
+    "id": "SESSION-leave-at-card-loses-reason",
+    "claim": "SESS-15",
+    "fix": "review of e83d29af (#876)",
+    "bug": "A chat that the user leaves while a card or a tool waits shows no reason and no Retry when it opens again.",
+    "path": "src/agent/agent-service.ts",
+    "old": "this.sessionEvents.recordAgentEnd(this.capStop.withClosingReply(messages));",
+    "new": "this.sessionEvents.recordAgentEnd(messages);"
+  },
+  {
+    "id": "SESSION-stuck-turn-blocks-next-chat",
+    "claim": "SESS-15",
+    "fix": "review of e83d29af (#876)",
+    "bug": "A turn that ignores its stop keeps the next chat in the same tab from sending.",
+    "path": "src/agent/conversation.ts",
+    "old": "      if (agent?.state.isStreaming) this.options.onTurnStuck?.();\n",
+    "new": ""
   }
 ]

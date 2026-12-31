@@ -2,7 +2,6 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import globals from "globals";
 import noUnsanitized from "eslint-plugin-no-unsanitized";
-import svelte from "eslint-plugin-svelte";
 import { fileURLToPath } from "node:url";
 
 const tsconfigRootDir = fileURLToPath(new URL("..", import.meta.url));
@@ -26,9 +25,8 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  ...svelte.configs.recommended,
   {
-    files: ["src/**/*.{ts,svelte}", "test/**/*.ts", "*.ts", "*.mjs", "*.mts", "scripts/**/*.mjs", "config/**/*.{mjs,mts,ts}"],
+    files: ["src/**/*.ts", "test/**/*.ts", "*.ts", "*.mjs", "*.mts", "scripts/**/*.mjs", "config/**/*.{mjs,mts,ts}"],
     plugins: {
       "no-unsanitized": noUnsanitized,
     },
@@ -46,14 +44,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/**/*.{ts,svelte}"],
+    files: ["src/**/*.ts"],
     rules: {
       "no-unsanitized/method": "error",
       "no-unsanitized/property": "error",
     },
   },
   {
-    files: ["src/**/*.{ts,svelte}"],
+    files: ["src/**/*.ts"],
     ignores: ["src/utils/errors.ts"],
     rules: {
       "no-restricted-syntax": [
@@ -66,7 +64,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/**/*.{ts,svelte}"],
+    files: ["src/**/*.ts"],
     ignores: [
       // The envelope lives here; this is the one place the literal shape is allowed.
       "src/tools/result.ts",
@@ -91,7 +89,7 @@ export default tseslint.config(
     // Layering: `src/settings.ts` is the settings tab (UI). Agent, tool, MCP,
     // and other non-UI modules read settings types and helpers from
     // `settings-schema.ts`, so the tab never enters their import graph.
-    files: ["src/*/**/*.{ts,svelte}"],
+    files: ["src/*/**/*.ts"],
     ignores: ["src/ui/**"],
     rules: {
       "no-restricted-imports": [
@@ -108,13 +106,8 @@ export default tseslint.config(
     },
   },
   {
-    // The TypeScript parser for <script lang="ts">.
-    files: ["src/**/*.svelte"],
-    languageOptions: { parserOptions: { parser: tseslint.parser } },
-  },
-  {
     files: [
-      "src/**/*.{ts,svelte}",
+      "src/**/*.ts",
       "test/**/*.ts",
       "scripts/**/*.ts",
       "config/vitest.config.ts",
@@ -125,7 +118,6 @@ export default tseslint.config(
       parserOptions: {
         project: ["./config/tsconfig.eslint.json", "./config/tsconfig.e2e.json"],
         tsconfigRootDir,
-        extraFileExtensions: [".svelte"],
       },
     },
     rules: {

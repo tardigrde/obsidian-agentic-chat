@@ -65,33 +65,32 @@ export const imagesInlineAndAttached: Scenario = {
       const binary = Uint8Array.from(atob(args.base64), (char) => char.charCodeAt(0));
       await app.vault.createBinary(args.path, binary.buffer);
     }, { path: IMAGE_PATH, base64: PNG_BASE64 });
-    try {
-      await attachNote(IMAGE_PATH);
-      await sendPrompt("what is in this picture?");
-      await waitForTranscript("Here is the image", 30_000);
-      await browser.waitUntil(
-        async () =>
-          (await browser.execute(() =>
-            Array.from(document.querySelectorAll<HTMLImageElement>(".agentic-chat-assistant img.agentic-chat-image")).filter((img) => img.complete && img.naturalWidth > 0).length,
-          )) >= 2,
-        { timeout: 15_000, timeoutMsg: "the reply did not show both vault images inline" },
-      );
-      const attached = await browser.execute(() => {
-        const img = document.querySelector<HTMLElement>(".agentic-chat-user img.agentic-chat-user-image.is-openable");
-        img?.click();
-        return img !== null;
-      });
-      if (!attached) throw new Error("the attached image has no openable thumbnail");
-      await browser.waitUntil(
-        async () => await browser.executeObsidian(({ app }, path) => (app.workspace.getMostRecentLeaf()?.view as { file?: { path: string } } | undefined)?.file?.path === path, IMAGE_PATH),
-        { timeout: 10_000, timeoutMsg: "clicking the thumbnail did not open the image" },
-      );
-    } finally {
-      await browser.executeObsidian(async ({ app }, path) => {
-        const file = app.vault.getAbstractFileByPath(path);
-        if (file) await app.vault.delete(file, true);
-      }, IMAGE_PATH);
-    }
+    await attachNote(IMAGE_PATH);
+    await sendPrompt("what is in this picture?");
+    await waitForTranscript("Here is the image", 30_000);
+    await browser.waitUntil(
+      async () =>
+        (await browser.execute(() =>
+          Array.from(document.querySelectorAll<HTMLImageElement>(".agentic-chat-assistant img.agentic-chat-image")).filter((img) => img.complete && img.naturalWidth > 0).length,
+        )) >= 2,
+      { timeout: 15_000, timeoutMsg: "the reply did not show both vault images inline" },
+    );
+    const attached = await browser.execute(() => {
+      const img = document.querySelector<HTMLElement>(".agentic-chat-user img.agentic-chat-user-image.is-openable");
+      img?.click();
+      return img !== null;
+    });
+    if (!attached) throw new Error("the attached image has no openable thumbnail");
+    await browser.waitUntil(
+      async () => await browser.executeObsidian(({ app }, path) => (app.workspace.getMostRecentLeaf()?.view as { file?: { path: string } } | undefined)?.file?.path === path, IMAGE_PATH),
+      { timeout: 10_000, timeoutMsg: "clicking the thumbnail did not open the image" },
+    );
+  },
+  cleanup: async () => {
+    await browser.executeObsidian(async ({ app }, path) => {
+      const file = app.vault.getAbstractFileByPath(path);
+      if (file) await app.vault.delete(file, true);
+    }, IMAGE_PATH);
   },
   expect: {
     sees: ["Here is the image"],
@@ -101,37 +100,34 @@ export const imagesInlineAndAttached: Scenario = {
   },
 };
 
-export const clearingQueuedDraftCancels: Scenario = {
-  id: "TURN-clear-queued-draft-cancels",
+export const deletingQueuedMessageCancels: Scenario = {
+  id: "TURN-delete-queued-message-cancels",
   claims: ["TURN-10"],
   vault: {},
-  turns: [held(text("First answer.")), text("The cleared draft must not run.")],
+  turns: [held(text("First answer.")), text("The deleted message must not run.")],
   act: async (gateway) => {
     await sendPrompt("first question");
     await gateway.waitForRequests(1);
     const input = await browser.$('[data-ac="composer-input"]');
     await input.click();
-    await input.setValue("queued draft to clear");
+    await input.setValue("queued message to delete");
     await browser.waitUntil(async () => (await browser.$('[data-ac="send"]').getAttribute("data-ac-state")) === "queue", {
       timeout: 5_000,
       timeoutMsg: "the send button never became Queue while the turn ran",
     });
     await (await browser.$('[data-ac="send"]')).click();
-    await (await browser.$(".agentic-chat-chip.is-pending")).waitForDisplayed({ timeout: 5_000, timeoutMsg: "the queued draft never showed as a chip" });
-    // The user clears the text with the keyboard: the queued draft is cancelled, not sent at turn end.
-    await input.click();
-    await browser.keys(["Control", "a"]);
-    await browser.keys("Backspace");
-    await (await browser.$(".agentic-chat-chip.is-pending")).waitForExist({ reverse: true, timeout: 5_000, timeoutMsg: "the queue chip stayed after the draft was cleared" });
+    await (await browser.$('[data-ac="queued-message"]')).waitForDisplayed({ timeout: 5_000, timeoutMsg: "the queued message never showed as a bubble" });
+    await (await browser.$('[data-ac="queued-delete"]')).click();
+    await (await browser.$('[data-ac="queued-message"]')).waitForExist({ reverse: true, timeout: 5_000, timeoutMsg: "the bubble stayed after the X" });
     gateway.release();
     await waitForTranscript("First answer.", 30_000);
   },
   expect: {
     sees: ["First answer."],
-    notSees: ["queued draft to clear", "The cleared draft must not run."],
+    notSees: ["queued message to delete", "The deleted message must not run."],
     vault: {},
     session: { roles: ["user", "assistant"] },
-    // One request only: the cancelled draft never started a second turn.
+    // One request only: the deleted message never started a second turn.
     wire: { requests: 1 },
   },
 };

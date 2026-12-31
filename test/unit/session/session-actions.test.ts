@@ -9,6 +9,7 @@ import {
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "../../../src/agent/conversation";
 import type { SessionInfo } from "../../../src/session/session-manager";
 import { ChatActions, type ChatActionsDeps } from "../../../src/ui/chat-actions";
+import { freshChatTabState } from "../../../src/ui/chat-tab-state";
 
 function userMessage(text: string): AgentMessage {
   return { role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage;
@@ -171,6 +172,10 @@ class FakeActivationRuntime implements AgentSessionActivationRuntime {
   detachAgent(): void {
     this.events.push("detach");
     this.currentAgent = null;
+  }
+
+  async leaveAgent(): Promise<void> {
+    this.detachAgent();
   }
 
   async activate(messages: AgentMessage[], options: ActivateSessionOptions = {}): Promise<void> {
@@ -615,10 +620,20 @@ describe("AgentSessionActions", () => {
     await sessions.create();
     const { actions, events } = makeActions({ sessions, agent: agentWith([userMessage("one")], true) });
 
-    await actions.truncateMessages(0);
+    await expect(actions.truncateMessages(0)).rejects.toThrow(/Wait for the current turn/i);
 
     expect(sessions.rewinds).toEqual([]);
     expect(events).toEqual([]);
+  });
+
+  it("rejects truncateMessages when expectedToken does not match the current session token", async () => {
+    const sessions = new FakeSessionRuntime();
+    await sessions.create();
+    const { actions } = makeActions({ sessions, agent: agentWith([userMessage("one")]) });
+    const staleToken = actions.getSessionToken() + 99;
+
+    await expect(actions.truncateMessages(0, staleToken)).rejects.toThrow(/session changed/i);
+    expect(sessions.rewinds).toEqual([]);
   });
   describe("commitCompaction", () => {
     async function compactable(): Promise<ReturnType<typeof makeActions>> {
@@ -741,7 +756,7 @@ function backgroundTab(sessions: GatedSessionRuntime) {
     releaseDeletedSession: (paths: ReadonlySet<string>) => actions.releaseDeletedSession(paths),
     loadSession: (path: string) => actions.loadSession(path),
   };
-  return { actions, tab: { service, state: { queuedPromptArmed: false } } };
+  return { actions, tab: { service, state: freshChatTabState() } };
 }
 
 function chatActionsWith(options: {
