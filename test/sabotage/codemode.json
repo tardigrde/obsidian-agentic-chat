@@ -313,8 +313,8 @@
     "fix": "#892 review",
     "bug": "One change that cannot be taken back stops the /undo of all older changes of the script.",
     "path": "src/agent/file-checkpoints.ts",
-    "old": "      for (const path of touchedPaths(entry)) waiting.add(path);\n",
-    "new": "      for (const other of checkpoint.entries) for (const path of touchedPaths(other)) waiting.add(path);\n"
+    "old": "      if (!refused) wait();\n",
+    "new": "      if (!refused) wait();\n      for (const other of checkpoint.entries) for (const path of touchedPaths(other)) waiting.add(path);\n"
   },
   {
     "id": "CODE-c10-late-ask-row-ignored",
@@ -324,5 +324,14 @@
     "path": "src/codemode/run-script-tool.ts",
     "old": "approved: new Set(answer === \"user\" ? declared.filter(isChangeTool) : [])",
     "new": "approved: new Set(declared.filter(isChangeTool))"
+  },
+  {
+    "id": "CODE-c15-move-of-a-new-note",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A script that creates a note and then moves it gets \"File not found\", so the model looks for a missing file.",
+    "path": "src/codemode/change-list.ts",
+    "old": "if (use?.created) return",
+    "new": "if (use?.created && use.movedTo) return"
   }
 ]

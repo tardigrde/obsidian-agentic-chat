@@ -83,8 +83,12 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
 
   for (let index = checkpoint.entries.length - 1; index >= 0; index -= 1) {
     const entry = checkpoint.entries[index];
-    if (touchedPaths(entry).some((path) => waiting.has(path))) {
+    const wait = () => {
       remaining.unshift(entry);
+      for (const path of touchedPaths(entry)) waiting.add(path);
+    };
+    if (touchedPaths(entry).some((path) => waiting.has(path))) {
+      wait();
       continue;
     }
     try {
@@ -92,9 +96,7 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     } catch (error) {
       const refused = error instanceof UndoRefusedError;
       failed.push({ entry, error: errorMessage(error), refused });
-      if (refused) continue;
-      remaining.unshift(entry);
-      for (const path of touchedPaths(entry)) waiting.add(path);
+      if (!refused) wait();
     }
   }
 

@@ -273,6 +273,14 @@ describe("which changes fit in one script", () => {
     expect(chat.cards).toEqual([]);
   });
 
+  it("says to write a new note at its last path, not that the file is missing", async () => {
+    const chat = await setup();
+    const result = await chat.run('await tools.write({ path: "B.md", content: "b" }); await tools.rename({ path: "B.md", newPath: "Done/B.md" });');
+    expect(result.status).toBe("script-error");
+    expect(result.text).toContain("Refused: This script creates B.md. Write it at Done/B.md instead.");
+    expect(chat.contents()).toEqual({});
+  });
+
   it("a property that is already set is no error and no change", async () => {
     const chat = await setup({ files: { "A.md": "---\nstatus: done\n---\n" }, mode: "yolo" });
     const result = await chat.run(`return (await tools.set_properties({ path: "A.md", properties: { status: "done" } })).planned`);

@@ -41,6 +41,8 @@ export interface ScriptChangesPreview {
 interface PathUse {
   /** A change of its text or properties. */
   content?: true;
+  /** A new note: there is no file to move yet. */
+  created?: true;
   movedTo?: string;
   /** The planned new path of a note: where that note is now. */
   movedFrom?: string;
@@ -142,6 +144,7 @@ export class ChangeList {
     if (use?.movedTo !== undefined) return { refused: movedAway(path, use.movedTo) };
     if (use && !use.content) return { refused: changedTwice(path) };
     const target = this.pathOf(args.newPath);
+    if (use?.created) return { refused: `This script creates ${path}. Write it at ${target ?? "the new path"} instead.` };
     if (target !== undefined && pathKey(target) !== pathKey(path) && this.uses.has(pathKey(target))) {
       return { refused: `Another change of this script already uses ${target}.` };
     }
@@ -158,7 +161,7 @@ export class ChangeList {
     const key = pathKey(path);
     const target = change.tool === "rename" ? this.pathOf(change.args.newPath) : undefined;
     if (target === undefined) {
-      this.uses.set(key, { ...this.uses.get(key), ...(isContentTool(change.tool) ? { content: true as const } : {}) });
+      this.uses.set(key, { ...this.uses.get(key), ...(isContentTool(change.tool) ? { content: true as const } : {}), ...(changeKind(change) === "create" ? { created: true as const } : {}) });
       return;
     }
     this.uses.set(key, { ...this.uses.get(key), movedTo: target });

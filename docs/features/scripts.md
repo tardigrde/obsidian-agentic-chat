@@ -77,7 +77,7 @@ as for a direct change. A Deny row for a tool always wins.
 
 The changes are made by kind: first texts and properties, then deletes, then
 moves, then downloads. One note can get one change of its text or properties and
-one move.
+one move. A new note is written at its last path.
 
 - If a note of the list changed while the card was open, nothing is changed. The
   agent can run the script again.

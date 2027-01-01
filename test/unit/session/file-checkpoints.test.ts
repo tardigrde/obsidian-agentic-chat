@@ -336,6 +336,18 @@ describe("file checkpoints", () => {
     expect(result.summary).toBe("Undid 2 changes, 3 not. Not possible now: Missing.md no longer exists. Fix this and run /undo again.");
   });
 
+  it("keeps a change that waits only through another waiting change", async () => {
+    const { app, files } = makeCheckpointApp({ "Q.md": "q", "L.md": "new l" });
+    const linked = { kind: "content", path: "L.md", before: "old l" } as const;
+    const waits = { kind: "rename", from: "P.md", to: "Q.md", links: [{ path: "L.md", before: "x" }] } as const;
+    const stuck = { kind: "rename", from: "P.md", to: "Missing.md" } as const;
+
+    const result = await restoreFileCheckpoint(app, createFileCheckpoint({ toolCallId: "chain", toolName: "batch", entries: [linked, waits, stuck] }));
+
+    expect(result.remaining).toEqual([linked, waits, stuck]);
+    expect(files.get("L.md")).toBe("new l");
+  });
+
   it("skips a note the user changed and restores the rest of the group", async () => {
     const { app, files } = makeCheckpointApp({ "A.md": "old a", "B.md": "old b" });
     const entries = [await captureUndo(app, "write", { path: "A.md", content: "new a" }), await captureUndo(app, "write", { path: "B.md", content: "new b" })];
