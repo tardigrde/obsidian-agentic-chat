@@ -127,6 +127,7 @@ describe("undo of a rename while the vault changes", () => {
 
   it.each([
     ["another wiki link", "[[A]] and [[Old]]", "[[A]] and [[New]]"],
+    ["the link itself, to a note with the same name in another folder", "[[A]] two", "[[Elsewhere/A]] two"],
     ["a web address", "[[A]] [site](https://old.example)", "[[A]] [site](https://new.example)"],
   ])("keeps an edit during the move that changes only %s", async (_name, before, typed) => {
     const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": before });
