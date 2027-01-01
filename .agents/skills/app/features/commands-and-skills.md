@@ -27,6 +27,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | CMD-19 | The agent sees the same problems and fixes as `/doctor`, except the error of your last message and the full error text of a server (it gets the kind of failure and the status code), and also the names of the MCP tools your filter hides. | agreed 2026-12-24 | `test/unit/agent/doctor-for-model.test.ts#holds every problem and every fix that /doctor shows the user`, `test/unit/agent/doctor-for-model.test.ts#names the MCP tools a filter hides`, `test/unit/agent/diagnostics-tool.test.ts#holds no error of an earlier run: it can quote a key that the settings no longer hold` |
 | CMD-20 | `/doctor` names the right fix after a spend cap stop (raise that cap), and says when web search has no API key. | draft | `test/unit/agent/doctor-report.test.ts#says what to do after a spend cap stop: raise that cap, not switch the model`, `test/unit/agent/doctor-web-search.test.ts#names the missing key of the chosen search service` |
 | CMD-21 | In the `/export` note, each answer is one section, with text and steps in the order they happened. Each step names its note, search or script. | draft | `test/unit/session/session-export.test.ts#writes one Assistant section per turn, in the order things happened, and each step names its target` |
+| CMD-22 | `/undo` of a rename gives every linked note its exact old text back, also when two notes share a name. A note you changed since keeps your text, and the answer names it. | draft | `test/e2e/specs/undo-rename-links.e2e.ts#restores an edit and a rename when two notes share the name`, `test/e2e/specs/undo-rename-links.e2e.ts#keeps the text that the user typed in a linked note after the rename, and says so` |
+| CMD-23 | `/undo` removes a file the agent downloaded, unless the file changed since. | draft | `test/unit/session/undo-download.test.ts#removes the file`, `test/unit/session/undo-download.test.ts#keeps a file whose bytes changed since` |
 
 ## Sub-features
 
@@ -82,6 +84,7 @@ await $(".agentic-chat-info").waitForExist();
 | `/memory` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/removed-features.test.ts#does not register /memory and shows a retired hint` (unit only) | `partial` |
 | `/plan` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` | `covered` |
 | `/undo` | `src/ui/commands.ts#name: "undo"` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
+| `/undo` of a rename restores the linked notes | `src/agent/undo.ts#applyRenameUndo` | `test/e2e/specs/undo-rename-links.e2e.ts#does not rewrite a note that the rename never touched` | `covered` |
 | `/sessions` | `src/ui/commands.ts#name: "sessions"` | `test/e2e/specs/runtime-behavior.e2e.ts#reopens, renames, and deletes persisted sessions without a model call` | `covered` |
 | `/new` | `src/ui/commands.ts#name: "new"` | `test/unit/session/session-actions.test.ts#makeActions` (unit only) | `partial` |
 | Alias-free command lookup | `src/ui/commands.ts#resolveCommand` | `test/unit/agent/commands.test.ts#does not resolve the removed working-directory commands or their aliases` (unit only) | `partial` |
