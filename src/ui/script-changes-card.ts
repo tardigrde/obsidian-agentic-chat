@@ -71,7 +71,7 @@ async function renderChangeDiff(container: HTMLElement, app: App, change: Planne
 function propertiesText(properties: unknown): string {
   if (!properties || typeof properties !== "object") return "";
   return Object.entries(properties)
-    .map(([key, value]) => (value === null ? `remove ${key}` : valueLines({ [key]: value })[0]))
+    .map(([key, value]) => (value === null ? `remove ${key}` : valueLines({ [key]: value as unknown })[0]))
     .join(", ");
 }
 
