@@ -20,8 +20,8 @@ const SCRIPT: ScriptApprovalPreview = {
   source: 'const notes = await tools.vault_inspect({ action: "list", path: "Projects" });\nreturn notes.data.paths.length;',
   tools: [
     scriptToolRow({ name: "vault_inspect", label: "Inspect vault", allowedBy: "settings" }),
-    scriptToolRow({ name: "mcp__tickets__list", label: "Tickets: list", mcp: { serverName: "Tickets", readOnlyHint: true } }),
-    scriptToolRow({ name: "mcp__tickets__update", label: "Tickets: update", mcp: { serverName: "Tickets", readOnlyHint: false } }),
+    scriptToolRow({ name: "mcp__tickets__list", label: "Tickets: list", mcp: { serverName: "Tickets", readOnlyHint: true, changes: false } }),
+    scriptToolRow({ name: "mcp__tickets__update", label: "Tickets: update", mcp: { serverName: "Tickets", readOnlyHint: false, changes: false } }),
   ],
 };
 
@@ -77,6 +77,11 @@ describe("script approval card", () => {
     const choice: UserApprovalChoice = await c.choice;
     expect(choice).toEqual({ approved: true, remember: true });
     expect($(".agentic-chat-approval-outcome")?.textContent).toBe("Allowed in this chat: mcp__tickets__list, mcp__tickets__update");
+  });
+
+  it("does not say that the grant covers a tool whose calls get their own card", () => {
+    ask({ ...SCRIPT, tools: [...SCRIPT.tools, scriptToolRow({ name: "write", label: "Write" }), scriptToolRow({ name: "mcp__tickets__close", label: "Close", mcp: { serverName: "Tickets", readOnlyHint: false, changes: true } })] });
+    expect(button("Allow in this chat")?.getAttribute("title")).toContain("stop asking for mcp__tickets__list, mcp__tickets__update in this chat");
   });
 
   it("names run_script too when its own row asks: the grant covers it", () => {

@@ -4795,5 +4795,23 @@
     "path": "src/agent/undo-links.ts",
     "old": "    if (old === next) return true;\n",
     "new": "    if (old !== undefined) return true;\n"
+  },
+  {
+    "id": "UNDO-link-to-a-same-name-note-lost",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A link that the user changed, while /undo moves a note back, to another note with the same name is overwritten with the old link.",
+    "path": "src/agent/undo-links.ts",
+    "old": "`/${plainTarget(path)}`.endsWith(`/${link}`)",
+    "new": "plainTarget(path).split(\"/\").at(-1) === link.split(\"/\").at(-1)"
+  },
+  {
+    "id": "ARTIFACT-private-later-readable",
+    "claim": "NONE",
+    "fix": "scripts plan PR D",
+    "bug": "The artifact tool still gives the text of an imported document after the user made that document private.",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "documentPath(artifact) !== \"\" && isPrivate(documentPath(artifact));",
+    "new": "false && isPrivate(documentPath(artifact));"
   }
 ]

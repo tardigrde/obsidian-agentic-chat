@@ -1,4 +1,4 @@
-import { applyExactEdits, resolveExactEdits, type ExactEdit, type ResolvedEdit } from "../vault/edit";
+import { applyExactEdits, resolveExactEdits, withLineEndsOf, type ExactEdit, type ResolvedEdit } from "../vault/edit";
 
 export type EditPreview =
   | { kind: "diff"; path: string; before: string; after: string; isNew: boolean; edits?: ExactEdit[] }
@@ -56,7 +56,7 @@ export function buildEditPreview(toolName: string, args: unknown, currentContent
         kind: "diff",
         path,
         before: currentContent ?? "",
-        after: asString(raw.content),
+        after: withLineEndsOf(currentContent ?? "", asString(raw.content)),
         isNew: currentContent === null,
       };
     case "edit": {

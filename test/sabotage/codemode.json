@@ -28,7 +28,7 @@
     "claim": "APPR-16",
     "bug": "write runs at once in a script, so a script changes the vault without the card with its changes (I-1).",
     "path": "src/codemode/host-calls.ts",
-    "old": "if (isChangeTool(tool)) return await this.plan(instance, args, signal);",
+    "old": "if (this.plans(tool)) return await this.plan(instance, args, signal);",
     "new": ""
   },
   {
@@ -62,8 +62,8 @@
     "fix": "#800",
     "bug": "A stopped or declined script comes back wrapped as untrusted tool output, so the step row shows an error and not a stop.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": "  return { ...toolResult(result.text, details), isError: true };",
-    "new": "  return { ...untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), isError: true };"
+    "old": "  const own = toolResult(result.text, details);",
+    "new": "  const own = untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME);"
   },
   {
     "id": "CODE-r3-error-text-uncut",
@@ -254,7 +254,7 @@
     "claim": "APPR-15",
     "bug": "'Allow small script edits in this chat' also covers a delete.",
     "path": "src/codemode/change-list.ts",
-    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\")",
+    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\" || change.outside !== undefined)",
     "new": "true"
   },
   {
@@ -270,16 +270,16 @@
     "claim": "CMD-24",
     "bug": "After Stop, the script goes on with its changes.",
     "path": "src/codemode/make-changes.ts",
-    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    const change",
-    "new": "    const change"
+    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    if (waiting[0].outside",
+    "new": "    if (waiting[0].outside"
   },
   {
     "id": "CODE-c5-one-undo-per-change",
     "claim": "CMD-24",
     "bug": "/undo after a script takes back only its last change.",
     "path": "src/agent/script-changes.ts",
-    "old": "if (own.length < 2 || ",
-    "new": "if (own.length > 0 || "
+    "old": "if (own.length < 2) return true;",
+    "new": "if (own.length > 0) return true;"
   },
   {
     "id": "CODE-c6-failed-program-keeps-changes",
@@ -304,8 +304,8 @@
     "fix": "#892 review",
     "bug": "The one undo of a script jumps over a change that another call made in between, so /undo loses the first text of that note.",
     "path": "src/agent/script-changes.ts",
-    "old": "|| stack.indexOf(own[0]) !== stack.length - own.length) return;",
-    "new": ") return;"
+    "old": "if (own.length > 0 && stack.indexOf(own[0]) !== stack.length - own.length) return false;",
+    "new": ""
   },
   {
     "id": "CODE-c9-group-undo-sticks",
@@ -322,8 +322,40 @@
     "fix": "#892 review",
     "bug": "A tool that the user sets to Ask while a script's changes are made keeps running without a card.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": "approved: new Set(answer === \"user\" ? declared.filter(isChangeTool) : [])",
-    "new": "approved: new Set(declared.filter(isChangeTool))"
+    "old": "approved: new Set(answer === \"user\" ? declared.filter(plans) : [])",
+    "new": "approved: new Set(declared.filter(plans))"
+  },
+  {
+    "id": "CODE-c11-mcp-change-at-once",
+    "claim": "NONE",
+    "bug": "An MCP tool that changes something is called while the script runs, before the card with its values.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "cardFacts?.(tool).mcp?.changes === true;",
+    "new": "cardFacts?.(tool).mcp?.changes === undefined;"
+  },
+  {
+    "id": "CODE-c12-mcp-answer-undefined",
+    "claim": "NONE",
+    "bug": "A script reads the answer of a planned MCP call as undefined, and writes \"Ticket undefined\" into a note.",
+    "path": "src/codemode/host-calls.ts",
+    "old": "return { ok: true, value: null };",
+    "new": "return { ok: true, value: {} };"
+  },
+  {
+    "id": "CODE-c13-mcp-after-a-failure",
+    "claim": "NONE",
+    "bug": "MCP calls are sent although a change before them failed.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "    if (waiting[0].outside !== undefined && report.failed.length > 0) return;\n",
+    "new": ""
+  },
+  {
+    "id": "CODE-c14-mcp-empty-value-hidden",
+    "claim": "NONE",
+    "bug": "The card shows nothing for an empty value of an MCP call.",
+    "path": "src/codemode/change-list.ts",
+    "old": "value || \"(empty)\"",
+    "new": "value"
   },
   {
     "id": "CODE-c15-move-of-a-new-note",
@@ -333,5 +365,50 @@
     "path": "src/codemode/change-list.ts",
     "old": "if (use?.created) return",
     "new": "if (use?.created && use.movedTo) return"
+  },
+  {
+    "id": "CODE-c16-hidden-characters-on-the-card",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A value of an MCP call holds characters that turn the text around, and the card shows another text than the one that is sent.",
+    "path": "src/codemode/change-list.ts",
+    "old": "KEPT_CHARS.has(char) ? char",
+    "new": "char ? char"
+  },
+  {
+    "id": "CODE-c17-one-undo-promised-for-many",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The report says that one /undo takes all changes back, but another change came in between and each is its own undo.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "if (!oneUndo) return",
+    "new": "if (!oneUndo && made.length === 0) return"
+  },
+  {
+    "id": "CODE-c18-grant-names-a-later-tool",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "\"Allow in this chat\" on the card of a script says that it covers the change tools, but their changes ask again after the script.",
+    "path": "src/ui/approval-card-parts.ts",
+    "old": "!tool.allowedBy && !tool.later",
+    "new": "!tool.allowedBy"
+  },
+  {
+    "id": "CARD-windows-line-ends-all-changed",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The card shows every line of a note with Windows line ends as changed, so the real change is hard to find.",
+    "path": "src/agent/edit-preview.ts",
+    "old": "after: withLineEndsOf(currentContent ?? \"\", asString(raw.content)),",
+    "new": "after: asString(raw.content),"
+  },
+  {
+    "id": "CODE-c19-stop-during-the-check",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The user presses Stop while the next change of a script is checked, and the change is made all the same.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "!decision && options.signal.aborted ?",
+    "new": "!decision && options.signal.aborted && id === \"\" ?"
   }
 ]

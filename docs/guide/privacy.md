@@ -67,7 +67,9 @@ model on OpenRouter, always with zero data retention:
 ## Document import
 
 `import_document` extracts vault text into local, plugin-managed artifacts and
-sends it to the model only when the agent reads them.
+sends it to the model only when the agent reads them. When you make a document
+private later, the agent can no longer read its stored text. This goes by the
+path that the document had when it was imported.
 
 ## Disclosures
 

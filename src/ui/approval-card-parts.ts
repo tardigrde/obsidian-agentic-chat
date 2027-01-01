@@ -43,7 +43,7 @@ export function renderAutoNote(body: HTMLElement, cause: AutoCardCause): void {
 export function grantedToolNames(request: { toolName: string; script?: ScriptApprovalPreview; changes?: unknown }): string {
   if (request.changes) return "small script edits";
   if (!request.script) return request.toolName;
-  const asked = request.script.tools.filter((tool) => !tool.allowedBy).map((tool) => tool.name);
+  const asked = request.script.tools.filter((tool) => !tool.allowedBy && !tool.later).map((tool) => tool.name);
   return [...asked, ...(request.script.asksItself ? [request.toolName] : [])].join(", ");
 }
 

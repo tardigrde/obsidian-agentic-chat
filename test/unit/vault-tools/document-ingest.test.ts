@@ -19,6 +19,7 @@ import { SourceArtifactDeduper } from "../../../src/retrieval/source-artifacts";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { createArtifactTool } from "../../../src/artifacts/tool-artifact-tools";
 import { createRunScriptTool, type ScriptGate } from "../../../src/codemode/run-script-tool";
+import { scriptDataOf } from "../../../src/tools/result";
 import { unwrapToolOutput } from "../../../src/tools/tool-output-wrapper";
 import { inProcess } from "../../support/script-in-process";
 
@@ -351,6 +352,32 @@ return out;`;
     const text = result.content[0]?.type === "text" ? unwrapToolOutput(result.content[0].text) : "";
     expect(JSON.parse(text)).toEqual({ "Bills/may.epub": [120, true, null, false], "Bills/june.epub": [75, true, null, false], "Private/secret.epub": "ToolFailed" });
     expect(writes).toHaveLength(2);
+  });
+
+  it("hides the stored text of a document that became private after its import", async () => {
+    const adapter = new MemoryAdapter();
+    const seed = (path: string, text: string): unknown => adapter.seedBinary(path, zipFixture({ "OEBPS/chapter.xhtml": `<html><body><p>${text}</p></body></html>` }));
+    seed("Plans/Salary.epub", "The secret number is 42.");
+    seed("Plans/Menu.epub", "Soup on Monday.");
+    const rules = { hidden: "" };
+    const isPrivate = (path: string) => rules.hidden !== "" && path.toLowerCase().startsWith(rules.hidden);
+    const { store, writes } = memoryArtifactStore();
+    const [importer] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, isPrivate);
+    const ids: string[] = [];
+    for (const path of ["Plans/Salary.epub", "Plans/Menu.epub"]) ids.push(String(scriptDataOf(await importer.execute("c", { path }))?.artifactId));
+    const withList: ToolArtifactStoreLike = { ...store, listArtifacts: async () => writes.map((write, index) => ({ ...write, contentType: "", id: ids[index], createdAt: "", charLength: write.text.length })) };
+    const artifact = createArtifactTool(withList, isPrivate);
+    if (!artifact) throw new Error("artifact tool missing");
+    const listed = async () => scriptDataOf(await artifact.execute("c", { action: "list" }))?.artifacts as Array<{ id: string }>;
+    expect((await listed()).map((row) => row.id)).toEqual(ids);
+
+    rules.hidden = "plans/salary";
+
+    for (const args of [{ action: "read" }, { action: "search", query: "number" }, { action: "export" }]) {
+      await expect(artifact.execute("c", { ...args, id: ids[0] }), args.action).rejects.toThrow(/private/i);
+    }
+    expect((await listed()).map((row) => row.id)).toEqual([ids[1]]);
+    expect(scriptDataOf(await artifact.execute("c", { action: "read", id: ids[1] }))?.content).toContain("Soup on Monday.");
   });
 
   it("imports EPUB through the generic document tool without returning full text inline", async () => {

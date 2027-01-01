@@ -12,6 +12,8 @@ export interface ScriptToolRow {
   warn: boolean;
   /** Why the card does not ask for it: settings or a chat grant allow it already. */
   allowedBy?: "settings" | "chat";
+  /** Its calls get their own card after the script, so "Allow in this chat" on this card does not cover it. */
+  later?: true;
 }
 
 export interface ScriptApprovalPreview {
@@ -28,8 +30,11 @@ export interface ScriptToolFacts {
   allowedBy?: "settings" | "chat";
   /** For `web_search`: the configured search provider. */
   webProvider?: string;
-  /** For an MCP tool. The read-only mark is the server's claim; it never changes a decision. */
-  mcp?: { serverName: string; readOnlyHint: boolean };
+  /**
+   * For an MCP tool. The marks are the server's claims. The read-only mark never
+   * changes a decision; a tool marked as changing something only plans its calls.
+   */
+  mcp?: { serverName: string; readOnlyHint: boolean; changes: boolean };
 }
 
 /** The tools that carry data off the device: what a script puts in their arguments leaves the vault. */
@@ -51,7 +56,8 @@ export function sendsNotesLine(tools: readonly ScriptToolRow[]): string | null {
 
 export function scriptToolRow(facts: ScriptToolFacts): ScriptToolRow {
   const { note, warn } = riskNote(facts);
-  return { name: facts.name, label: facts.label, note, warn, ...(facts.allowedBy ? { allowedBy: facts.allowedBy } : {}) };
+  const later = isChangeTool(facts.name) || facts.mcp?.changes === true;
+  return { name: facts.name, label: facts.label, note, warn, ...(facts.allowedBy ? { allowedBy: facts.allowedBy } : {}), ...(later ? { later } : {}) };
 }
 
 export function allowedNote(allowedBy: "settings" | "chat"): string {
@@ -76,6 +82,7 @@ function readsPromise(mcp: boolean): string {
 }
 
 function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
+  if (facts.mcp?.changes) return { note: `${facts.mcp.serverName}: changes things there. Its calls are sent after the script.`, warn: true };
   if (facts.mcp) {
     return facts.mcp.readOnlyHint
       ? { note: `${facts.mcp.serverName}: server says read-only (not verified).`, warn: false }

@@ -1,6 +1,6 @@
 import { TFile, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { SMALL_SCRIPT_EDITS_GRANT, type PlannedChange } from "../codemode/change-list";
+import { SMALL_SCRIPT_EDITS_GRANT, isChangeTool, type PlannedChange } from "../codemode/change-list";
 import type { ScriptChangeCheck, ScriptChangeGate } from "../codemode/host-calls";
 import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
 import { discardPrecheckFor } from "../tools/precheck";
@@ -36,6 +36,8 @@ export class ScriptChanges implements ScriptChangeGate {
     const block = await this.options.check(context, signal);
     if (block) return { block };
     const { id, name } = context.toolCall;
+    // An MCP call changes no file that the plugin could look at or bring back.
+    if (!isChangeTool(name)) return { state: "", overwrites: false };
     const now = await this.fileState(name, context.args);
     if (now) return now;
     discardPrecheckFor(this.options.getTools(), name, context.args, id);
@@ -44,6 +46,7 @@ export class ScriptChanges implements ScriptChangeGate {
   }
 
   async changedSince(change: PlannedChange): Promise<string | null> {
+    if (change.outside !== undefined) return null;
     const now = await this.fileState(change.tool, change.args);
     return now?.state === change.state ? null : `${String(change.args.path)} changed after the script planned this. Run the script again.`;
   }
@@ -53,13 +56,15 @@ export class ScriptChanges implements ScriptChangeGate {
   }
 
   /** Not when another change came in between: one undo would then take the changes back in the wrong order. */
-  group(toolCallId: string): void {
+  group(toolCallId: string): boolean {
     const stack = this.options.undoStack();
     const prefix = `${RUN_SCRIPT_TOOL_NAME}:${toolCallId}:`;
     const own = stack.filter((item): item is FileCheckpoint => typeof item !== "string" && item.toolCallId.startsWith(prefix));
-    if (own.length < 2 || stack.indexOf(own[0]) !== stack.length - own.length) return;
+    if (own.length > 0 && stack.indexOf(own[0]) !== stack.length - own.length) return false;
+    if (own.length < 2) return true;
     const grouped = createFileCheckpoint({ toolCallId, toolName: RUN_SCRIPT_TOOL_NAME, entries: own.flatMap((item) => item.entries) });
     stack.splice(stack.length - own.length, own.length, grouped);
+    return true;
   }
 
   smallEditsAllowed(): boolean {

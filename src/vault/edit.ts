@@ -12,6 +12,12 @@ export interface ResolvedEdit extends ExactEdit {
   end: number;
 }
 
+/** A note with Windows line ends keeps them: the model reads plain lines, so its text has only "\n". */
+export function withLineEndsOf(before: string, content: string): string {
+  const windows = before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before);
+  return windows && !content.includes("\r") ? content.replaceAll("\n", "\r\n") : content;
+}
+
 /**
  * Apply one or more exact string replacements. Each `oldText` must occur
  * exactly once and edits must not overlap, mirroring coding-agent edit

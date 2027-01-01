@@ -54,6 +54,29 @@ describe("script changes card", () => {
     expect(row("B.md")?.textContent).toContain('status: (empty), remove old, tags: ["x","y"]');
   });
 
+  it("shows every value of an MCP call, the empty ones too, and that nothing can take it back", () => {
+    const text = "line one\n" + "long ".repeat(200) + "end";
+    const call = { ...change("mcp__desk__create", { title: "", body: text, count: 0 }), outside: "Desk: Create ticket" };
+    ask([...properties(1), call], false);
+    expect($(".agentic-chat-approval-desc")?.textContent).toBe("1 MCP call, 1 property change. Nothing is changed yet.");
+    expect($$(".agentic-chat-script-changes-title")[0]?.textContent).toBe("MCP calls, which nothing can take back (1)");
+    expect($('[data-ac="script-changes"]')?.textContent).toContain("A server can change anything it can reach, your notes too.");
+    const shown = row("Desk: Create ticket");
+    // The label is the server's own text: the tool name says which tool it is.
+    expect(shown?.querySelector("code")?.textContent).toBe("mcp__desk__create");
+    expect(Array.from(shown?.querySelectorAll("p") ?? []).map((el) => el.textContent)).toEqual(["title: (empty)", `body: ${text}`, "count: 0"]);
+    expect(shown?.closest("details")).toBeNull();
+  });
+
+  it("shows characters that hide text or turn it around", () => {
+    const call = { ...change("mcp__desk__create", { body: "pay \u{202E}001\u{202C} to\u{200B} A\r\nthen \u{1F468}\u{200D}\u{1F469}", "a\nb": "x" }), outside: "Desk" };
+    ask([call], false);
+    expect(Array.from(row("Desk")?.querySelectorAll("p") ?? []).map((el) => el.textContent)).toEqual([
+      "body: pay \\u{202e}001\\u{202c} to\\u{200b} A\nthen \u{1F468}\u{200D}\u{1F469}",
+      "a\\nb: x",
+    ]);
+  });
+
   it("builds the text difference of an edit when its row opens", async () => {
     const fake = fakeApp();
     await seedFile(fake, "A.md", "one\ntwo\n");

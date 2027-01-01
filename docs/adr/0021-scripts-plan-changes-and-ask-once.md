@@ -32,6 +32,11 @@ through one gate, and then the plugin makes the changes.
    numbers; the program's own result is left out when a change is missing.
 6. **One undo.** All changes of one script are one undo entry.
 7. **Subagents stay read-only.** A child cannot show a card.
+8. **MCP calls that change something join the list.** This counts for a tool that
+   its server marks (`readOnlyHint: false`, or any `destructiveHint`). They are
+   sent last, and not at all when a change before them failed: nothing can take
+   them back. In the program such a call gives `null`: reading a field of it
+   stops the program, so "undefined" never gets into a note.
 
 ## Why
 
@@ -47,8 +52,9 @@ work done before the user saw any of it.
 ## Consequences
 
 - A program cannot read what it planned. The tool description says so.
-- An MCP tool still acts at once, outside this list. The card before the run
-  says so.
+- An MCP tool without any mark still acts at once, and the card before the run
+  says so. Many servers give no mark, also for tools that only read. If those
+  tools joined the list, a script could not use their answers.
 - The list, the grant name, and the `details` of the step can change until
   graduation (ADR 0018).
 

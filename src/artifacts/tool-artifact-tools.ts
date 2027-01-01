@@ -2,7 +2,8 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult, withScriptData } from "../tools/result";
-import type { ToolArtifactStoreLike, ToolArtifactReadResult } from "./tool-artifact-store";
+import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
+import type { ToolArtifactMetadata, ToolArtifactStoreLike, ToolArtifactReadResult } from "./tool-artifact-store";
 
 const DEFAULT_READ_LIMIT = 12_000;
 const MAX_READ_LIMIT = 30_000;
@@ -64,10 +65,20 @@ type ArtifactResult = AgentToolResult<Record<string, unknown>>;
 /**
  * The `artifact` tool: one read-only tool for stored artifacts (large web
  * pages, MCP results, imported documents). Every action only reads the store,
- * so one approval policy covers the tool.
+ * so one approval policy covers the tool. The text of a document that is private
+ * now stays hidden, also when it was imported before the rule.
  */
-export function createArtifactTool(store: ToolArtifactStoreLike | undefined): AgentTool | undefined {
-  if (!store) return undefined;
+export function createArtifactTool(stored: ToolArtifactStoreLike | undefined, isPrivate: PrivateMatcher = () => false): AgentTool | undefined {
+  if (!stored) return undefined;
+  const hidden = (artifact: ToolArtifactMetadata) => documentPath(artifact) !== "" && isPrivate(documentPath(artifact));
+  const store: VisibleArtifacts = {
+    listArtifacts: async () => ((await stored.listArtifacts?.()) ?? []).filter((artifact) => !hidden(artifact)),
+    readArtifact: async (id) => {
+      const read = await stored.readArtifact(id);
+      if (hidden(read.metadata)) throw new Error(privatePathMessage(documentPath(read.metadata), isPrivate));
+      return read;
+    },
+  };
   return {
     name: ARTIFACT_TOOL_NAME,
     label: "Artifact",
@@ -92,6 +103,21 @@ export function createArtifactTool(store: ToolArtifactStoreLike | undefined): Ag
   };
 }
 
+interface VisibleArtifacts {
+  listArtifacts(): Promise<ToolArtifactMetadata[]>;
+  readArtifact(id: string): Promise<ToolArtifactReadResult>;
+}
+
+/**
+ * The vault path of an imported document, or "" for other text. The store keeps
+ * it, in lowercase, in the key "pdf:folder/a.pdf:<hash>"; the rules ignore case.
+ */
+function documentPath({ dedupKey = "", sourceUrl }: ToolArtifactMetadata): string {
+  const path = dedupKey.slice(dedupKey.indexOf(":") + 1, dedupKey.lastIndexOf(":"));
+  const fromWeb = sourceUrl !== undefined || dedupKey.startsWith("source:") || /^https?:/.test(path);
+  return fromWeb ? "" : path;
+}
+
 function normalizeAction(value: unknown): ArtifactAction {
   if (typeof value === "string" && (ARTIFACT_ACTIONS as readonly string[]).includes(value)) return value as ArtifactAction;
   throw new Error(`artifact: action must be one of ${ARTIFACT_ACTIONS.join(", ")}.`);
@@ -103,10 +129,10 @@ function requiredId(params: ArtifactParams): string {
   return id;
 }
 
-async function listArtifacts(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
+async function listArtifacts(store: VisibleArtifacts, params: ArtifactParams): Promise<ArtifactResult> {
   const sourceKind = normalizeSourceKind(params.sourceKind);
   const limit = normalizeLimit(params.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
-  const artifacts = (await store.listArtifacts?.()) ?? [];
+  const artifacts = await store.listArtifacts();
   const matching = artifacts.filter((artifact) => !sourceKind || artifact.sourceKind === sourceKind);
   const visible = matching.slice(0, limit);
   const result = toolResult(formatArtifactList(visible, sourceKind), {
@@ -120,7 +146,7 @@ async function listArtifacts(store: ToolArtifactStoreLike, params: ArtifactParam
   return withScriptData(result, { artifacts: rows, truncated: visible.length < matching.length });
 }
 
-async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
+async function readArtifact(store: VisibleArtifacts, params: ArtifactParams): Promise<ArtifactResult> {
   const read = await store.readArtifact(requiredId(params));
   const offset = normalizeOffset(params.offset, read.text.length);
   const limit = normalizeLimit(params.limit, DEFAULT_READ_LIMIT, MAX_READ_LIMIT);
@@ -142,7 +168,7 @@ async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams
   return withScriptData(result, { content: chunk, nextOffset: end < read.text.length ? end : null });
 }
 
-async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
+async function searchArtifact(store: VisibleArtifacts, params: ArtifactParams): Promise<ArtifactResult> {
   const id = requiredId(params);
   const query = typeof params.query === "string" ? params.query : "";
   if (!query.trim()) throw new Error('artifact: query is required for action "search".');
@@ -166,7 +192,7 @@ async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   return withScriptData(result, { matches: shown, truncated });
 }
 
-async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
+async function exportArtifact(store: VisibleArtifacts, params: ArtifactParams): Promise<ArtifactResult> {
   const read = await store.readArtifact(requiredId(params));
   const format = normalizeExportFormat(params.format);
   const limit = normalizeLimit(params.limit, DEFAULT_EXPORT_LIMIT, MAX_EXPORT_LIMIT);

@@ -37,7 +37,8 @@ Worker).
 - Read PDF and Office files of your vault (`import_document`), and search text
   that the plugin stored (`artifact`). The plugin keeps the text of an imported
   file in its own folder, as it does without a script.
-- Call MCP tools that the agent loaded with `search_tools`.
+- Call MCP tools that the agent loaded with `search_tools`. Calls that change
+  something wait for the card, see [MCP calls](#mcp-calls-that-change-something).
 - Plan changes to your vault: new notes, edits, properties, moves, deletes of
   single files, and downloads. See [Changes](#changes).
 
@@ -87,10 +88,23 @@ one move. A new note is written at its last path.
   agent's answer say how many changes were made, for example "14 of 30 changes
   made".
 
-**One `/undo` takes back all changes of one script.** It keeps a note that you
+**One `/undo` takes back all note changes of one script.** It keeps a note that you
 changed afterwards, and says so. If one change cannot be taken back now (for
 example, a new note is at the old path), the others are still taken back, and the
 next `/undo` tries the rest again.
+
+### MCP calls that change something
+
+Some MCP tools change things on their server, for example "create a ticket". When
+the server marks a tool so, a script only plans its calls. The same card shows
+each call with every value, also the empty ones. **Nothing can take such a call
+back**, so these calls are sent last, and only when all other changes were made.
+The answers of the server (for example, the number of the new ticket) go to the
+agent after the script.
+
+Many servers give no mark. A script calls such a tool while it runs, because it
+may need the answer. The card before the run asks for it, and says that the tool
+may change anything its server can reach.
 
 ## The card before a run
 
@@ -111,8 +125,8 @@ runs. If every tool is allowed, no card shows.
 
 A Deny row for a tool always wins: the script does not run.
 
-A tool that changes notes does not ask here. Its changes ask later, with their
-own card.
+A tool that changes notes, and an MCP tool that its server marks as changing
+something, does not ask here. Its changes ask later, with their own card.
 
 ## In the chat
 
@@ -132,6 +146,7 @@ made.
 | Changes | 200 per run |
 | Downloads | 20 per run |
 | Result to the model | 20,000 characters |
+| Answers of planned MCP calls to the model | 1,000 characters each, 10,000 together |
 
 **Stop** ends a script at once. The chat stays usable while a script runs,
 because the program runs in a separate worker.

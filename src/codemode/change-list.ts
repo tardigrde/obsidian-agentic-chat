@@ -12,6 +12,8 @@ import { MAX_SMALL_CHANGES } from "./limits";
  * a later edit of such a note would no longer match what the script read.
  */
 const CHANGE_ORDER: ReadonlyMap<string, number> = new Map([["write", 0], ["edit", 0], ["set_properties", 0], ["delete", 1], ["rename", 2], ["download_file", 3]]);
+/** MCP calls come last: they are sent only when all other changes are made. */
+const OUTSIDE_ORDER = 4;
 
 /** The chat grant behind "Allow small script edits in this chat". It is no tool name, so it never covers a direct call. */
 export const SMALL_SCRIPT_EDITS_GRANT = "run_script:small-edits";
@@ -26,9 +28,14 @@ export interface PlannedChange {
   state: string;
   /** A `write` over an existing file. */
   overwrites: boolean;
+  /** A call of an MCP tool that changes something: its label. Nothing can take it back. */
+  outside?: string;
 }
 
-export type ChangeKind = "delete" | "overwrite" | "download" | "create" | "edit" | "properties" | "move";
+/** What tells the kind of a change. */
+type KindFacts = Pick<PlannedChange, "tool" | "overwrites" | "outside">;
+
+export type ChangeKind = "outside" | "delete" | "overwrite" | "download" | "create" | "edit" | "properties" | "move";
 
 export interface ScriptChangesPreview {
   summary: string;
@@ -52,7 +59,8 @@ export function isChangeTool(name: string): boolean {
   return CHANGE_ORDER.has(name);
 }
 
-export function changeKind(change: Pick<PlannedChange, "tool" | "overwrites">): ChangeKind {
+export function changeKind(change: KindFacts): ChangeKind {
+  if (change.outside !== undefined) return "outside";
   switch (change.tool) {
     case "delete":
       return "delete";
@@ -70,6 +78,7 @@ export function changeKind(change: Pick<PlannedChange, "tool" | "overwrites">): 
 }
 
 const KIND_TEXT: ReadonlyArray<readonly [ChangeKind, string, string]> = [
+  ["outside", "MCP call", "MCP calls"],
   ["delete", "delete", "deletes"],
   ["overwrite", "overwrite", "overwrites"],
   ["download", "download", "downloads"],
@@ -80,22 +89,41 @@ const KIND_TEXT: ReadonlyArray<readonly [ChangeKind, string, string]> = [
 ];
 
 /** The changes by kind, the ones that can lose or bring in something first. */
-export function changesByKind<T extends Pick<PlannedChange, "tool" | "overwrites">>(changes: readonly T[]): Array<{ kind: ChangeKind; label: string; changes: T[] }> {
+export function changesByKind<T extends KindFacts>(changes: readonly T[]): Array<{ kind: ChangeKind; label: string; changes: T[] }> {
   return KIND_TEXT.map(([kind, one, many]) => {
     const own = changes.filter((change) => changeKind(change) === kind);
     return { kind, label: `${own.length} ${own.length === 1 ? one : many}`, changes: own };
   }).filter((group) => group.changes.length > 0);
 }
 
-export function countsText(changes: ReadonlyArray<Pick<PlannedChange, "tool" | "overwrites">>): string {
+export function countsText(changes: ReadonlyArray<KindFacts>): string {
   return changesByKind(changes).map((group) => group.label).join(", ");
 }
 
-/** "Jobs/A.md", or "Jobs/A.md → Archive/A.md" for a move. */
-export function changeTarget(change: Pick<PlannedChange, "args">): string {
+const MAX_TARGET_CHARS = 200;
+
+/** "Jobs/A.md", or "Jobs/A.md → Archive/A.md" for a move, or the values of an MCP call. */
+export function changeTarget(change: Pick<PlannedChange, "args" | "outside">): string {
+  if (change.outside !== undefined) return valueLines(change.args).join(", ").replace(/\s+/g, " ").slice(0, MAX_TARGET_CHARS);
   const { path, newPath } = change.args;
   const from = typeof path === "string" ? path : "?";
   return typeof newPath === "string" ? `${from} → ${newPath}` : from;
+}
+
+/** "title: Broken link" for each value; an empty one is named, so that it is not overlooked. */
+export function valueLines(values: object): string[] {
+  return Object.entries(values).map(([key, value]) => `${visible(key).replaceAll("\n", "\\n")}: ${visible(typeof value === "string" ? value || "(empty)" : JSON.stringify(value))}`);
+}
+
+/** Characters that show nothing or turn the text around, as their code: the user must see what is sent. Joined emoji keep theirs. */
+function visible(text: string): string {
+  return text.replaceAll("\r\n", "\n").replace(/[\p{Cc}\p{Cf}]/gu, (char) => (KEPT_CHARS.has(char) ? char : `\\u{${char.codePointAt(0)!.toString(16)}}`));
+}
+
+const KEPT_CHARS: ReadonlySet<string> = new Set(["\n", "\t", "\u{200C}", "\u{200D}"]);
+
+function orderOf(change: PlannedChange): number {
+  return change.outside === undefined ? (CHANGE_ORDER.get(change.tool) ?? 0) : OUTSIDE_ORDER;
 }
 
 export class ChangeList {
@@ -114,12 +142,12 @@ export class ChangeList {
   }
 
   get small(): boolean {
-    return this.planned.length <= MAX_SMALL_CHANGES && !this.planned.some((change) => change.tool === "delete" || change.tool === "download_file");
+    return this.planned.length <= MAX_SMALL_CHANGES && !this.planned.some((change) => change.tool === "delete" || change.tool === "download_file" || change.outside !== undefined);
   }
 
   /** In the order in which they are made. */
   get changes(): readonly PlannedChange[] {
-    return [...this.planned].sort((a, b) => (CHANGE_ORDER.get(a.tool) ?? 0) - (CHANGE_ORDER.get(b.tool) ?? 0));
+    return [...this.planned].sort((a, b) => orderOf(a) - orderOf(b));
   }
 
   /**
@@ -157,6 +185,7 @@ export class ChangeList {
 
   add(change: PlannedChange): void {
     this.planned.push(change);
+    if (change.outside !== undefined) return;
     const path = this.pathOf(change.args.path) ?? "";
     const key = pathKey(path);
     const target = change.tool === "rename" ? this.pathOf(change.args.newPath) : undefined;

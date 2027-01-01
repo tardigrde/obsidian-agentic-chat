@@ -327,6 +327,51 @@ export const mcpToolInScript: Scenario = {
   },
 };
 
+const CREATE_TICKET = "mcp__plugin_e2e_mcp_e2e_27f2ba99c3ba__create_ticket";
+
+export const mcpChangeInScript: Scenario = {
+  id: "CODE-mcp-change",
+  claims: ["APPR-15", "APPR-16"],
+  settings: { ...ON, mcp: { enabled: true } },
+  vault: {},
+  turns: [
+    tool("search_tools", { query: "ticket" }, { id: "call_c40" }),
+    tool(
+      "run_script",
+      { summary: "Create two tickets", tools: [CREATE_TICKET], source: `for (const title of ["Broken link", "Old date"]) await tools.${CREATE_TICKET}({ title });\nreturn { planned: 2 };` },
+      { id: "call_c41" },
+    ),
+    text("Both tickets exist."),
+  ],
+  act: async () => {
+    const stub = await startMcpStub({ ticketTool: true });
+    try {
+      await addServerInSettings(stub.url);
+      await sendPrompt("create the two tickets");
+      await waitForApproval(30_000);
+      // The card shows each call with its values, and nothing was sent yet.
+      await expectUserSees(`${PENDING_APPROVAL} [data-ac="script-change"]`);
+      expect(await $(`${PENDING_APPROVAL} .agentic-chat-approval-desc`).getText()).toBe("2 MCP calls. Nothing is changed yet.");
+      const rows = await $$(`${PENDING_APPROVAL} [data-ac="script-change"]`).map((row) => row.getText());
+      expect(rows.map((row) => row.split("\n").slice(-1)[0])).toEqual(["title: Broken link", "title: Old date"]);
+      expect(await $(`${PENDING_APPROVAL} [data-ac="script-changes"]`).getText()).toContain("which nothing can take back");
+      expect(stub.tickets).toEqual([]);
+      await allowApproval();
+      await waitForTranscript("Both tickets exist.", 30_000);
+      expect(stub.tickets).toEqual(["Broken link", "Old date"]);
+    } finally {
+      await removeStubPackage();
+      await stopMcpStub(stub.server);
+    }
+  },
+  expect: {
+    sees: ["Both tickets exist."],
+    vault: {},
+    session: { toolResults: { call_c41: { isError: false } }, contains: ["created T-2"] },
+    wire: { requests: 3, bodyContains: [{ request: 2, text: "created T-2" }] },
+  },
+};
+
 export const yoloMcpScript: Scenario = {
   id: "CODE-yolo-mcp-script",
   claims: ["APPR-15"],

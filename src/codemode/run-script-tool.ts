@@ -6,7 +6,7 @@ import type { ToolApprovalRequest, ToolGateDecision } from "../agent/tool-approv
 import { textContent, toolResult, untrustedToolResult } from "../tools/result";
 import { SMALL_SCRIPT_EDITS_GRANT, changeTarget, countsText, isChangeTool, type ChangeList, type PlannedChange } from "./change-list";
 import { HostCalls, type HostCallRecord, type ScriptCallGate } from "./host-calls";
-import { changeReportText, makeChanges, type ChangeReport } from "./make-changes";
+import { answersText, changeReportText, makeChanges, type ChangeReport } from "./make-changes";
 import { RUN_SCRIPT_DESCRIPTION } from "./prompt";
 import { MAX_DECLARED_TOOLS, MAX_REFUSED_CALLS, MAX_RESULT_CHARS, MAX_SOURCE_CHARS, MAX_SUMMARY_CHARS, TIMEOUT_MS } from "./limits";
 import { scriptToolRow, type ScriptApprovalPreview, type ScriptToolFacts } from "./script-card";
@@ -91,17 +91,20 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
 
       const gate = options.gate();
       const active = options.activeTools();
+      // Without a change list (a script of a subagent) nothing can be planned.
+      const plannedMcp = new Set(gate.changes ? declared.filter((name) => changesOutside(active.find((tool) => tool.name === name), options)) : []);
+      const plans = (name: string) => isChangeTool(name) || plannedMcp.has(name);
       const decisions = new Map(declared.map((name) => [name, gate.declaredToolDecision(name, active.find((tool) => tool.name === name))]));
       // A change tool asks after the run, with the real changes on the card.
-      const asked = declared.filter((name) => decisions.get(name)?.kind === "ask" && !isChangeTool(name));
+      const asked = declared.filter((name) => decisions.get(name)?.kind === "ask" && !plans(name));
       const blocked = await askBeforeRun(gate, { toolCallId, summary, source: params.source, declared, asked, decisions }, options, signal);
       if (blocked) return finish(base, blocked.terminate ? "stopped" : "declined", { text: blocked.reason });
 
-      const chatGranted = declared.filter((name) => isChatGrant(decisions.get(name)) && !isChangeTool(name));
+      const chatGranted = declared.filter((name) => isChatGrant(decisions.get(name)) && !plans(name));
       const runGrant: RunGrant = { declared: new Set(declared), approved: new Set([...asked, ...chatGranted]) };
       const tools = scriptToolMap(declared, options);
       const runaway = new AbortController();
-      const hostCalls = new HostCalls({ toolCallId, tools, runGrant, gate, onRunaway: () => runaway.abort() });
+      const hostCalls = new HostCalls({ toolCallId, tools, runGrant, gate, plannedMcp, onRunaway: () => runaway.abort() });
       const runSignal = signal ? AbortSignal.any([signal, runaway.signal]) : runaway.signal;
       const noChanges = () => gate.changes?.drop(hostCalls.changes.changes);
       const outcome = await run({ source: params.source, toolNames: declared, hostCall: (tool, args, callSignal) => hostCalls.call(tool, args, callSignal), signal: runSignal });
@@ -114,7 +117,7 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
           error: { kind: "TooManyCalls", message: `the script kept calling after ${MAX_REFUSED_CALLS} refused calls, so it was ended.` },
         });
       }
-      const ended = { durationMs: outcome.durationMs, records: hostCalls.records, planned: hostCalls.changes.size };
+      const ended = { durationMs: outcome.durationMs, records: hostCalls.records, planned: hostCalls.changes.size, plannedMcp: hostCalls.changes.changes.some((change) => change.outside !== undefined) };
       if (outcome.status !== "ok") {
         noChanges();
         return finish(base, outcome.status, { ...ended, ...(outcome.error ? { error: outcome.error } : {}) });
@@ -133,12 +136,17 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
         tools,
         gate,
         changeGate: gate.changes,
-        runGrant: { declared: runGrant.declared, approved: new Set(answer === "user" ? declared.filter(isChangeTool) : []) },
+        runGrant: { declared: runGrant.declared, approved: new Set(answer === "user" ? declared.filter(plans) : []) },
         signal: signal ?? new AbortController().signal,
       });
       return finish(base, report.made.length === hostCalls.changes.size ? "ok" : "partial", { ...result, report });
     },
   };
+}
+
+/** An MCP tool whose server says that it changes something. */
+function changesOutside(tool: AgentTool | undefined, options: RunScriptToolOptions): boolean {
+  return tool !== undefined && options.cardFacts?.(tool).mcp?.changes === true;
 }
 
 interface PendingRun {
@@ -287,6 +295,8 @@ interface Finish {
   records?: readonly HostCallRecord[];
   /** How many changes the program planned. */
   planned?: number;
+  /** One of them is an MCP call: the program got null for it. */
+  plannedMcp?: boolean;
   report?: ChangeReport;
 }
 
@@ -307,10 +317,13 @@ function finish(base: { summary: string; tools: string[] }, status: RunScriptSta
     ...(result.truncated ? { truncated: true } : {}),
     ...(input.planned ? { changes: changeLog(input.planned, input.report) } : {}),
   };
-  if (status === "ok") return withReport(untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), input.report);
+  const answers = answersText(input.report);
+  if (status === "ok") return withReport(untrustedToolResult(answers ? `${result.text}\n\n${answers}` : result.text, details, RUN_SCRIPT_TOOL_NAME), input.report);
   // A program error can carry tool output (a thrown note text); the other texts are ours, plain, so the step row knows a stop or a decline.
   if (status === "script-error") return { ...untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), isError: true };
-  return { ...toolResult(result.text, details), isError: true };
+  const own = toolResult(result.text, details);
+  if (answers) own.content.push(...untrustedToolResult(answers, {}, RUN_SCRIPT_TOOL_NAME).content);
+  return { ...own, isError: true };
 }
 
 function changeLog(planned: number, report: ChangeReport | undefined): ScriptChangeLog {
@@ -350,6 +363,9 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
 /** A model that skips `.data` sees only "undefined"; after a tool call, say where the values are. */
 function valueHint(input: Finish): string {
   const message = input.records?.length ? (input.error?.message ?? "") : "";
+  if (input.plannedMcp && /\bnull\b/.test(message)) {
+    return "\nAn MCP call that changes something gives null: it is sent after the script. Use two scripts: this one only makes the calls, the next one uses their answers.";
+  }
   if (message.includes("Cannot read properties of undefined")) return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
   if (message.includes("requires an iterable value") && input.records?.some((record) => record.tool === "read" && record.ok)) {
     return "\nA looped value is missing. If it is the tags of a read: a note that Obsidian has not indexed has none. Use (data.tags ?? []) and say so.";

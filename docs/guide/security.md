@@ -65,8 +65,8 @@ fooled.
   URL the agent asked for, not to where a redirect ends. Use the allowed hosts
   list only with sites you trust not to redirect elsewhere.
 - `/undo` covers this conversation's vault changes since you opened it; a reload
-  clears it. It does not undo recursive deletes or changes to binary files. All
-  changes of one script are one `/undo`.
+  clears it. It does not undo recursive deletes, changes to binary files, or what
+  an MCP server did. All note changes of one script are one `/undo`.
 - An agent package is data, not code, but its skill text reaches the model and
   its MCP server receives what the agent sends; install trusted packages only.
 

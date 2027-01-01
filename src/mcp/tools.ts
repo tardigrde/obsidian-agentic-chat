@@ -27,10 +27,17 @@ export interface McpToolPolicyFacts {
   legacyLocalNames: string[];
 }
 
-/** What a script card says about one MCP tool. The read-only mark is the server's claim, not a check. */
+/** What a script card says about one MCP tool. The marks are the server's claims, not a check. */
 export interface McpToolCardFacts {
   serverName: string;
   readOnlyHint: boolean;
+  /** The server says that the tool changes something. False for a tool without any mark: many servers give none. */
+  changes: boolean;
+}
+
+function marksChange(annotations: McpToolDefinition["annotations"]): boolean {
+  if (annotations?.readOnlyHint === true) return false;
+  return annotations?.readOnlyHint === false || typeof annotations?.destructiveHint === "boolean";
 }
 
 type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts; [mcpCardFactsKey]?: McpToolCardFacts };
@@ -321,7 +328,7 @@ function createMcpTool(
   const tool: McpAgentTool = {
     name: localName,
     [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, ...facts },
-    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true },
+    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true, changes: marksChange(remoteTool.annotations) },
     label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
     description:
       `${toolDescription}\n\n` +
