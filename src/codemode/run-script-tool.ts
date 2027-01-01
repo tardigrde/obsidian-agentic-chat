@@ -364,7 +364,7 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
 function valueHint(input: Finish): string {
   const message = input.records?.length ? (input.error?.message ?? "") : "";
   if (input.plannedMcp && /\bnull\b/.test(message)) {
-    return "\nAn MCP call that changes something gives null: it is sent after the script. Its answer comes with the script's result. Use it in a next step.";
+    return "\nAn MCP call that changes something gives null: it is sent after the script. Use two scripts: this one only makes the calls, the next one uses their answers.";
   }
   if (message.includes("Cannot read properties of undefined")) return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
   if (message.includes("requires an iterable value") && input.records?.some((record) => record.tool === "read" && record.ok)) {
