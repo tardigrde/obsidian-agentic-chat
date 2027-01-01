@@ -86,7 +86,10 @@ const MAX_LISTED = 50;
 /** What the model gets about the changes, in the plugin's own words. */
 export function changeReportText(report: ChangeReport): string {
   const total = report.made.length + report.failed.length + report.notMade.length;
-  if (report.made.length === total) return `${total === 1 ? "The change was" : `All ${total} changes were`} made: ${countsText(report.made)}. One /undo takes ${total === 1 ? "it" : "them all"} back.`;
+  if (report.made.length === total) {
+    const subject = total === 1 ? "The change was" : `All ${total} changes were`;
+    return `${subject} made: ${countsText(report.made)}. One /undo takes ${total === 1 ? "it" : "them all"} back.`;
+  }
   const lines = [`${report.made.length} of ${total} changes made${report.stopped ? ", then the user pressed Stop" : ""}.`];
   for (const { change, reason } of report.failed.slice(0, MAX_LISTED)) lines.push(`Failed: ${change.tool} ${changeTarget(change)}: ${reason}`);
   lines.push(...listLines("Made", report.made), ...listLines("Not made", report.notMade));
@@ -97,5 +100,6 @@ export function changeReportText(report: ChangeReport): string {
 function listLines(title: string, changes: readonly PlannedChange[]): string[] {
   if (changes.length === 0) return [];
   const more = changes.length > MAX_LISTED ? ` and ${changes.length - MAX_LISTED} more` : "";
-  return [`${title}: ${changes.slice(0, MAX_LISTED).map((change) => `${change.tool} ${changeTarget(change)}`).join("; ")}${more}`];
+  const first = changes.slice(0, MAX_LISTED).map((change) => `${change.tool} ${changeTarget(change)}`);
+  return [`${title}: ${first.join("; ")}${more}`];
 }

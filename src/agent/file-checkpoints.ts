@@ -107,8 +107,10 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
 function groupSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[], notes: readonly string[]): string {
   const kept = failed.filter((failure) => failure.refused).map(({ entry }) => (entry.kind === "rename" ? entry.to : entry.path));
   const broken = failed.find((failure) => !failure.refused);
+  const unit = restored.length === 1 ? "change" : "changes";
+  const notDone = failed.length > 0 ? `, ${failed.length} not` : "";
   return [
-    `Undid ${restored.length} ${restored.length === 1 ? "change" : "changes"}${failed.length > 0 ? `, ${failed.length} not` : ""}.`,
+    `Undid ${restored.length} ${unit}${notDone}.`,
     ...(kept.length > 0 ? [`Kept, because the text is no longer what the agent left: ${shortList(kept)}.`] : []),
     ...(broken ? [`Stopped: ${broken.error} Run /undo again to go on.`] : []),
     ...notes.slice(0, MAX_NOTES),

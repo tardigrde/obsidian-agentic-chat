@@ -77,7 +77,8 @@ export function renderScriptRunStep(detail: HTMLElement, details: unknown): void
 function renderChangesMade(section: HTMLElement, changes: unknown): void {
   const { planned, made, list } = (changes ?? {}) as { planned?: unknown; made?: unknown; list?: unknown };
   if (typeof planned !== "number" || typeof made !== "number") return;
-  const text = made === planned ? `${made} ${made === 1 ? "change" : "changes"} made` : `${made} of ${planned} changes made`;
+  const all = made === 1 ? "1 change made" : `${made} changes made`;
+  const text = made === planned ? all : `${made} of ${planned} changes made`;
   acHook(section.createDiv({ cls: "agentic-chat-step-call-args", text }), "script-changes-made");
   const rows = (Array.isArray(list) ? list : []).filter((row): row is { tool: string; target: string } => typeof (row as { target?: unknown } | null)?.target === "string");
   if (rows.length === 0) return;

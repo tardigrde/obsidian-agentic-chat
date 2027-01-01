@@ -4777,5 +4777,14 @@
     "path": "src/agent/undo-links.ts",
     "old": "[...notes].sort((a, b) => Number(isLate(a)) - Number(isLate(b)))",
     "new": "[...notes].sort((a, b) => Number(isLate(b)) - Number(isLate(a)))"
+  },
+  {
+    "id": "WRITE-loses-windows-line-ends",
+    "claim": "NONE",
+    "fix": "scripts change list eval",
+    "bug": "A write over a note with Windows line ends changes every line of it, because the model sees only plain line ends.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "text = withLineEndsOf(content, params.content);",
+    "new": "text = params.content;"
   }
 ]

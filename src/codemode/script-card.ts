@@ -62,13 +62,17 @@ export function allowedNote(allowedBy: "settings" | "chat"): string {
 export function scriptCardLine(tools: readonly { name: string }[]): string {
   if (tools.length === 0) return "This script uses no tools. It cannot change your vault.";
   const changes = tools.some((tool) => isChangeTool(tool.name));
-  const builtIn = changes ? "You see its changes before they are made, unless your settings allow them." : "It cannot change your vault.";
-  const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))
-    ? changes
-      ? `${builtIn} An MCP tool can change your vault at once, if its server can reach it.`
-      : "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it."
-    : builtIn;
-  return `This script wants to use ${tools.length} ${tools.length === 1 ? "tool" : "tools"}. ${vault}`;
+  const mcp = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX));
+  return `This script wants to use ${tools.length} ${tools.length === 1 ? "tool" : "tools"}. ${changes ? changesPromise(mcp) : readsPromise(mcp)}`;
+}
+
+function changesPromise(mcp: boolean): string {
+  const list = "You see its changes before they are made, unless your settings allow them.";
+  return mcp ? `${list} An MCP tool can change your vault at once, if its server can reach it.` : list;
+}
+
+function readsPromise(mcp: boolean): string {
+  return mcp ? "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it." : "It cannot change your vault.";
 }
 
 function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {

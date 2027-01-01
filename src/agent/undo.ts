@@ -257,17 +257,46 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   // No link update when every old text is at hand: Obsidian would also rewrite notes that the rename never touched.
   if (changedSince.length === 0) await moveUndoFile(app, file, entry.from);
   else await renameVaultEntry(app, file, entry.from);
-  const left = [...changedSince];
-  const failed: string[] = [];
-  const restores: { path: string; before: string; expected: string | undefined }[] = [];
-  for (const note of untouched) {
+  const { edited, restores } = await plannedRestores(app, entry, untouched, changedSince.length > 0);
+  const result = await restoreLinkedNotes(app, restores);
+  const left = [...changedSince, ...edited, ...result.left];
+  const { failed } = result;
+  const own: string[] = [];
+  if (left.length > 0) own.push(`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`);
+  if (failed.length > 0) own.push(`The old links could not be written back in: ${shortList(failed)}. Check them.`);
+  notes.push(...own);
+  return [done, ...own].join(" ");
+}
+
+interface LinkRestore {
+  path: string;
+  before: string;
+  expected: string | undefined;
+}
+
+/** What each linked note must hold before its old text goes back, and the notes that got an edit during the move. */
+async function plannedRestores(
+  app: App,
+  entry: Extract<UndoEntry, { kind: "rename" }>,
+  notes: Awaited<ReturnType<typeof linkedNotesNow>>["untouched"],
+  linksUpdated: boolean,
+): Promise<{ edited: string[]; restores: LinkRestore[] }> {
+  const edited: string[] = [];
+  const restores: LinkRestore[] = [];
+  for (const note of notes) {
     const path = note.path === entry.to ? entry.from : note.path;
     // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
-    const now = changedSince.length === 0 ? note.now : await noteText(app, path);
+    const now = linksUpdated ? await noteText(app, path) : note.now;
     // More than a link differs from the checked text: an edit came in during the move.
-    if (now !== undefined && !sameApartFromLinks(now, note.now)) left.push(path);
+    if (now !== undefined && !sameApartFromLinks(now, note.now)) edited.push(path);
     else restores.push({ path, before: note.before, expected: now });
   }
+  return { edited, restores };
+}
+
+async function restoreLinkedNotes(app: App, restores: readonly LinkRestore[]): Promise<{ left: string[]; failed: string[] }> {
+  const left: string[] = [];
+  const failed: string[] = [];
   for (const { path, before, expected } of restores) {
     try {
       if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
@@ -276,11 +305,7 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
       failed.push(path);
     }
   }
-  const own: string[] = [];
-  if (left.length > 0) own.push(`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`);
-  if (failed.length > 0) own.push(`The old links could not be written back in: ${shortList(failed)}. Check them.`);
-  notes.push(...own);
-  return [done, ...own].join(" ");
+  return { left, failed };
 }
 
 export function shortList(paths: readonly string[]): string {

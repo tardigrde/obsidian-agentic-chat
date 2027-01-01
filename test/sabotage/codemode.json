@@ -177,8 +177,8 @@
     "fix": "#801",
     "bug": "The card of a script with an MCP tool still promises that the script cannot change the vault.",
     "path": "src/codemode/script-card.ts",
-    "old": "const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))",
-    "new": "const vault = tools.length < 0"
+    "old": "return mcp ? \"Built-in tools cannot change your vault.",
+    "new": "return !mcp ? \"Built-in tools cannot change your vault."
   },
   {
     "id": "CODE-r14-search-zone-dropped",

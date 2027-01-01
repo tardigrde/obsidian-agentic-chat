@@ -64,8 +64,12 @@ async function renderChangeDiff(container: HTMLElement, app: App, change: Planne
 function propertiesText(properties: unknown): string {
   if (!properties || typeof properties !== "object") return "";
   return Object.entries(properties)
-    .map(([key, value]) => (value === null ? `remove ${key}` : `${key}: ${typeof value === "string" ? value || "(empty)" : JSON.stringify(value)}`))
+    .map(([key, value]) => (value === null ? `remove ${key}` : `${key}: ${propertyValueText(value)}`))
     .join(", ");
+}
+
+function propertyValueText(value: unknown): string {
+  return typeof value === "string" ? value || "(empty)" : JSON.stringify(value);
 }
 
 /** The main button of the card says how many changes it makes. */
