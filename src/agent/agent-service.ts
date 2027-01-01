@@ -249,6 +249,7 @@ export class AgentService {
         beforeToolCall: (context, signal) => this.toolCalls.beforeToolCall(context, signal),
         afterToolCall: (context) => this.toolCalls.afterToolCall(context),
       },
+      scriptGate: () => this.toolCalls,
       background: {
         onChildUpdate: (toolCallId, details) => this.listeners.emitSubagentUpdate(toolCallId, details),
         deliverReport: (report) => {

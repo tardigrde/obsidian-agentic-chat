@@ -5,7 +5,7 @@ import type { AfterToolCallContext, BeforeToolCallContext, ScriptCallGateDecisio
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
 import { scriptDataOf } from "../tools/result";
 import { TOOL_OUTPUT_BEGIN_PREFIX, unwrapToolOutput } from "../tools/tool-output-wrapper";
-import { MAX_ERROR_TEXT_CHARS, MAX_FETCHES, MAX_HOST_CALLS, MAX_MESSAGE_BYTES, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "./limits";
+import { MAX_ERROR_TEXT_CHARS, MAX_FETCHES, MAX_HOST_CALLS, MAX_IMPORTS, MAX_MESSAGE_BYTES, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "./limits";
 import { jsonBytes } from "./protocol";
 import { RUN_SCRIPT_TOOL_NAME } from "./scriptable-tools";
 import type { HostCallReply } from "./script-runner";
@@ -65,6 +65,7 @@ export class HostCalls {
   private seq = 0;
   private webSearches = 0;
   private fetches = 0;
+  private imports = 0;
   private refused = 0;
   private readonly calls: HostCallRecord[] = [];
 
@@ -84,6 +85,7 @@ export class HostCalls {
     this.seq += 1;
     if (tool === "web_search") this.webSearches += 1;
     if (tool === "fetch_url") this.fetches += 1;
+    if (tool === "import_document") this.imports += 1;
     const id = `${RUN_SCRIPT_TOOL_NAME}:${this.options.toolCallId}:${this.seq}`;
     const seen: { gated: boolean; gate: ScriptCallGateDecision } = { gated: false, gate: undefined };
     const outcome = await runToolCall(
@@ -123,6 +125,7 @@ export class HostCalls {
       return { kind: "TooManyWebSearches", message: `a script can make at most ${MAX_WEB_SEARCHES} web searches.` };
     }
     if (tool === "fetch_url" && this.fetches >= MAX_FETCHES) return { kind: "TooManyFetches", message: `a script can fetch at most ${MAX_FETCHES} pages.` };
+    if (tool === "import_document" && this.imports >= MAX_IMPORTS) return { kind: "TooManyImports", message: `a script can import at most ${MAX_IMPORTS} documents.` };
     return undefined;
   }
 

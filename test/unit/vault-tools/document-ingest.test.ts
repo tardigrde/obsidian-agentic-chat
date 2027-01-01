@@ -17,6 +17,10 @@ import {
 } from "../../../src/retrieval/document-ingest";
 import { SourceArtifactDeduper } from "../../../src/retrieval/source-artifacts";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { createArtifactTool } from "../../../src/artifacts/tool-artifact-tools";
+import { createRunScriptTool, type ScriptGate } from "../../../src/codemode/run-script-tool";
+import { unwrapToolOutput } from "../../../src/tools/tool-output-wrapper";
+import { inProcess } from "../../support/script-in-process";
 
 // Minimal DOMParser polyfill for the Node test environment. The text/html doc
 // mirrors real browser behavior: textContent includes <script>/<style> bodies
@@ -310,6 +314,43 @@ describe("document source ingestion", () => {
     if (!tool) throw new Error("import_document tool missing");
     await expect(tool.execute("call-1", { path: "Private/plan.epub" })).rejects.toThrow(/private|blocked/i);
     expect(writes).toHaveLength(0);
+  });
+
+  it("a script imports two files and returns a number from each, and a private file is refused", async () => {
+    const adapter = new MemoryAdapter();
+    const seed = (path: string, total: number): unknown =>
+      adapter.seedBinary(path, zipFixture({ "OEBPS/chapter.xhtml": `<html><body><p>Invoice. Total due: ${total} EUR.</p></body></html>` }));
+    seed("Bills/may.epub", 120);
+    seed("Bills/june.epub", 75);
+    seed("Private/secret.epub", 999);
+    const { store, writes } = memoryArtifactStore();
+    const tools = [
+      ...createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, (path) => path.startsWith("Private/")),
+      ...[createArtifactTool(store)].filter((tool) => tool !== undefined),
+    ];
+    const gate: ScriptGate = {
+      gateScriptCall: async () => undefined,
+      afterToolCall: async () => undefined,
+      declaredToolDecision: () => ({ kind: "allow", by: "settings" }),
+      confirmScriptRun: async () => undefined,
+    };
+    const script = createRunScriptTool({ gate: () => gate, activeTools: () => tools, hiddenTools: () => ({ deferred: new Set(), denied: new Set() }), run: inProcess });
+    const source = `const out = {};
+for (const path of ["Bills/may.epub", "Bills/june.epub", "Private/secret.epub"]) {
+  try {
+    const { artifactId, duplicate } = await tools.import_document(path);
+    const [hit] = (await tools.artifact({ action: "search", id: artifactId, query: "Total due" })).matches;
+    const page = await tools.artifact({ action: "read", id: artifactId });
+    out[path] = [Number(/Total due: (\\d+)/.exec(page.content)[1]), hit.snippet.includes("Total due"), page.nextOffset, duplicate];
+  } catch (error) { out[path] = error.message.split(":")[0]; }
+}
+return out;`;
+
+    const result = await script.execute("call-1", { summary: "Totals", tools: ["import_document", "artifact"], source });
+
+    const text = result.content[0]?.type === "text" ? unwrapToolOutput(result.content[0].text) : "";
+    expect(JSON.parse(text)).toEqual({ "Bills/may.epub": [120, true, null, false], "Bills/june.epub": [75, true, null, false], "Private/secret.epub": "ToolFailed" });
+    expect(writes).toHaveLength(2);
   });
 
   it("imports EPUB through the generic document tool without returning full text inline", async () => {

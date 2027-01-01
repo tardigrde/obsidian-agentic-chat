@@ -9,17 +9,25 @@ export const SCRIPTS_PROMPT_SECTION = `Scripts: run_script (JavaScript, read-onl
 - more than 3 calls of read, vault_inspect, web_search, fetch_url, current_time, MCP tools (search_tools first)
 Let the script read the data, MCP files too; first read one note at most, for its format. 1-2 lookups: call tools directly. Change notes afterwards with normal tools.`;
 
+/** The same section for a subagent, which has no MCP tools and changes nothing. */
+export const CHILD_SCRIPTS_PROMPT_SECTION = `Scripts: run_script (JavaScript, read-only) is your calculator and data tool. Use it, not your head, for:
+- math on more than 5 numbers, dates, statistics
+- parse, filter, count, sort, group, dedupe, join, compare: notes, tables, CSV, JSON
+- more than 3 calls of your other tools
+Let the script read the data; first read one note at most, for its format. 1-2 lookups: call tools directly.`;
+
 export const RUN_SCRIPT_DESCRIPTION = `Run one read-only JavaScript program: calculate, process text and tables, loop over tools. Only its return value comes back.
 Declare each tool it calls in \`tools\` (others fail); call \`await tools.<name>(args)\`, MCP names too.
 A call returns { text, data? } (text has headers and is cut); take values from data:
 read { content, totalLines, tags? (Obsidian's, no #) }
 vault_inspect list { paths, folders } (not recursive); search { paths, matches: [{ path, line, text, zone?: "frontmatter" | "code block" }] }; local_graph { inbound, outbound, unresolved, indexing? }; properties { properties } (frontmatter, parsed)
 current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if sent
+import_document { artifactId }; artifact read { content, nextOffset }, search { matches: [{ offset, snippet }] }
 truncated, hidden, skipped or indexing = incomplete: read on or say so.
 No imports, network, Intl, or memory between runs. Dates: use UTC.
 Limits: ${MAX_HOST_CALLS} calls, ${MAX_WEB_SEARCHES} web searches, ${MAX_FETCHES} fetches, ${TIMEOUT_MS / 1000} s. A failed call throws ("PrivatePath: ..."): catch to go on.
 One script for the whole task. Never paste tool output or path lists into it; get them inside it. Return short JSON: the answer, plus counts and sample lines that prove it.
-Example, most linked notes in Recipes/:
+Example, most linked notes:
 const found = await tools.vault_inspect({ action: "search", kind: "files", path: "Recipes", query: "*.md" });
 const rows = [];
 for (const path of found.data.paths) {

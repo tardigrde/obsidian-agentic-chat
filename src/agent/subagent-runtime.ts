@@ -12,6 +12,10 @@ import { childDestinationKey, profileChildContext, resolveChildModel, type Child
 import { DO_NOT_FOLLOW_UNTRUSTED_RULE, PRIVATE_PATHS_RULE, UNTRUSTED_TOOL_OUTPUT_RULE } from "./safety-rules";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { createVaultTools } from "../tools/vault-tools";
+import type { ScriptGate } from "../codemode/run-script-tool";
+import { CHILD_SCRIPTS_PROMPT_SECTION } from "../codemode/prompt";
+import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
+import { isExperimentOn } from "../experiments-availability";
 import { createSubagentTool, SubagentRegistry, type SubagentBackgroundHooks } from "../tools/subagent-tool";
 import { createWebTools } from "../tools/web-tools";
 import type { WebFetcher } from "../tools/web-fetch";
@@ -21,10 +25,11 @@ import type { WritePreviewStore } from "../tools/vault/shared";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { guardForChild } from "./loop-guard";
+import { createChildScriptTool, namespaceAfterToolCall, namespaceBeforeToolCall } from "./child-script-tool";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { CHILD_PROMPT_OPENING, type Subagent } from "./subagents";
-import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallContext } from "./tool-call-controller";
+import type { AgentToolCallController } from "./tool-call-controller";
 
 export interface SubagentRuntimeOptions {
   app: App;
@@ -46,6 +51,8 @@ export interface SubagentRuntimeOptions {
   webFetch: WebFetcher;
   artifactStore?: ToolArtifactStoreLike;
   toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
+  /** The gate for a child's scripts; absent = no child gets `run_script`. */
+  scriptGate?: () => ScriptGate;
   /** Live row updates and report delivery for background children (U5 #1). */
   background?: SubagentBackgroundHooks;
   /** Shared `write` preview snapshots (the parent's store; children precheck through the parent controller). */
@@ -72,6 +79,7 @@ export class AgentSubagentRuntime {
   private readonly webFetch: WebFetcher;
   private readonly artifactStore: ToolArtifactStoreLike | undefined;
   private readonly toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
+  private readonly scriptGate: (() => ScriptGate) | undefined;
   private readonly background: SubagentBackgroundHooks | undefined;
   private readonly writePreviews: WritePreviewStore | undefined;
   private childNamespaceCounter = 0;
@@ -93,6 +101,7 @@ export class AgentSubagentRuntime {
     this.webFetch = options.webFetch;
     this.artifactStore = options.artifactStore;
     this.toolCalls = options.toolCalls;
+    this.scriptGate = options.scriptGate;
     this.background = options.background;
     this.writePreviews = options.writePreviews;
   }
@@ -120,7 +129,7 @@ export class AgentSubagentRuntime {
     this.registry.abort(id);
   }
 
-  private buildChildTools(subagent: Subagent, settings: AgenticChatSettings): { tools: AgentTool[]; denied: string[] } {
+  private buildChildTools(subagent: Subagent, settings: AgenticChatSettings, namespace: string): { tools: AgentTool[]; denied: string[] } {
     // Strip tools the user explicitly denied before the child is created.
     // Allowed child calls still flow through the parent tool-call controller.
     // Read the private rules when each check runs, not when the child is built: a
@@ -129,7 +138,7 @@ export class AgentSubagentRuntime {
       isProtected: (path: string) => (this.getResources().ignoreMatcher as PrivateMatcher).isProtected?.(path) ?? false,
     });
     const artifactTool = createArtifactTool(this.artifactStore);
-    const candidates = filterChildTools(
+    const inRole = filterChildTools(
       [
         ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder, this.writePreviews),
         ...createWebTools(settings.web, this.webFetch, this.artifactStore),
@@ -137,14 +146,28 @@ export class AgentSubagentRuntime {
       ],
       subagent.toolAllowlist ?? [],
     );
+    const script = this.childScriptTool(subagent, settings, namespace, inRole, isPrivate);
+    const candidates = script ? [...inRole, script] : inRole;
     const denied = candidates.filter((tool) => isToolDenied(tool.name, this.getMode(), settings)).map((tool) => tool.name);
     return { tools: candidates.filter((tool) => !denied.includes(tool.name)), denied };
+  }
+
+  /** `run_script` for a role that names it, while the Scripts experiment is on. */
+  private childScriptTool(subagent: Subagent, settings: AgenticChatSettings, namespace: string, tools: AgentTool[], isPrivate: PrivateMatcher): AgentTool | undefined {
+    if (!this.scriptGate || !subagent.toolAllowlist.includes(RUN_SCRIPT_TOOL_NAME) || !isExperimentOn(settings, "codemode")) return undefined;
+    return createChildScriptTool({
+      gate: this.scriptGate,
+      tools: tools.filter((tool) => !isToolDenied(tool.name, this.getMode(), settings)),
+      // A script's reads must not mark the child's read memo.
+      scriptTools: createVaultTools(this.app, isPrivate, undefined, settings.plugins.folder).filter((tool) => tool.name === "read"),
+      namespace,
+    });
   }
 
   createChildAgent(subagent: Subagent, selection?: ResolvedChildModel): Agent {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
-    const { tools, denied } = this.buildChildTools(subagent, settings);
+    const { tools, denied } = this.buildChildTools(subagent, settings, childNamespace);
     const initialConfig = selection?.config ?? this.activeModelContext().modelConfig;
     const initialDestination = childDestinationKey(initialConfig);
     const turn = this.childTurnModel(selection);
@@ -153,7 +176,7 @@ export class AgentSubagentRuntime {
       initialState: {
         // The role prompt may name a tool the settings hide; the notice says which are off.
         systemPrompt: childSystemPrompt(
-          subagent.systemPrompt,
+          tools.some((tool) => tool.name === RUN_SCRIPT_TOOL_NAME) ? `${subagent.systemPrompt}\n\n${CHILD_SCRIPTS_PROMPT_SECTION}` : subagent.systemPrompt,
           this.getResources().instructionsOverlay,
           unavailableToolsNotice(settings, denied),
         ),
@@ -179,7 +202,7 @@ export class AgentSubagentRuntime {
     const prompt = child.prompt.bind(child);
     let firstPrompt = true;
     child.prompt = (async (input: string, images?: ImageContent[]) => {
-      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
+      child.state.tools = this.buildChildTools(subagent, this.getSettings(), childNamespace).tools;
       // A continued child follows the parent turn's model within the same provider/server,
       // and a named profile stays on its own server: retained child history must not move across destinations.
       const nextSelection = firstPrompt ? selection : this.onPinnedProfile(selection);
@@ -275,20 +298,4 @@ export function filterChildTools(tools: AgentTool[], allowlist: string[]): Agent
     allowed = tools.filter((tool) => !MUTATING_TOOLS.has(tool.name));
   }
   return allowed;
-}
-
-function namespaceBeforeToolCall(context: BeforeToolCallContext, namespace: string): BeforeToolCallContext {
-  return {
-    ...context,
-    originToolCallId: context.originToolCallId ?? context.toolCall.id,
-    toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) },
-  };
-}
-
-function namespaceAfterToolCall(context: AfterToolCallContext, namespace: string): AfterToolCallContext {
-  return { ...context, toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) } };
-}
-
-function namespacedToolCallId(namespace: string, id: string): string {
-  return `${namespace}:${id}`;
 }

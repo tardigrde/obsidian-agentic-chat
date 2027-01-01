@@ -7,35 +7,9 @@ import { DECLINED_REASON, isDeniedOrStoppedResult } from "../../../src/agent/den
 import type { ToolApprovalRequest, ToolGateDecision } from "../../../src/agent/tool-call-controller";
 import { MAX_DECLARED_TOOLS, MAX_HOST_CALLS, MAX_REFUSED_CALLS, MAX_RESULT_CHARS, MAX_SOURCE_CHARS, MAX_SUMMARY_CHARS } from "../../../src/codemode/limits";
 import { createRunScriptTool, type RunScriptDetails, type ScriptGate } from "../../../src/codemode/run-script-tool";
-import type { ScriptRunOutcome, ScriptRunRequest } from "../../../src/codemode/script-runner";
-import { runProgram } from "../../../src/codemode/worker/engine";
+import type { ScriptRunOutcome } from "../../../src/codemode/script-runner";
 import { unwrapToolOutput } from "../../../src/tools/tool-output-wrapper";
-
-/** The real engine in this process: the worker and its watchdog have their own tests. Like the runner, an abort ends the run at once. */
-async function inProcess(request: ScriptRunRequest): Promise<ScriptRunOutcome> {
-  const signal = request.signal ?? new AbortController().signal;
-  const aborted = new Promise<ScriptRunOutcome>((resolve) => signal.addEventListener("abort", () => resolve({ status: "stopped", durationMs: 1 }), { once: true }));
-  return await Promise.race([aborted, engineRun(request, signal)]);
-}
-
-async function engineRun(request: ScriptRunRequest, signal: AbortSignal): Promise<ScriptRunOutcome> {
-  const result = await runProgram({
-    source: request.source,
-    toolNames: request.toolNames,
-    limits: { timeoutMs: 5_000, maxOutputBytes: 64_000 },
-    signal,
-    hostCall: async (tool, args) => {
-      // A terminated worker makes no more calls.
-      if (signal.aborted) return await new Promise<never>(() => undefined);
-      const reply = await request.hostCall(tool, args, signal);
-      if (!reply.ok) throw new Error(reply.error);
-      return reply.value;
-    },
-  });
-  return result.ok
-    ? { status: "ok", value: result.value, ...(result.truncated ? { truncated: true } : {}), durationMs: 1 }
-    : { status: "script-error", error: { kind: result.kind, message: result.message }, durationMs: 1 };
-}
+import { inProcess } from "../../support/script-in-process";
 
 function tool(name: string, run: (args: Record<string, unknown>) => string = () => `${name} ok`): AgentTool {
   return {

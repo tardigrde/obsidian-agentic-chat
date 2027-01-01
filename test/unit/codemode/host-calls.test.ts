@@ -7,7 +7,7 @@ import { setPerToolApproval } from "../../../src/agent/approval";
 import { AgentToolCallController, type ScriptCallGateDecision } from "../../../src/agent/tool-call-controller";
 import type { AgentMode } from "../../../src/agent/modes";
 import { HostCalls, type ScriptCallGate } from "../../../src/codemode/host-calls";
-import { MAX_FETCHES, MAX_HOST_CALLS, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "../../../src/codemode/limits";
+import { MAX_FETCHES, MAX_HOST_CALLS, MAX_IMPORTS, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "../../../src/codemode/limits";
 import { withScriptData } from "../../../src/tools/result";
 import { wrapToolOutput } from "../../../src/tools/tool-output-wrapper";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
@@ -167,6 +167,10 @@ describe("script host calls", () => {
     const fetches = hostCalls(tools, grant(["fetch_url"]), recordingGate([]));
     for (let index = 0; index < MAX_FETCHES; index += 1) expect((await fetches.call("fetch_url", { url: `https://a.example/${index}` }, signal)).ok).toBe(true);
     expect(await fetches.call("fetch_url", { url: "https://a.example/more" }, signal)).toMatchObject({ ok: false, error: expect.stringMatching(/^TooManyFetches: /) });
+
+    const imports = hostCalls([fakeTool("import_document", executed)], grant(["import_document"]), recordingGate([]));
+    for (let index = 0; index < MAX_IMPORTS; index += 1) expect((await imports.call("import_document", { path: `${index}.pdf` }, signal)).ok).toBe(true);
+    expect(await imports.call("import_document", { path: "more.pdf" }, signal)).toMatchObject({ ok: false, error: expect.stringMatching(/^TooManyImports: /) });
 
     const reads = hostCalls(tools, grant(["read"]), recordingGate([]));
     for (let index = 0; index < MAX_HOST_CALLS; index += 1) await reads.call("read", { path: `N${index}.md` }, signal);

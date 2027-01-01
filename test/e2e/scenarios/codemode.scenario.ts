@@ -4,7 +4,8 @@ import { addServerInSettings, removeStubPackage } from "../support/mcp-scenario"
 import { startMcpStub, stopMcpStub } from "../support/mcp-stub";
 import type { Scenario } from "../support/scenario";
 import { expectUserSees } from "../support/visible";
-import { text, tool } from "../../support/fake-gateway";
+import { onlyWhen, text, tool, type GatewayTurn } from "../../support/fake-gateway";
+import { bodyText, reported, type Body } from "../support/delegate";
 
 /** Scripts (the codemode experiment): one run in the real worker, one card at most, read-only. */
 
@@ -378,5 +379,111 @@ export const yoloAskRow: Scenario = {
     vault: {},
     session: { toolResults: { call_c12: { isError: true } }, absent: ["tags x=2"] },
     wire: { requests: 2, bodyAbsent: ["tags x=2"] },
+  },
+};
+
+/** One explorer that runs one script, then reports. The turns are matched by what a request holds: only the parent's hold the prompt. */
+function explorerScript(options: { prompt: string; parentCall: string; childCall: string; source: string; report: string; final: string }): GatewayTurn[] {
+  const parent = (body: Body): boolean => bodyText(body).includes(options.prompt);
+  const holds = (body: Body, id: string): boolean => bodyText(body).includes(`"tool_call_id":"${id}"`);
+  return [
+    onlyWhen((body) => parent(body) && !holds(body, options.parentCall), tool("subagent", { agent: "explorer", task: "Count the tags" }, { id: options.parentCall })),
+    onlyWhen((body) => !parent(body) && !holds(body, options.childCall), tool("run_script", { summary: "Count notes per tag", tools: ["vault_inspect"], source: options.source }, { id: options.childCall })),
+    onlyWhen((body) => !parent(body) && holds(body, options.childCall), text(options.report)),
+    onlyWhen((body) => parent(body) && holds(body, options.parentCall) && !reported(body, options.parentCall), text("The explorer is on its way.")),
+    onlyWhen((body) => parent(body) && reported(body, options.parentCall), text(options.final)),
+  ];
+}
+
+const CHILD_PROMPT = "let the explorer count the tags";
+export const childScript: Scenario = {
+  id: "CODE-child-script",
+  claims: ["SUB-4"],
+  settings: ON,
+  vault: NOTES,
+  turns: explorerScript({ prompt: CHILD_PROMPT, parentCall: "call_c20", childCall: "call_c21", source: TAG_COUNT, report: "CHILD-REPORT-8102: two notes per tag.", final: "The explorer counted two per tag." }),
+  act: async () => {
+    await sendPrompt(CHILD_PROMPT);
+    await waitForTranscript("The explorer counted two per tag.", 40_000);
+    expect(await $('[data-ac="approval"]').isExisting()).toBe(false);
+  },
+  expect: {
+    sees: ["The explorer counted two per tag."],
+    vault: {},
+    wire: {
+      requests: 5,
+      // The script of the child really ran: its result is in the child's next request.
+      custom: (requests) => {
+        const child = requests.map((request) => bodyText(request.body)).filter((body) => !body.includes(CHILD_PROMPT));
+        return child.some((body) => body.includes("tags x=2,y=2")) ? [] : ["wire: no child request holds the result of its script"];
+      },
+    },
+  },
+};
+
+const CHILD_STOP_PROMPT = "let the explorer run the slow script";
+export const childScriptStops: Scenario = {
+  id: "CODE-child-script-stop",
+  claims: ["SUB-2"],
+  settings: ON,
+  vault: {},
+  turns: explorerScript({ prompt: CHILD_STOP_PROMPT, parentCall: "call_c22", childCall: "call_c23", source: 'return /(a+)+$/.test("a".repeat(34) + "b");', report: "never sent", final: "never sent either" }),
+  act: async (gateway) => {
+    await sendPrompt(CHILD_STOP_PROMPT);
+    await waitForTranscript("The explorer is on its way.", 30_000);
+    await waitForIdle();
+    await gateway.waitForRequests(3);
+    // The program hangs in its worker: only ending the worker ends the script.
+    await browser.waitUntil(async () => await browser.execute(() => (document.querySelector('[data-ac="subagent-log"]')?.textContent ?? "").includes("Count notes per tag")), { timeout: 15_000, timeoutMsg: "the row never showed the script of the child" });
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-stop"]')?.click());
+    await browser.waitUntil(async () => /1 stopped/.test(await $('[data-ac="activity-head"]').getText()), { timeout: 15_000, timeoutMsg: "the child with a stuck script did not stop" });
+  },
+  expect: { notSees: ["never sent"], vault: {}, wire: { requests: 3 } },
+};
+
+/** A one-page PDF with one line of text. */
+const pdf = (line: string): string => {
+  const stream = `BT /F1 12 Tf 20 100 Td (${line}) Tj ET`;
+  return [
+    "%PDF-1.4",
+    "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+    "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj",
+    `4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj`,
+    "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj",
+    "trailer<</Root 1 0 R/Size 6>>",
+    "%%EOF",
+  ].join("\n");
+};
+
+export const documentScript: Scenario = {
+  id: "CODE-document-script",
+  claims: [],
+  settings: ON,
+  vault: { "Codemode/Bills/May.pdf": pdf("Total due: 120 EUR"), "Codemode/Bills/June.pdf": pdf("Total due: 75 EUR") },
+  turns: [
+    tool("search_tools", { query: "import document" }, { id: "call_c24" }),
+    tool("run_script", {
+      summary: "Add up the bills",
+      tools: ["import_document", "artifact"],
+      source: `let total = 0;
+for (const path of ["Codemode/Bills/May.pdf", "Codemode/Bills/June.pdf"]) {
+  const { artifactId } = await tools.import_document(path);
+  const page = await tools.artifact({ action: "read", id: artifactId });
+  total += Number(/Total due: (\\d+)/.exec(page.content)[1]);
+}
+return "sum " + total;`,
+    }, { id: "call_c25" }),
+    text("The bills are 195 EUR."),
+  ],
+  act: async () => {
+    await sendPrompt("add up the bills");
+    await waitForTranscript("The bills are 195 EUR.", 40_000);
+  },
+  expect: {
+    sees: ["The bills are 195 EUR."],
+    vault: {},
+    session: { toolResults: { call_c25: { isError: false } }, contains: ["sum 195"] },
+    wire: { requests: 3, bodyContains: [{ request: 2, text: "sum 195" }] },
   },
 };

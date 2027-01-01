@@ -28,8 +28,8 @@
     "claim": "NONE",
     "bug": "write is in the script tool set, so a script can change the vault (I-1).",
     "path": "src/codemode/scriptable-tools.ts",
-    "old": "new Set([...SCRIPT_VAULT_TOOLS, \"current_time\", \"web_search\", \"fetch_url\"]);",
-    "new": "new Set([...SCRIPT_VAULT_TOOLS, \"current_time\", \"web_search\", \"fetch_url\", \"write\"]);"
+    "old": "\"fetch_url\", \"artifact\", \"import_document\"]);",
+    "new": "\"fetch_url\", \"artifact\", \"import_document\", \"write\"]);"
   },
   {
     "id": "CODE-s5-worker-not-terminated",
@@ -215,5 +215,30 @@
     "path": "src/codemode/worker/worker-main.ts",
     "old": "  standInForFloat16Array(self);\n",
     "new": ""
+  },
+  {
+    "id": "CODE-r18-value-beside-data-is-undefined",
+    "claim": "NONE",
+    "fix": "#891",
+    "bug": "A program that reads r.content in place of r.data.content gets undefined without an error, and goes on with an empty note.",
+    "path": "src/codemode/worker/engine.ts",
+    "old": "return withDataFields(await run.hostCall(name, callArgs));",
+    "new": "return await run.hostCall(name, callArgs);"
+  },
+  {
+    "id": "CODE-s7-child-script-calls-look-like-the-parents",
+    "claim": "NONE",
+    "bug": "The calls of a subagent's script carry no child id, so a Stop of the main agent's turn blocks them.",
+    "path": "src/agent/child-script-tool.ts",
+    "old": "gateScriptCall(namespaceBeforeToolCall(context, options.namespace), grant, signal)",
+    "new": "gateScriptCall(context, grant, signal)"
+  },
+  {
+    "id": "CODE-s8-child-script-shows-a-card",
+    "claim": "SUB-3",
+    "bug": "A subagent's script with a tool that asks shows an approval card.",
+    "path": "src/agent/child-script-tool.ts",
+    "old": "confirmScriptRun: async () => ({ block: true, reason: CANNOT_ASK_REASON }),",
+    "new": "confirmScriptRun: (request, grants, signal) => options.gate().confirmScriptRun(request, grants, signal),"
   }
 ]
