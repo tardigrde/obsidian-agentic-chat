@@ -8,8 +8,6 @@ import type { AfterToolCallContext, BeforeToolCallContext } from "./tool-call-co
  * that asks refuses the run, as it refuses the child's direct call.
  */
 
-const CANNOT_ASK_REASON = "A subagent cannot ask the user to approve a script. Do the task without the tools that ask, or report that approval is needed.";
-
 export interface ChildScriptToolOptions {
   gate: () => ScriptGate;
   /** The child's other tools. */
@@ -24,7 +22,9 @@ export interface ChildScriptToolOptions {
 export function createChildScriptTool(options: ChildScriptToolOptions): AgentTool {
   const gate: ScriptGate = {
     declaredToolDecision: (name, tool) => options.gate().declaredToolDecision(name, tool),
-    confirmScriptRun: async () => ({ block: true, reason: CANNOT_ASK_REASON }),
+    // The child's id makes the controller refuse the run in place of a card.
+    confirmScriptRun: (request, grants, signal) =>
+      options.gate().confirmScriptRun({ ...request, toolCallId: namespacedToolCallId(options.namespace, request.toolCallId) }, grants, signal),
     gateScriptCall: (context, grant, signal) => options.gate().gateScriptCall(namespaceBeforeToolCall(context, options.namespace), grant, signal),
     afterToolCall: (context) => options.gate().afterToolCall(namespaceAfterToolCall(context, options.namespace)),
   };

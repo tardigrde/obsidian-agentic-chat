@@ -339,7 +339,7 @@ export class AgentConversation {
  * The parent always gets a non-empty prompt (`buildSystemPrompt` falls back to
  * `DEFAULT_SYSTEM_PROMPT`), so pi always seeds a leading system message.
  */
-function replaceSystemPrompt(agent: Agent, systemPrompt: string): void {
+export function replaceSystemPrompt(agent: Agent, systemPrompt: string): void {
   const messages = agent.state.messages;
   const first = messages[0];
   if (!first || first.role !== "system" || first.content === systemPrompt) return;

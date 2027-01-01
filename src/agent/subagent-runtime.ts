@@ -26,6 +26,7 @@ import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { guardForChild } from "./loop-guard";
 import { createChildScriptTool, namespaceAfterToolCall, namespaceBeforeToolCall } from "./child-script-tool";
+import { replaceSystemPrompt } from "./conversation";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { CHILD_PROMPT_OPENING, type Subagent } from "./subagents";
@@ -164,6 +165,16 @@ export class AgentSubagentRuntime {
     });
   }
 
+  private childPrompt(subagent: Subagent, settings: AgenticChatSettings, tools: readonly AgentTool[], denied: string[]): string {
+    const scripts = tools.some((tool) => tool.name === RUN_SCRIPT_TOOL_NAME);
+    return childSystemPrompt(
+      scripts ? `${subagent.systemPrompt}\n\n${CHILD_SCRIPTS_PROMPT_SECTION}` : subagent.systemPrompt,
+      this.getResources().instructionsOverlay,
+      // The role prompt may name a tool the settings hide; the notice says which are off.
+      unavailableToolsNotice(settings, denied),
+    );
+  }
+
   createChildAgent(subagent: Subagent, selection?: ResolvedChildModel): Agent {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
@@ -174,12 +185,7 @@ export class AgentSubagentRuntime {
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
-        // The role prompt may name a tool the settings hide; the notice says which are off.
-        systemPrompt: childSystemPrompt(
-          tools.some((tool) => tool.name === RUN_SCRIPT_TOOL_NAME) ? `${subagent.systemPrompt}\n\n${CHILD_SCRIPTS_PROMPT_SECTION}` : subagent.systemPrompt,
-          this.getResources().instructionsOverlay,
-          unavailableToolsNotice(settings, denied),
-        ),
+        systemPrompt: this.childPrompt(subagent, settings, tools, denied),
         model: turn.model,
         thinkingLevel: turn.level,
         tools,
@@ -198,11 +204,14 @@ export class AgentSubagentRuntime {
       if (event.type === "agent_start") guardForChild(child).reset();
     });
     // Settings can change while a finished child waits to continue: rebuild its
-    // tools from the current settings before each run, as the parent does.
+    // tools and its prompt from the current settings before each run, as the parent does.
     const prompt = child.prompt.bind(child);
     let firstPrompt = true;
     child.prompt = (async (input: string, images?: ImageContent[]) => {
-      child.state.tools = this.buildChildTools(subagent, this.getSettings(), childNamespace).tools;
+      const now = this.getSettings();
+      const rebuilt = this.buildChildTools(subagent, now, childNamespace);
+      child.state.tools = rebuilt.tools;
+      replaceSystemPrompt(child, this.childPrompt(subagent, now, rebuilt.tools, rebuilt.denied));
       // A continued child follows the parent turn's model within the same provider/server,
       // and a named profile stays on its own server: retained child history must not move across destinations.
       const nextSelection = firstPrompt ? selection : this.onPinnedProfile(selection);

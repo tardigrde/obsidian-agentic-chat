@@ -340,6 +340,17 @@ describe("AgentSubagentRuntime", () => {
     expect(child(denied)).toMatchObject({ has: false, prompt: expect.stringContaining("settings deny run_script") });
   });
 
+  it("a continued child loses the Scripts text together with the tool", async () => {
+    const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read"] };
+    const current = settings({ experiments: { codemode: true } });
+    const child = makeRuntime({ settings: current, subagents: [role], scriptGate: () => ALLOW_ALL }).createChildAgent(role);
+    await child.prompt("first");
+    current.experiments = {};
+    await child.prompt("continue");
+    expect(child.state.tools.some((tool) => tool.name === "run_script")).toBe(false);
+    expect(child.state.systemPrompt).not.toContain("Scripts: run_script");
+  });
+
   it("a child's script cannot name a tool that changes the vault, in YOLO too", async () => {
     const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read", "write"] };
     const runtime = makeRuntime({ settings: settings({ experiments: { codemode: true } }), subagents: [role], scriptGate: () => ALLOW_ALL });

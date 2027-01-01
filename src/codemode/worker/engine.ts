@@ -63,10 +63,12 @@ function withDataFields(reply: unknown): unknown {
 function withoutDataFields(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutDataFields);
   if (!isPlainObject(value)) return value;
-  const { text, data, ...rest } = value;
-  const fields = Object.entries(rest);
-  if (typeof text === "string" && isPlainObject(data) && fields.every(([key, field]) => JSON.stringify(field) === JSON.stringify(data[key]))) return { text, data };
-  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, withoutDataFields(field)]));
+  const { text, data } = value;
+  const entries = Object.entries(value);
+  const own = typeof text === "string" && isPlainObject(data)
+    ? entries.filter(([key, field]) => key === "text" || key === "data" || !(key in data) || JSON.stringify(field) !== JSON.stringify(data[key]))
+    : entries;
+  return Object.fromEntries(own.map(([key, field]) => [key, withoutDataFields(field)]));
 }
 
 function toolFunction(run: EngineRun, name: string): Host.Fn {

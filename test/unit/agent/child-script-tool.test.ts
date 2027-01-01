@@ -62,7 +62,7 @@ describe("the script of a subagent", () => {
   });
 
   it.each(["read", "run_script"])("refuses the run without a card when the %s row asks, and says why", async (asks) => {
-    const { run, cards, ids } = setup({ asks });
+    const { run, cards, ids, audits } = setup({ asks });
 
     const result = await run();
 
@@ -70,6 +70,7 @@ describe("the script of a subagent", () => {
     expect(result.text).toContain("A subagent cannot ask the user to approve a script.");
     expect(cards).toEqual([]);
     expect(ids).toEqual([]);
+    expect(audits).toMatchObject([{ decision: "denied", toolCallId: "subagent:3:call-1", toolName: "run_script", reason: expect.stringContaining("A subagent cannot ask") }]);
   });
 
   it("keeps running after the user stops the main agent's turn", async () => {

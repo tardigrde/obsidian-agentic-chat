@@ -237,8 +237,8 @@
     "id": "CODE-s8-child-script-shows-a-card",
     "claim": "SUB-3",
     "bug": "A subagent's script with a tool that asks shows an approval card.",
-    "path": "src/agent/child-script-tool.ts",
-    "old": "confirmScriptRun: async () => ({ block: true, reason: CANNOT_ASK_REASON }),",
-    "new": "confirmScriptRun: (request, grants, signal) => options.gate().confirmScriptRun(request, grants, signal),"
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "if (isSubagentToolCall(request.toolCallId)) {",
+    "new": "if (false) {"
   }
 ]

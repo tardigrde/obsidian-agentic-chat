@@ -64,6 +64,12 @@ describe("engine", () => {
     expect(await result).toEqual({ ok: true, value: { all: [reply], mine: { text: "t", data: {}, count: 1 } } });
   });
 
+  it("sends the values once when the program added a field to a tool result", async () => {
+    const reply = { text: "the text", data: { content: "body", tags: ["x"] } };
+    const { result } = run(`const r = await tools.read({ path: "a.md" }); return { ...r, lines: 3, tags: ["mine"] }`, { hostCall: async () => reply });
+    expect(await result).toEqual({ ok: true, value: { ...reply, lines: 3, tags: ["mine"] } });
+  });
+
   it("takes a lone string as the main argument, only for a tool that has one", async () => {
     const lone = run(`await tools.read("a.md"); await tools.web_search("herons"); return "ok"`, { toolNames: ["read", "web_search"] });
     expect(await lone.result).toEqual({ ok: true, value: "ok" });
