@@ -205,24 +205,23 @@ describe("a script that changes notes", () => {
   });
 
   it("stops before a move whose note was replaced while the script made its other changes", async () => {
-    let chat: Awaited<ReturnType<typeof setup>> | undefined;
-    chat = await setup({ files: notes(2), onChange: () => {
-      const moved = chat!.vault.getFiles().find((file) => file.path === "N02.md")!;
-      void chat!.vault.rename(moved, "Kept.md").then(() => chat!.vault.create("N02.md", "another note"));
-    } });
+    const running: { chat?: Awaited<ReturnType<typeof setup>> } = {};
+    const chat = (running.chat = await setup({ files: notes(2), onChange: () => {
+      const moved = running.chat!.vault.getFiles().find((file) => file.path === "N02.md")!;
+      void running.chat!.vault.rename(moved, "Kept.md").then(() => running.chat!.vault.create("N02.md", "another note"));
+    } }));
     const result = await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.rename({ path: "N02.md", newPath: "Done.md" })`);
     expect(result.changes).toMatchObject({ planned: 2, made: 1 });
     expect(chat.contents()).toEqual({ "N01.md": "new 1", "N02.md": "another note", "Kept.md": "text 2" });
   });
 
   it("keeps its changes as single undos when another change came in between", async () => {
-    let chat: Awaited<ReturnType<typeof setup>> | undefined;
-    const direct = { toolCall: { id: "subagent:1:x", name: "write" }, args: { path: "N01.md", content: "from a subagent" } };
+    const running: { chat?: Awaited<ReturnType<typeof setup>> } = {};
     const other = { kind: "content" as const, path: "N01.md", before: "new 1" };
-    chat = await setup({ files: notes(2), mode: "yolo", onChange: (count) => {
+    const chat = (running.chat = await setup({ files: notes(2), mode: "yolo", onChange: (count) => {
       if (count !== 2) return;
-      (chat!.controller as unknown as { undoStack: unknown[] }).undoStack.push({ ...direct, toolCallId: direct.toolCall.id, toolName: "write", entries: [other] });
-    } });
+      (running.chat!.controller as unknown as { undoStack: unknown[] }).undoStack.push({ toolCallId: "subagent:1:x", toolName: "write", entries: [other] });
+    } }));
     await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.edit({ path: "N02.md", edits: [{ oldText: "text", newText: "new" }] })`);
     await chat.controller.undoLastChange();
     await chat.controller.undoLastChange();
