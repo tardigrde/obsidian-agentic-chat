@@ -13,6 +13,8 @@ export interface ChangeReport {
   answers: Array<{ change: PlannedChange; text: string }>;
   /** The user pressed Stop. */
   stopped: boolean;
+  /** One /undo takes back all note changes. */
+  oneUndo: boolean;
 }
 
 export interface MakeChangesOptions {
@@ -32,7 +34,7 @@ export interface MakeChangesOptions {
  * note changes that were made are one undo, also after a Stop.
  */
 export async function makeChanges(options: MakeChangesOptions): Promise<ChangeReport> {
-  const report: ChangeReport = { made: [], failed: [], notMade: [], answers: [], stopped: false };
+  const report: ChangeReport = { made: [], failed: [], notMade: [], answers: [], stopped: false, oneUndo: true };
   const waiting = [...options.changes];
   // The card can be open for a long time: look at every file before the first change.
   for (const change of waiting) {
@@ -43,7 +45,7 @@ export async function makeChanges(options: MakeChangesOptions): Promise<ChangeRe
   const failed = new Set(report.failed.map((failure) => failure.change));
   report.notMade = waiting.filter((change) => !failed.has(change));
   options.changeGate.drop([...failed, ...report.notMade]);
-  options.changeGate.group(options.toolCallId);
+  report.oneUndo = options.changeGate.group(options.toolCallId);
   return report;
 }
 
@@ -108,7 +110,7 @@ export function changeReportText(report: ChangeReport): string {
   const total = report.made.length + report.failed.length + report.notMade.length;
   if (report.made.length === total) {
     const subject = total === 1 ? "The change was" : `All ${total} changes were`;
-    return `${subject} made: ${countsText(report.made)}. ${undoText(report.made)}`;
+    return `${subject} made: ${countsText(report.made)}. ${undoText(report)}`;
   }
   const lines = [`${report.made.length} of ${total} changes made${report.stopped ? ", then the user pressed Stop" : ""}.`];
   for (const { change, reason } of report.failed.slice(0, MAX_LISTED)) lines.push(`Failed: ${change.tool} ${changeTarget(change)}: ${reason}`);
@@ -117,9 +119,10 @@ export function changeReportText(report: ChangeReport): string {
   return lines.join("\n");
 }
 
-function undoText(made: readonly PlannedChange[]): string {
+function undoText({ made, oneUndo }: ChangeReport): string {
   const calls = made.filter((change) => change.outside !== undefined).length;
   if (calls > 0 && calls === made.length) return "/undo cannot take this back.";
+  if (!oneUndo) return `Another change came in between, so each /undo takes back one change${calls > 0 ? ", never an MCP call" : ""}.`;
   if (calls > 0) return `One /undo takes back the other changes, not the MCP ${calls === 1 ? "call" : "calls"}.`;
   return `One /undo takes ${made.length === 1 ? "it" : "them all"} back.`;
 }

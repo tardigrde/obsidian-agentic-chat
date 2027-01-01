@@ -12,6 +12,8 @@ export interface ScriptToolRow {
   warn: boolean;
   /** Why the card does not ask for it: settings or a chat grant allow it already. */
   allowedBy?: "settings" | "chat";
+  /** Its calls get their own card after the script, so "Allow in this chat" on this card does not cover it. */
+  later?: true;
 }
 
 export interface ScriptApprovalPreview {
@@ -54,7 +56,8 @@ export function sendsNotesLine(tools: readonly ScriptToolRow[]): string | null {
 
 export function scriptToolRow(facts: ScriptToolFacts): ScriptToolRow {
   const { note, warn } = riskNote(facts);
-  return { name: facts.name, label: facts.label, note, warn, ...(facts.allowedBy ? { allowedBy: facts.allowedBy } : {}) };
+  const later = isChangeTool(facts.name) || facts.mcp?.changes === true;
+  return { name: facts.name, label: facts.label, note, warn, ...(facts.allowedBy ? { allowedBy: facts.allowedBy } : {}), ...(later ? { later } : {}) };
 }
 
 export function allowedNote(allowedBy: "settings" | "chat"): string {

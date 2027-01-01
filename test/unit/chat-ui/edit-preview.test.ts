@@ -12,6 +12,11 @@ describe("buildEditPreview", () => {
     expect(preview).toMatchObject({ kind: "diff", before: "old", after: "new", isNew: false });
   });
 
+  it("keeps the Windows line ends of the note, as the write does, so only changed lines differ", () => {
+    const preview = buildEditPreview("write", { path: "n.md", content: "a\nB\n" }, "a\r\nb\r\n");
+    expect(preview).toMatchObject({ kind: "diff", after: "a\r\nB\r\n" });
+  });
+
   it("applies edits to produce the after content", () => {
     const preview = buildEditPreview("edit", { path: "n.md", edits: [{ oldText: "a", newText: "A" }] }, "a b");
     expect(preview).toMatchObject({ kind: "diff", before: "a b", after: "A b" });

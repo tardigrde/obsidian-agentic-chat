@@ -1377,7 +1377,10 @@ body.is-mobile,
   color: var(--ac-status-needs-you);
 }
 
+/* Later lines of a value stand further in, so they do not look like the next value. */
 .agentic-chat-script-value {
+  padding-inline-start: var(--ac-space-4);
+  text-indent: calc(-1 * var(--ac-space-4));
   white-space: pre-wrap;
 }
 

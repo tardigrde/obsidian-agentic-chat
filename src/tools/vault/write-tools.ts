@@ -2,7 +2,7 @@ import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { binaryKindByExtension, binaryWriteError, looksBinary } from "../../vault/binary-file";
-import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from "../../vault/edit";
+import { applyExactEditsPartial, editFailureKind, withLineEndsOf, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
 import { throwIfAborted } from "../../utils/async";
@@ -146,12 +146,6 @@ export function createWriteTool(
       });
     },
   };
-}
-
-/** A note with Windows line ends keeps them: the model reads plain lines, so its text has only "\n". */
-function withLineEndsOf(before: string, content: string): string {
-  const windows = before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before);
-  return windows && !content.includes("\r") ? content.replaceAll("\n", "\r\n") : content;
 }
 
 export function createEditTool(

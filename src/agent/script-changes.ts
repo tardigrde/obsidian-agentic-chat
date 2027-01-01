@@ -56,13 +56,15 @@ export class ScriptChanges implements ScriptChangeGate {
   }
 
   /** Not when another change came in between: one undo would then take the changes back in the wrong order. */
-  group(toolCallId: string): void {
+  group(toolCallId: string): boolean {
     const stack = this.options.undoStack();
     const prefix = `${RUN_SCRIPT_TOOL_NAME}:${toolCallId}:`;
     const own = stack.filter((item): item is FileCheckpoint => typeof item !== "string" && item.toolCallId.startsWith(prefix));
-    if (own.length < 2 || stack.indexOf(own[0]) !== stack.length - own.length) return;
+    if (own.length > 0 && stack.indexOf(own[0]) !== stack.length - own.length) return false;
+    if (own.length < 2) return true;
     const grouped = createFileCheckpoint({ toolCallId, toolName: RUN_SCRIPT_TOOL_NAME, entries: own.flatMap((item) => item.entries) });
     stack.splice(stack.length - own.length, own.length, grouped);
+    return true;
   }
 
   smallEditsAllowed(): boolean {

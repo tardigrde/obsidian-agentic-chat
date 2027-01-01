@@ -44,7 +44,8 @@ export function renderScriptChanges(body: HTMLElement, app: App, preview: Script
 function renderRow(row: HTMLElement, app: App, change: PlannedChange, renderDiff: (container: HTMLElement, diff: DiffPreview) => void): void {
   const { tool, args } = change;
   if (change.outside !== undefined) {
-    row.createSpan({ text: change.outside });
+    row.createSpan({ text: `${change.outside} ` });
+    row.createEl("code", { text: tool });
     for (const line of valueLines(args)) row.createEl("p", { cls: "agentic-chat-approval-note agentic-chat-script-value", text: line });
     return;
   }

@@ -112,8 +112,15 @@ export function changeTarget(change: Pick<PlannedChange, "args" | "outside">): s
 
 /** "title: Broken link" for each value; an empty one is named, so that it is not overlooked. */
 export function valueLines(values: object): string[] {
-  return Object.entries(values).map(([key, value]) => `${key}: ${typeof value === "string" ? value || "(empty)" : JSON.stringify(value)}`);
+  return Object.entries(values).map(([key, value]) => `${visible(key).replaceAll("\n", "\\n")}: ${visible(typeof value === "string" ? value || "(empty)" : JSON.stringify(value))}`);
 }
+
+/** Characters that show nothing or turn the text around, as their code: the user must see what is sent. Joined emoji keep theirs. */
+function visible(text: string): string {
+  return text.replaceAll("\r\n", "\n").replace(/[\p{Cc}\p{Cf}]/gu, (char) => (KEPT_CHARS.has(char) ? char : `\\u{${char.codePointAt(0)!.toString(16)}}`));
+}
+
+const KEPT_CHARS: ReadonlySet<string> = new Set(["\n", "\t", "\u{200C}", "\u{200D}"]);
 
 function orderOf(change: PlannedChange): number {
   return change.outside === undefined ? (CHANGE_ORDER.get(change.tool) ?? 0) : OUTSIDE_ORDER;

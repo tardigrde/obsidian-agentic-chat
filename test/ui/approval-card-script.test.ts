@@ -79,6 +79,11 @@ describe("script approval card", () => {
     expect($(".agentic-chat-approval-outcome")?.textContent).toBe("Allowed in this chat: mcp__tickets__list, mcp__tickets__update");
   });
 
+  it("does not say that the grant covers a tool whose calls get their own card", () => {
+    ask({ ...SCRIPT, tools: [...SCRIPT.tools, scriptToolRow({ name: "write", label: "Write" }), scriptToolRow({ name: "mcp__tickets__close", label: "Close", mcp: { serverName: "Tickets", readOnlyHint: false, changes: true } })] });
+    expect(button("Allow in this chat")?.getAttribute("title")).toContain("stop asking for mcp__tickets__list, mcp__tickets__update in this chat");
+  });
+
   it("names run_script too when its own row asks: the grant covers it", () => {
     ask({ ...SCRIPT, asksItself: true });
     expect(button("Allow in this chat")?.getAttribute("title")).toContain("mcp__tickets__list, mcp__tickets__update, run_script");

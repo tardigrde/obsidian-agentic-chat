@@ -278,8 +278,8 @@
     "claim": "CMD-24",
     "bug": "/undo after a script takes back only its last change.",
     "path": "src/agent/script-changes.ts",
-    "old": "if (own.length < 2 || ",
-    "new": "if (own.length > 0 || "
+    "old": "if (own.length < 2) return true;",
+    "new": "if (own.length > 0) return true;"
   },
   {
     "id": "CODE-c6-failed-program-keeps-changes",
@@ -304,8 +304,8 @@
     "fix": "#892 review",
     "bug": "The one undo of a script jumps over a change that another call made in between, so /undo loses the first text of that note.",
     "path": "src/agent/script-changes.ts",
-    "old": "|| stack.indexOf(own[0]) !== stack.length - own.length) return;",
-    "new": ") return;"
+    "old": "if (own.length > 0 && stack.indexOf(own[0]) !== stack.length - own.length) return false;",
+    "new": ""
   },
   {
     "id": "CODE-c9-group-undo-sticks",
@@ -365,5 +365,41 @@
     "path": "src/codemode/change-list.ts",
     "old": "if (use?.created) return",
     "new": "if (use?.created && use.movedTo) return"
+  },
+  {
+    "id": "CODE-c16-hidden-characters-on-the-card",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A value of an MCP call holds characters that turn the text around, and the card shows another text than the one that is sent.",
+    "path": "src/codemode/change-list.ts",
+    "old": "KEPT_CHARS.has(char) ? char",
+    "new": "char ? char"
+  },
+  {
+    "id": "CODE-c17-one-undo-promised-for-many",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The report says that one /undo takes all changes back, but another change came in between and each is its own undo.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "if (!oneUndo) return",
+    "new": "if (!oneUndo && made.length === 0) return"
+  },
+  {
+    "id": "CODE-c18-grant-names-a-later-tool",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "\"Allow in this chat\" on the card of a script says that it covers the change tools, but their changes ask again after the script.",
+    "path": "src/ui/approval-card-parts.ts",
+    "old": "!tool.allowedBy && !tool.later",
+    "new": "!tool.allowedBy"
+  },
+  {
+    "id": "CARD-windows-line-ends-all-changed",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The card shows every line of a note with Windows line ends as changed, so the real change is hard to find.",
+    "path": "src/agent/edit-preview.ts",
+    "old": "after: withLineEndsOf(currentContent ?? \"\", asString(raw.content)),",
+    "new": "after: asString(raw.content),"
   }
 ]

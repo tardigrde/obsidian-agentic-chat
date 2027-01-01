@@ -242,7 +242,8 @@ describe("a script that changes notes", () => {
       if (count !== 2) return;
       (running.chat!.controller as unknown as { undoStack: unknown[] }).undoStack.push({ toolCallId: "subagent:1:x", toolName: "write", entries: [other] });
     } }));
-    await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.edit({ path: "N02.md", edits: [{ oldText: "text", newText: "new" }] })`);
+    const { text } = await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.edit({ path: "N02.md", edits: [{ oldText: "text", newText: "new" }] })`);
+    expect(text).toContain("Another change came in between, so each /undo takes back one change.");
     await chat.controller.undoLastChange();
     await chat.controller.undoLastChange();
     await chat.controller.undoLastChange();

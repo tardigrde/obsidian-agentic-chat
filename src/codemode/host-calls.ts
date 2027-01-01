@@ -37,8 +37,8 @@ export interface ScriptChangeGate {
   changedSince(change: PlannedChange): Promise<string | null>;
   /** Forget what `check` recorded for changes that will not be made. */
   drop(changes: readonly PlannedChange[]): void;
-  /** One undo for all changes of this run. */
-  group(toolCallId: string): void;
+  /** One undo for all changes of this run; false when they stay single undos. */
+  group(toolCallId: string): boolean;
   /** "Allow small script edits in this chat" was chosen. */
   smallEditsAllowed(): boolean;
 }
