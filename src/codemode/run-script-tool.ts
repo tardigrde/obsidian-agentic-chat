@@ -117,7 +117,7 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
           error: { kind: "TooManyCalls", message: `the script kept calling after ${MAX_REFUSED_CALLS} refused calls, so it was ended.` },
         });
       }
-      const ended = { durationMs: outcome.durationMs, records: hostCalls.records, planned: hostCalls.changes.size };
+      const ended = { durationMs: outcome.durationMs, records: hostCalls.records, planned: hostCalls.changes.size, plannedMcp: hostCalls.changes.changes.some((change) => change.outside !== undefined) };
       if (outcome.status !== "ok") {
         noChanges();
         return finish(base, outcome.status, { ...ended, ...(outcome.error ? { error: outcome.error } : {}) });
@@ -295,6 +295,8 @@ interface Finish {
   records?: readonly HostCallRecord[];
   /** How many changes the program planned. */
   planned?: number;
+  /** One of them is an MCP call: the program got null for it. */
+  plannedMcp?: boolean;
   report?: ChangeReport;
 }
 
@@ -361,6 +363,9 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
 /** A model that skips `.data` sees only "undefined"; after a tool call, say where the values are. */
 function valueHint(input: Finish): string {
   const message = input.records?.length ? (input.error?.message ?? "") : "";
+  if (input.plannedMcp && /\bnull\b/.test(message)) {
+    return "\nAn MCP call that changes something gives null: it is sent after the script. Its answer comes with the script's result. Use it in a next step.";
+  }
   if (message.includes("Cannot read properties of undefined")) return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
   if (message.includes("requires an iterable value") && input.records?.some((record) => record.tool === "read" && record.ok)) {
     return "\nA looped value is missing. If it is the tags of a read: a note that Obsidian has not indexed has none. Use (data.tags ?? []) and say so.";

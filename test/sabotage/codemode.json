@@ -337,9 +337,9 @@
     "id": "CODE-c12-mcp-answer-undefined",
     "claim": "NONE",
     "bug": "A script reads the answer of a planned MCP call as undefined, and writes \"Ticket undefined\" into a note.",
-    "path": "src/codemode/worker/engine.ts",
-    "old": "      throw Host.fail(errorKind(message), message);\n    }, { enumerable",
-    "new": "      return undefined;\n    }, { enumerable"
+    "path": "src/codemode/host-calls.ts",
+    "old": "return { ok: true, value: null };",
+    "new": "return { ok: true, value: {} };"
   },
   {
     "id": "CODE-c13-mcp-after-a-failure",

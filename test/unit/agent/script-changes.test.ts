@@ -32,7 +32,7 @@ interface Options {
   onChange?: (count: number) => void;
   download?: (url: string) => { status: number; body: string };
   /** What the ticket server answers; it throws for a lost connection. */
-  ticket?: (args: Record<string, unknown>) => { text: string; isError?: boolean };
+  ticket?: (args: Record<string, unknown>) => { text: string; isError?: boolean; data?: unknown };
 }
 
 /** An MCP tool of a ticket server, which says that the tool changes something. */
@@ -81,8 +81,8 @@ async function setup(options: Options = {}) {
     parameters: Type.Object({}, { additionalProperties: true }),
     execute: async (_id, args) => {
       sent.push(args as Record<string, unknown>);
-      const { text, isError = false } = options.ticket?.(args as Record<string, unknown>) ?? { text: `T-${sent.length}` };
-      return { content: [{ type: "text", text }], details: { isError } };
+      const { text, isError = false, data: structuredContent }: ReturnType<NonNullable<Options["ticket"]>> = options.ticket?.(args as Record<string, unknown>) ?? { text: `T-${sent.length}` };
+      return { content: [{ type: "text", text }], details: { isError, structuredContent } };
     },
   });
   tools.push(mcpTool(TICKET, "Desk: Create ticket"), mcpTool("mcp__desk__lookup", "Desk: lookup"));
@@ -422,6 +422,13 @@ describe("a script that calls an MCP tool which changes something", () => {
     expect(result.text).toContain('create_ticket title: Broken link: T-1');
   });
 
+  it("gives the agent the structured part of a long answer", async () => {
+    const chat = await setup({ ticket: () => ({ text: "Thank you. ".repeat(500), data: { id: "T-9" } }) });
+    const result = await chat.run(`await tools.${TICKET}({ title: "x" });`);
+    expect(result.text).toContain('create_ticket title: x: {"id":"T-9"}');
+    expect(result.text).not.toContain("Thank you.");
+  });
+
   it("Deny sends nothing", async () => {
     const chat = await setup({ choice: { approved: false, remember: false } });
     const result = await chat.run(TWO);
@@ -430,11 +437,11 @@ describe("a script that calls an MCP tool which changes something", () => {
   });
 
   it("has no answer while the script runs, so no note gets a wrong one", async () => {
-    for (const use of ["r.text", "r.data.id", "`${r.text}`"]) {
+    for (const use of ["r.text", "r.data.id", "r.id", "`${r.text}`", "(({ id }) => id)(r)"]) {
       const chat = await setup({ files: { "A.md": "a" } });
       const result = await chat.run(`const r = await tools.${TICKET}({ title: "x" }); await tools.write({ path: "B.md", content: "Ticket " + ${use} });`);
       expect(result.status, use).toBe("script-error");
-      expect(result.text, use).toContain("NotKnown: tools.mcp__desk__create_ticket is sent after the script");
+      expect(result.text, use).toContain("An MCP call that changes something gives null: it is sent after the script.");
       expect(chat.sent, use).toEqual([]);
       expect(chat.contents(), use).toEqual({ "A.md": "a" });
     }

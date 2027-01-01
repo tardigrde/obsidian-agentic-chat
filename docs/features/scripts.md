@@ -146,6 +146,7 @@ made.
 | Changes | 200 per run |
 | Downloads | 20 per run |
 | Result to the model | 20,000 characters |
+| Answers of planned MCP calls to the model | 1,000 characters each, 10,000 together |
 
 **Stop** ends a script at once. The chat stays usable while a script runs,
 because the program runs in a separate worker.

@@ -35,8 +35,8 @@ through one gate, and then the plugin makes the changes.
 8. **MCP calls that change something join the list.** This counts for a tool that
    its server marks (`readOnlyHint: false`, or any `destructiveHint`). They are
    sent last, and not at all when a change before them failed: nothing can take
-   them back. A program that reads the answer of such a call stops with
-   `NotKnown`, so a wrong value never gets into a note.
+   them back. In the program such a call gives `null`: reading a field of it
+   stops the program, so "undefined" never gets into a note.
 
 ## Why
 

@@ -56,17 +56,7 @@ function plainArgs(name: string, args: Record<string, unknown>): Record<string, 
  * `text` and `data` always mean the call's own two fields.
  */
 function withDataFields(reply: unknown): unknown {
-  if (isPlainObject(reply) && typeof reply.later === "string") return answerLater(reply.later);
   return isPlainObject(reply) && isPlainObject(reply.data) ? { ...reply.data, ...reply } : reply;
-}
-
-/** A call that is only planned has no answer yet. A program that reads one stops, so "undefined" never gets into a note. */
-function answerLater(message: string): Record<string, unknown> {
-  const unknownYet = () =>
-    Host.getter(() => {
-      throw Host.fail(errorKind(message), message);
-    }, { enumerable: false });
-  return { planned: true, text: unknownYet(), data: unknownYet() };
 }
 
 /** A program that returns a whole tool result must not send its values twice: drop the fields `withDataFields` added. */

@@ -200,7 +200,8 @@ export class HostCalls {
     this.changes.add(planned);
     if (outside !== undefined) {
       this.calls.push({ tool, ok: true });
-      return { ok: true, value: { later: `NotKnown: tools.${tool} is sent after the script, so its answer is not known here. You get it with the script's result: use it in a next step.` } };
+      // Not an object: a program that reads a field of the answer stops, so "undefined" never gets into a note.
+      return { ok: true, value: null };
     }
     return this.planReply(tool, `Planned: ${tool} ${changeTarget(planned)}. Nothing is changed yet.`, { planned: true });
   }
@@ -250,7 +251,7 @@ export class HostCalls {
 type AssistantToolArguments = Extract<AssistantMessage["content"][number], { type: "toolCall" }>["arguments"];
 
 /** The server's own error text: for the model, a notice stands before the untrusted-output wrapper. */
-export function remoteErrorText(text: string): string {
+function remoteErrorText(text: string): string {
   return unwrapToolOutput(text.slice(Math.max(0, text.indexOf(TOOL_OUTPUT_BEGIN_PREFIX))));
 }
 
@@ -269,6 +270,13 @@ function tooLargeReason(tool: string, result: AgentToolResult<unknown>, text: st
     return `the result of tools.${tool} is too large for a script; ask for less.`;
   }
   return undefined;
+}
+
+/** What an MCP server answered, as short as possible: its structured content says all, and the text repeats it. */
+export function remoteAnswer(tool: string, result: AgentToolResult<unknown>, text: string): string {
+  if (remoteError(tool, result)) return remoteErrorText(text);
+  const data = dataOf(tool, result);
+  return data === undefined ? text : JSON.stringify(data);
 }
 
 /** An MCP server can answer with an error result instead of failing the call. */

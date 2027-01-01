@@ -1,7 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { RunGrant } from "../agent/decide";
 import { changeTarget, countsText, pathKey, type PlannedChange } from "./change-list";
-import { remoteError, remoteErrorText, runScriptCall, type ScriptCallGate, type ScriptChangeGate } from "./host-calls";
+import { remoteAnswer, remoteError, runScriptCall, type ScriptCallGate, type ScriptChangeGate } from "./host-calls";
 
 /** Makes the changes a script planned, after the user allowed them, and reports what was really done. */
 
@@ -95,8 +95,9 @@ async function makeOne(change: PlannedChange, options: MakeChangesOptions, ownTe
   });
   if (outcome.gate?.block) return { reason: outcome.gate.reason };
   if (change.outside === undefined) return { reason: outcome.isError ? outcome.text : null };
-  if (remoteError(tool, outcome.result)) return { reason: "the server answered with an error.", answer: remoteErrorText(outcome.text) };
-  return { reason: outcome.isError ? "the call failed. It is not known if the server did it. Look there before a new try." : null, answer: outcome.text };
+  const answer = remoteAnswer(tool, outcome.result, outcome.text);
+  if (remoteError(tool, outcome.result)) return { reason: "the server answered with an error.", answer };
+  return { reason: outcome.isError ? "the call failed. It is not known if the server did it. Look there before a new try." : null, answer };
 }
 
 /** More paths than this are only counted. */
