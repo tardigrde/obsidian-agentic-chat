@@ -12,11 +12,11 @@ import { FakeApp } from "../helpers/fake-vault";
  * a denied tool never runs; an "ask" tool runs only after an answer or a grant
  * for this chat, and the user is asked exactly when there is no grant; a Stop
  * blocks every later call of the turn; a failing audit write does not change
- * the user's answer; /undo reverts the latest change only, and a change it
- * cannot revert (a download) is never skipped over.
+ * the user's answer; /undo reverts the latest change only, and a download is a
+ * change of its own: undoing it never reverts the write before it.
  *
- * Run: npm run test:tear -- approval. `--plant-bug` drops the barrier a download
- * leaves and must fail.
+ * Run: npm run test:tear -- approval. `--plant-bug` drops what a download
+ * leaves on the undo stack and must fail.
  */
 
 type Tool = "write" | "download_file";
@@ -50,7 +50,7 @@ interface App {
 }
 
 const PATH = "Note.md";
-const BUG_NO_BARRIER = "download-leaves-no-barrier";
+const BUG_NO_ENTRY = "download-leaves-no-entry";
 
 async function content(app: App): Promise<string | null> {
   const file = app.app.vault.getAbstractFileByPath(PATH);
@@ -106,7 +106,7 @@ const approvalHost = host<App, Act, Reply, Snap>({
         a.answer = act.answer;
         a.last = { ran: await call(a, act.tool), asked: a.asked };
         // Planted bug (A03-M24): a download leaves nothing on the undo stack.
-        if (ctx.bug === BUG_NO_BARRIER && a.last.ran && act.tool === "download_file") {
+        if (ctx.bug === BUG_NO_ENTRY && a.last.ran && act.tool === "download_file") {
           (a.controller as unknown as { undoStack: unknown[] }).undoStack.pop();
         }
         break;
@@ -146,7 +146,7 @@ export default test<Act, State, { approval: typeof approvalHost }>({
   id: "approval-ladder",
   description: "no call runs without its policy, answer or grant; Stop ends the turn; /undo reverts only the latest change",
   maxSteps: 14,
-  bug: BUG_NO_BARRIER,
+  bug: BUG_NO_ENTRY,
   hosts: { approval: approvalHost },
 
   state: () => ({ policy: { write: "ask", download_file: "ask" }, granted: [], stopped: false, calls: 0, content: null, changes: [], expected: null, undid: null }),
@@ -193,7 +193,7 @@ export default test<Act, State, { approval: typeof approvalHost }>({
     const snap = w.snapshots.approval;
     expect(snap.content, "vault-content").toEqual(s.content);
     if (s.expected) expect({ ran: snap.last?.ran, asked: snap.last?.asked }, "ran-and-asked").toEqual(s.expected);
-    if (s.undid === "download") expect(snap.last?.undo?.includes("cannot be undone"), "download-is-a-barrier").toEqual(true);
+    if (s.undid === "download") expect(snap.last?.undo?.startsWith("dl-"), "download-undo-names-the-download").toEqual(true);
     if (s.undid === "nothing") expect(snap.last?.undo, "nothing-to-undo").toEqual("Nothing to undo.");
   },
 });

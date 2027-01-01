@@ -271,6 +271,7 @@ function undoSummary(undo: UndoEntry): string {
   if (undo.kind === "rename") return `rename ${undo.to} back to ${undo.from}`;
   if (undo.kind === "delete") return `restore ${undo.path}`;
   if (undo.kind === "delete_folder") return `restore folder ${undo.path}`;
+  if (undo.kind === "download") return `remove the download ${undo.path}`;
   return undo.before === null ? `remove ${undo.path}` : `restore prior contents of ${undo.path}`;
 }
 

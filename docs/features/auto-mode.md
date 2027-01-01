@@ -74,8 +74,9 @@ exceeds 64,000 characters, are not checked. You get the card, and it says why.
 unchanged copy of a note, and the agent changes a word in the copy. The tests are
 made-up calls, not your vault. A page or a note can also try to fool it.
 If you answer "yes" to a reply, Auto takes that as your yes to all of it.
-`/undo` takes back most vault changes. It cannot take back an MCP call or a
-download, so Auto must be more sure before it lets one run.
+`/undo` takes back most vault changes. It cannot take back an MCP call. It can
+remove a downloaded file, but not the request to the server. So Auto must be more
+sure before it lets one of these run.
 
 Do not use Auto for work where one wrong change is serious. Use Safe, or set that
 tool to **Ask**.

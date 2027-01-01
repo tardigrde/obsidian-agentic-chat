@@ -1201,8 +1201,8 @@
     "claim": "NONE",
     "bug": "a refused undo stays on top of the stack and blocks every earlier change (A03-M1).",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "    if (!result.refused) this.undoStack.push(checkpoint);\n",
-    "new": "    this.undoStack.push(checkpoint);\n",
+    "old": "    if (result.remaining.length > 0) this.undoStack.push({ ...checkpoint, entries: result.remaining });",
+    "new": "    this.undoStack.push(checkpoint);",
     "fix": "G6b review fixes (A03-M1)"
   },
   {
@@ -3695,8 +3695,8 @@
     "fix": "v4.1 (A03-M24)",
     "bug": "/undo after a download reverts the edit before it.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "    } else if (MUTATING_TOOLS.has(context.toolCall.name) && !signal?.aborted) {",
-    "new": "    } else if (MUTATING_TOOLS.has(\"none\")) {"
+    "old": "    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {",
+    "new": "    } else if (MUTATING_TOOLS.has(context.toolCall.name) && context.toolCall.name !== \"download_file\") {"
   },
   {
     "id": "WRITE-identical-pair-refused",
@@ -4750,5 +4750,14 @@
     "path": "src/ui/chat-turn.ts",
     "old": "    this.sending.drop();\n",
     "new": ""
+  },
+  {
+    "id": "UNDO-rename-rewrites-links",
+    "claim": "NONE",
+    "fix": "undo of a rename",
+    "bug": "undo of a rename lets Obsidian write the links again: with two notes of one name the linked notes get full paths, and the next undo is refused",
+    "path": "src/agent/undo.ts",
+    "old": "  if (!entry.links) {\n",
+    "new": "  if (entry.to) {\n"
   }
 ]

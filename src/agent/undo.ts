@@ -6,8 +6,9 @@ import { fnv1a32 } from "../utils/hash";
 import { applyExactEditsPartial } from "../vault/edit";
 import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
-import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
+import { ensureVaultFolder, ensureVaultParentFolder, pathUnderParent } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
+import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** A refusal to undo: the file changed since the agent, or its result cannot
@@ -22,20 +23,15 @@ export interface FileBodySummary {
   length: number;
 }
 
-/**
- * What the agent left behind, for the undo's compare: a SHA-256 of the body,
- * or `unknown` when it could not be predicted (never revert blind). Absent on
- * an old-session entry, which keeps the legacy behavior.
- */
-export type UndoAfter = { kind: "body"; sha256: string; length: number } | { kind: "unknown" };
-
 /** A reversible record of one mutating vault tool call. `beforeSummary` is
  * the slim shadow persisted to the session log; the in-memory `before` body
  * is always set (used by `/undo`). The session-manager drops `before` from
  * non-first checkpoints before writing to JSONL. */
 export type UndoEntry =
   | { kind: "content"; path: string; before: string | null; beforeSummary?: FileBodySummary; after?: UndoAfter }
-  | { kind: "rename"; from: string; to: string }
+  /** `links` is in memory only: the texts of the notes whose links the rename can change. */
+  | { kind: "rename"; from: string; to: string; links?: readonly LinkedNote[] }
+  | { kind: "download"; path: string; after?: UndoAfter }
   | { kind: "delete"; path: string; before: string; beforeSummary?: FileBodySummary }
   | { kind: "delete_folder"; path: string };
 
@@ -60,9 +56,13 @@ export async function captureUndo(app: App, toolName: string, args: unknown): Pr
     const rawPath = stringPath(raw.path);
     if (toolName === "rename") {
       const from = rawPath ? (findVaultEntry(app, rawPath)?.path ?? rawPath) : "";
-      return renameEntry(from, raw.newPath);
+      const renamed = renameEntry(from, raw.newPath);
+      // Without the texts, the undo still moves the file back.
+      if (renamed) renamed.links = await captureLinkedNotes(app, renamed.from, renamed.to).catch(() => undefined);
+      return renamed;
     }
     if (!rawPath) return null;
+    if (toolName === "download_file") return { kind: "download", path: rawPath };
     // Heal an NFD spelling to the indexed entry and keep its canonical path,
     // so the undo entry reverts the file Obsidian actually indexed.
     const entry = findVaultEntry(app, rawPath) ?? null;
@@ -86,7 +86,7 @@ function stringPath(value: unknown): string {
   return typeof value === "string" ? normalizeVaultPath(value) : "";
 }
 
-function renameEntry(from: string, newPath: unknown): UndoEntry | null {
+function renameEntry(from: string, newPath: unknown): Extract<UndoEntry, { kind: "rename" }> | null {
   const to = stringPath(newPath);
   return from && to ? { kind: "rename", from, to } : null;
 }
@@ -144,22 +144,23 @@ async function writtenSummary(value: unknown): Promise<UndoAfter | undefined> {
   return typeof value === "string" ? bodyAfter(value) : undefined;
 }
 
-async function undoDigest(body: string): Promise<string | null> {
-  return sha256HexAsync(body);
-}
-
-/** A cryptographic digest, not the 32-bit log fingerprint: this decides whether to overwrite a user's note. */
-async function bodyAfter(body: string): Promise<UndoAfter> {
-  const sha256 = await undoDigest(body);
-  return sha256 === null ? { kind: "unknown" } : { kind: "body", sha256, length: body.length };
-}
-
 /**
  * Replace the capture-time prediction with what the tool actually left on
  * disk. Runs after a successful tool call (before the undo entry is pushed);
  * an unreadable result is `unknown`, never a blind revert.
  */
 export async function refreshUndoAfter(app: App, entry: UndoEntry): Promise<void> {
+  if (entry.kind === "rename") {
+    // A note that cannot be read now: fall back to moving the file back only.
+    if (entry.links) entry.links = await refreshLinkedNotes(app, entry.from, entry.to, entry.links).catch(() => undefined);
+    return;
+  }
+  if (entry.kind === "download") {
+    // The file lands under the folder's own spelling (NFC/NFD, case), which can differ from the one asked for.
+    entry.path = pathUnderParent(await ensureVaultParentFolder(app, entry.path), entry.path);
+    entry.after = await downloadAfter(app, entry.path);
+    return;
+  }
   if (entry.kind !== "content") return;
   const file = findVaultEntry(app, entry.path);
   if (!(file instanceof TFile)) {
@@ -221,6 +222,7 @@ export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
   if (entry.kind === "rename") return applyRenameUndo(app, entry);
   if (entry.kind === "delete") return applyDeleteUndo(app, entry);
   if (entry.kind === "delete_folder") return applyDeleteFolderUndo(app, entry);
+  if (entry.kind === "download") return applyDownloadUndo(app, entry);
   return applyContentUndo(app, entry);
 }
 
@@ -238,15 +240,86 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   // The rename lands at the canonical parent, so `to` can differ from the indexed spelling (NFC/NFD).
   const file = findVaultEntry(app, entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
-  // A new file may hold the original path now; renaming back would clobber it.
+  await assertPathFree(app, file, entry);
+  const done = `Renamed ${entry.to} back to ${entry.from}.`;
+  if (!entry.links) {
+    await renameVaultEntry(app, file, entry.from);
+    return done;
+  }
+  const { untouched, changedSince } = await linkedNotesNow(app, file.path, entry.links);
+  // Reading many notes takes time: a file can have come to the old path meanwhile.
+  await assertPathFree(app, file, entry);
+  // No link update when every old text is at hand: Obsidian would also rewrite notes that the rename never touched.
+  if (changedSince.length === 0) await moveUndoFile(app, file, entry.from);
+  else await renameVaultEntry(app, file, entry.from);
+  const left = [...changedSince];
+  const failed: string[] = [];
+  const restores: { path: string; before: string; expected: string | undefined }[] = [];
+  for (const note of untouched) {
+    const path = note.path === entry.to ? entry.from : note.path;
+    // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
+    restores.push({ path, before: note.before, expected: changedSince.length === 0 ? note.now : await noteText(app, path) });
+  }
+  for (const { path, before, expected } of restores) {
+    try {
+      if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
+    } catch {
+      // The file is back: a failure here must not make the next /undo try the move again.
+      failed.push(path);
+    }
+  }
+  return [
+    done,
+    ...(left.length > 0 ? [`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`] : []),
+    ...(failed.length > 0 ? [`The old links could not be written back in: ${shortList(failed)}. Check them.`] : []),
+  ].join(" ");
+}
+
+function shortList(paths: readonly string[]): string {
+  return paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
+}
+
+/** A new file may hold the original path now; renaming back would clobber it. */
+async function assertPathFree(app: App, file: TFile, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<void> {
   const occupant = findVaultEntry(app, entry.from);
   // A case- or normalization-only rename finds itself on a forgiving disk: that is no occupant.
   const sameEntry = occupant === file || entry.from.normalize("NFC").toLowerCase() === entry.to.normalize("NFC").toLowerCase();
   if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
     throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
   }
-  await renameVaultEntry(app, file, entry.from);
-  return `Renamed ${entry.to} back to ${entry.from}.`;
+}
+
+/** Put the old text back, unless the note no longer holds `expected`. */
+async function restoreLinkedNote(app: App, path: string, before: string, expected: string | undefined): Promise<boolean> {
+  const note = findVaultEntry(app, path);
+  if (!(note instanceof TFile)) return false;
+  let restored = false;
+  await app.vault.process(note, (content) => {
+    restored = content === expected;
+    return restored ? before : content;
+  });
+  return restored;
+}
+
+async function downloadAfter(app: App, path: string): Promise<UndoAfter> {
+  const file = findVaultEntry(app, path);
+  if (!(file instanceof TFile)) return { kind: "unknown" };
+  try {
+    return await bodyAfter(new Uint8Array(await app.vault.readBinary(file)));
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+/** Remove a downloaded file, unless its bytes changed since: then it is the user's file. */
+async function applyDownloadUndo(app: App, entry: Extract<UndoEntry, { kind: "download" }>): Promise<string> {
+  const file = findVaultEntry(app, entry.path);
+  if (!(file instanceof TFile)) return `${entry.path} was already gone.`;
+  const now = await downloadAfter(app, entry.path);
+  if (entry.after?.kind !== "body" || now.kind !== "body") throw new UndoRefusedError(unknownUndoMessage(entry.path));
+  if (now.sha256 !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));
+  const disposition = await trashVaultEntry(app, file);
+  return `Removed the download ${entry.path}${disposition === "trash" ? " (moved to the trash)" : " (bypassed trash)"}.`;
 }
 
 async function applyDeleteUndo(app: App, entry: Extract<UndoEntry, { kind: "delete" }>): Promise<string> {
@@ -270,7 +343,7 @@ async function assertUnchangedSinceAgent(entry: Extract<UndoEntry, { kind: "cont
   if (!entry.after) return;
   if (entry.after.kind === "unknown") throw new UndoRefusedError(unknownUndoMessage(entry.path));
   if (body.length !== entry.after.length) throw new UndoRefusedError(changedSinceUndo(entry.path));
-  const digest = await undoDigest(body);
+  const digest = await sha256HexAsync(body);
   if (digest === null) throw new UndoRefusedError(unknownUndoMessage(entry.path));
   if (digest !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));
 }

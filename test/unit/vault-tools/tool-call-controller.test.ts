@@ -1008,7 +1008,7 @@ describe("a failing journal never blocks a call (owner 2026-12-20)", () => {
 });
 
 describe("undo after a change it cannot revert (A03-M24)", () => {
-  it("a download stops /undo from reverting the edit before it", async () => {
+  it("/undo after a download does not revert the change before it", async () => {
     const { controller } = makeController({ settings: { mode: "yolo" } });
     const write = { toolCall: { id: "w", name: "write" }, args: { path: "A.md", content: "a" } };
     const download = { toolCall: { id: "d", name: "download_file" }, args: { url: "https://example.com/a.png", path: "a.png" } };
@@ -1016,6 +1016,6 @@ describe("undo after a change it cannot revert (A03-M24)", () => {
       await controller.beforeToolCall(call);
       await controller.afterToolCall({ ...call, isError: false } as never);
     }
-    expect(await controller.undoLastChange()).toMatch(/download_file a\.png/);
+    expect(await controller.undoLastChange()).toMatch(/^a\.png/);
   });
 });
