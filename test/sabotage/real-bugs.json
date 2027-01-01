@@ -1822,7 +1822,7 @@
     "claim": "NONE",
     "bug": "A continued child keeps the tools it was created with, so it still sends web_search/fetch_url after Web access is turned off (A07-M2).",
     "path": "src/agent/subagent-runtime.ts",
-    "old": "      child.state.tools = this.buildChildTools(subagent, this.getSettings(), childNamespace).tools;\n",
+    "old": "      child.state.tools = rebuilt.tools;\n",
     "new": "",
     "fix": "68c7a422 (A07-M2)"
   },
