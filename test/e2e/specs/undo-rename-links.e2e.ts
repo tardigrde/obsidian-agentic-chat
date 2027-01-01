@@ -61,7 +61,7 @@ async function undo(): Promise<string> {
 
 /** The disk after Obsidian had time for a late link update. */
 async function settled(root: string): Promise<Files> {
-  await browser.pause(1_500);
+  await browser.pause(2_500);
   return onDisk(root);
 }
 
@@ -108,6 +108,27 @@ describe("undo of a rename restores the linked notes", function () {
     );
 
     await undo();
+    expect(await settled(dir)).toEqual(start);
+  });
+
+  it("restores a canvas and the moved note's own links when the note moves to another folder", async function () {
+    const dir = "UR-move";
+    const node = `{"id":"1","type":"file","file":"${dir}/Card.md","x":0,"y":0,"width":200,"height":100}`;
+    // In Obsidian's own layout: it rewrites the layout of a canvas that another program made.
+    const canvas = `{\n\t"nodes":[\n\t\t${node}\n\t],\n\t"edges":[]\n}`;
+    await seed(
+      { [`${dir}/Card.md`]: "See [b](Side.md) and [[Side]].\n", [`${dir}/Side.md`]: "Back to [c](Card.md).\n", [`${dir}/Board.canvas`]: canvas },
+      [[`${dir}/Card.md`, `${dir}/Side.md`], [`${dir}/Side.md`, `${dir}/Card.md`]],
+    );
+    const start = await onDisk(dir);
+    await agentTurn(
+      [tool("rename", { path: `${dir}/Card.md`, newPath: `${dir}/deep/Card.md` }, { id: "ur-move" })],
+      async () => (await onDisk(dir))[`${dir}/deep/Card.md`] !== undefined,
+    );
+
+    // The canvas is the proof that Obsidian rewrote something here.
+    expect((await settled(dir))[`${dir}/Board.canvas`]).toContain("deep/Card.md");
+    expect(await undo()).not.toContain("Changed since");
     expect(await settled(dir)).toEqual(start);
   });
 

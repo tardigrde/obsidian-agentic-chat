@@ -18,7 +18,12 @@ export function slimCheckpoint(
   for (let i = 0; i < slimmedEntries.length; i++) {
     const entry = slimmedEntries[i];
     if (!entry) continue;
-    if (entry.kind === "rename" || entry.kind === "delete_folder") continue;
+    if (entry.kind === "rename" && entry.links) {
+      // Undo does not survive a reload, so the texts of the linked notes stay in memory.
+      slimmedEntries[i] = { kind: "rename", from: entry.from, to: entry.to };
+      mutated = true;
+    }
+    if (entry.kind === "rename" || entry.kind === "delete_folder" || entry.kind === "download") continue;
     if (fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {
       const { before: _before, ...rest } = entry;
       slimmedEntries[i] = rest as UndoEntry;

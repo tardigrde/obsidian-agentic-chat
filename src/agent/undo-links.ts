@@ -1,0 +1,140 @@
+import { TFile, type App } from "obsidian";
+import { sha256HexAsync } from "../utils/sha256";
+import { findVaultEntry } from "../vault/path-lookup";
+
+/**
+ * What the agent left behind, for the undo's compare: a SHA-256 of the body,
+ * or `unknown` when it could not be predicted (never revert blind). Absent on
+ * an old-session entry, which keeps the legacy behavior.
+ */
+export type UndoAfter = { kind: "body"; sha256: string; length: number } | { kind: "unknown" };
+
+/** A cryptographic digest, not the 32-bit log fingerprint: this decides whether to overwrite a user's note. */
+export async function bodyAfter(body: string | Uint8Array<ArrayBuffer>): Promise<UndoAfter> {
+  const sha256 = await sha256HexAsync(body);
+  return sha256 === null ? { kind: "unknown" } : { kind: "body", sha256, length: body.length };
+}
+
+/**
+ * A note whose links Obsidian can rewrite when a file moves. Obsidian writes the
+ * form that is unique at that moment, so moving the file back does not give the
+ * old text back: the undo must hold it.
+ */
+export interface LinkedNote {
+  path: string;
+  /** The text before the rename. Absent once the rename is known to have left it alone. */
+  before?: string;
+  after?: UndoAfter;
+}
+
+/** Obsidian's canvas plugin updates a canvas on its own, about half a second after the rename. */
+const CANVAS_WAIT_MS = 2_000;
+const CANVAS_POLL_MS = 50;
+
+/** Above this much text the undo only moves the file back: the texts are kept in memory. */
+const MAX_LINKED_CHARS = 20_000_000;
+
+/** The notes that the rename `from` -> `to` can change, with their text. Undefined when it cannot be known. */
+export async function captureLinkedNotes(app: App, from: string, to: string): Promise<LinkedNote[] | undefined> {
+  const paths = linkingPaths(app, new Set([linkName(from), linkName(to)]));
+  if (!paths) return undefined;
+  paths.add(from);
+  const notes: LinkedNote[] = [];
+  let chars = 0;
+  const keep = (path: string, before: string): boolean => {
+    notes.push({ path, before });
+    chars += before.length;
+    return chars <= MAX_LINKED_CHARS;
+  };
+  for (const path of paths) {
+    const before = await noteText(app, path);
+    if (before !== undefined && !keep(path, before)) return undefined;
+  }
+  // The link index does not always hold a canvas.
+  for (const canvas of app.vault.getFiles?.() ?? []) {
+    if (canvas.extension !== "canvas" || paths.has(canvas.path)) continue;
+    const before = await app.vault.read(canvas);
+    if (namesFile(before, from) && !keep(canvas.path, before)) return undefined;
+  }
+  return notes;
+}
+
+/** After the rename: what each note holds now, and no old text for a note that did not change. */
+export async function refreshLinkedNotes(app: App, from: string, to: string, notes: readonly LinkedNote[]): Promise<LinkedNote[]> {
+  const refreshed: LinkedNote[] = [];
+  for (const note of notes) {
+    const path = note.path === from ? to : note.path;
+    const late = path.toLowerCase().endsWith(".canvas") && note.before !== undefined && namesFile(note.before, from);
+    const text = late ? await updatedCanvas(app, path, note.before) : await noteText(app, path);
+    const after: UndoAfter = text === undefined ? { kind: "unknown" } : await bodyAfter(text);
+    refreshed.push(text === note.before ? { path, after } : { path, before: note.before, after });
+  }
+  return refreshed;
+}
+
+/** A canvas names a file by its full path. */
+function namesFile(canvas: string, path: string): boolean {
+  return canvas.includes(JSON.stringify(path).slice(1, -1));
+}
+
+/** The canvas once Obsidian updated it, or as it is when the wait ends (the canvas plugin can be off). */
+async function updatedCanvas(app: App, path: string, before: string | undefined): Promise<string | undefined> {
+  let text = await noteText(app, path);
+  for (let waited = 0; text === before && waited < CANVAS_WAIT_MS; waited += CANVAS_POLL_MS) {
+    await new Promise((resolve) => window.setTimeout(resolve, CANVAS_POLL_MS));
+    text = await noteText(app, path);
+  }
+  return text;
+}
+
+export interface LinkedNotesNow {
+  /** Notes that hold exactly what the rename left: their old text can come back. */
+  untouched: { path: string; before: string; now: string }[];
+  /** Notes that changed since, or that link to the new name only since then. Obsidian must update their links. */
+  changedSince: string[];
+}
+
+export async function linkedNotesNow(app: App, to: string, notes: readonly LinkedNote[]): Promise<LinkedNotesNow> {
+  const untouched: LinkedNotesNow["untouched"] = [];
+  const changedSince: string[] = [];
+  const known = new Set(notes.map((note) => note.path));
+  for (const note of notes) {
+    const now = await noteText(app, note.path);
+    // A note that is gone has no text to give back.
+    if (now === undefined) continue;
+    if (!(await holds(now, note.after))) changedSince.push(note.path);
+    else if (note.before !== undefined) untouched.push({ path: note.path, before: note.before, now });
+  }
+  const links = app.metadataCache?.resolvedLinks ?? {};
+  for (const [source, targets] of Object.entries(links)) {
+    if (!known.has(source) && source !== to && (targets[to] ?? 0) > 0) changedSince.push(source);
+  }
+  return { untouched, changedSince };
+}
+
+async function holds(text: string, after: UndoAfter | undefined): Promise<boolean> {
+  if (after?.kind !== "body" || after.length !== text.length) return false;
+  return (await sha256HexAsync(text)) === after.sha256;
+}
+
+/** Every note with a link to a file of one of these names: a link text can name any of them. */
+function linkingPaths(app: App, names: ReadonlySet<string>): Set<string> | undefined {
+  const links = app.metadataCache?.resolvedLinks;
+  if (!links) return undefined;
+  const paths = new Set<string>();
+  for (const [source, targets] of Object.entries(links)) {
+    if (Object.keys(targets).some((target) => names.has(linkName(target)))) paths.add(source);
+  }
+  return paths;
+}
+
+/** The name a short link uses for a path: no folder, no `.md`, no case. */
+function linkName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "").normalize("NFC").toLowerCase();
+}
+
+/** The text of a note or canvas; undefined for anything else, and for a file that is gone. */
+async function noteText(app: App, path: string): Promise<string | undefined> {
+  const file = findVaultEntry(app, path);
+  return file instanceof TFile && /\.(md|canvas)$/i.test(file.path) ? app.vault.read(file) : undefined;
+}

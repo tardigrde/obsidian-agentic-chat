@@ -25,9 +25,15 @@ function rotr(value: number, bits: number): number {
   return (value >>> bits) | (value << (32 - bits));
 }
 
-/** SHA-256 hex digest of a string (UTF-8 encoding, like standard hashers). */
-export function sha256Hex(input: string): string {
-  const data = encoder.encode(input);
+type HashInput = string | Uint8Array<ArrayBuffer>;
+
+function inputBytes(input: HashInput): Uint8Array<ArrayBuffer> {
+  return typeof input === "string" ? encoder.encode(input) : input;
+}
+
+/** SHA-256 hex digest of bytes, or of a string (UTF-8 encoding, like standard hashers). */
+export function sha256Hex(input: HashInput): string {
+  const data = inputBytes(input);
   const bitLength = data.length * 8;
   const totalLength = Math.ceil((data.length + 9) / 64) * 64;
   const buffer = new Uint8Array(totalLength);
@@ -95,10 +101,10 @@ export function sha256Hex(input: string): string {
 }
 
 /** SHA-256 hex digest from WebCrypto subtles, or null when the platform lacks it. */
-export async function sha256HexSubtle(input: string): Promise<string | null> {
+export async function sha256HexSubtle(input: HashInput): Promise<string | null> {
   const subtle = window.crypto?.subtle;
   if (!subtle) return null;
-  const digest = await subtle.digest("SHA-256", encoder.encode(input));
+  const digest = await subtle.digest("SHA-256", inputBytes(input));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -106,7 +112,7 @@ export async function sha256HexSubtle(input: string): Promise<string | null> {
 export const DEFAULT_MAX_SYNC_HASH_CHARS = 128 * 1024;
 
 /** SHA-256 hex digest computed asynchronously (WebCrypto when present; bounded sync fallback otherwise). */
-export async function sha256HexAsync(input: string, maxSyncLength = DEFAULT_MAX_SYNC_HASH_CHARS): Promise<string | null> {
+export async function sha256HexAsync(input: HashInput, maxSyncLength = DEFAULT_MAX_SYNC_HASH_CHARS): Promise<string | null> {
   const subtle = await sha256HexSubtle(input);
   if (subtle !== null) return subtle;
   if (input.length > maxSyncLength) return null;

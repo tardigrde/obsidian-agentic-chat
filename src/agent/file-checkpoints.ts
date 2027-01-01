@@ -23,6 +23,8 @@ export interface FileCheckpointRestoreResult {
   ok: boolean;
   restored: readonly string[];
   failed: readonly FileCheckpointRestoreFailure[];
+  /** What a later `/undo` still has to restore, oldest first. */
+  remaining: readonly UndoEntry[];
   /** At least one failure is a refusal (changed/unknown), not a retryable apply error. */
   refused: boolean;
   summary: string;
@@ -64,15 +66,25 @@ export async function refreshFileCheckpoint(app: App, checkpoint: FileCheckpoint
   return checkpoint;
 }
 
+/**
+ * Newest change first. A refusal (the user changed the file) skips that one
+ * change. Any other failure stops: an older change can depend on it.
+ */
 export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint): Promise<FileCheckpointRestoreResult> {
   const restored: string[] = [];
   const failed: FileCheckpointRestoreFailure[] = [];
+  let remaining: readonly UndoEntry[] = [];
 
-  for (const entry of [...checkpoint.entries].reverse()) {
+  for (let index = checkpoint.entries.length - 1; index >= 0; index -= 1) {
+    const entry = checkpoint.entries[index];
     try {
       restored.push(await applyUndo(app, entry));
     } catch (error) {
-      failed.push({ entry, error: errorMessage(error), refused: error instanceof UndoRefusedError });
+      const refused = error instanceof UndoRefusedError;
+      failed.push({ entry, error: errorMessage(error), refused });
+      if (refused) continue;
+      remaining = checkpoint.entries.slice(0, index + 1);
+      break;
     }
   }
 
@@ -81,6 +93,7 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     ok,
     restored,
     failed,
+    remaining,
     refused: failed.some((failure) => failure.refused),
     summary: restoreSummary(restored, failed),
   };

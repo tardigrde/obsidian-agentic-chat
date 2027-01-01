@@ -279,7 +279,7 @@ describe("file checkpoints", () => {
         toolCallId: "call-2",
         toolName: "batch",
         entries: [
-          { kind: "rename", from: "Notes/Old.md", to: "Notes/New.md" },
+          { kind: "rename", from: "Notes/Old.md", to: "Notes/New.md", links: [{ path: "Notes/Linked.md", before: "see [[Old]]" }] },
           { kind: "content", path: "Notes/A.md", before: "newer a", beforeSummary: summarizeFileBody("newer a") },
           { kind: "delete_folder", path: "Notes/Empty" },
         ],
@@ -320,4 +320,30 @@ describe("file checkpoints", () => {
     expect(files.get("B.md")).toBe("old b");
   });
 
+  it("stops at a change that cannot be restored now, and keeps it and the older ones for the next /undo", async () => {
+    const { app, files } = makeCheckpointApp({ "A.md": "new a", "C.md": "new c" });
+    const older = { kind: "content", path: "A.md", before: "old a" } as const;
+    const stuck = { kind: "rename", from: "Old.md", to: "Missing.md" } as const;
+    const checkpoint = createFileCheckpoint({ toolCallId: "group", toolName: "batch", entries: [older, stuck, { kind: "content", path: "C.md", before: "old c" }] });
+
+    const result = await restoreFileCheckpoint(app, checkpoint);
+
+    expect(result.remaining).toEqual([older, stuck]);
+    expect(files.get("C.md")).toBe("old c");
+    expect(files.get("A.md")).toBe("new a");
+  });
+
+  it("skips a note the user changed and restores the rest of the group", async () => {
+    const { app, files } = makeCheckpointApp({ "A.md": "old a", "B.md": "old b" });
+    const entries = [await captureUndo(app, "write", { path: "A.md", content: "new a" }), await captureUndo(app, "write", { path: "B.md", content: "new b" })];
+    files.set("A.md", "new a");
+    files.set("B.md", "typed by the user");
+
+    const result = await restoreFileCheckpoint(app, createFileCheckpoint({ toolCallId: "group", toolName: "batch", entries: entries.filter((entry) => entry !== null) }));
+
+    expect(result.remaining).toEqual([]);
+    expect(result.summary).toContain("B.md changed after the agent's change");
+    expect(files.get("A.md")).toBe("old a");
+    expect(files.get("B.md")).toBe("typed by the user");
+  });
 });
