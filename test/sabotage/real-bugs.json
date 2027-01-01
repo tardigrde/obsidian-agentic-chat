@@ -4496,8 +4496,8 @@
     "fix": "#811",
     "bug": "A script that reads past a tool result only says \"undefined\", and the model burns runs guessing the shape.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": ".trim() + valueHint(input), truncated: false };",
-    "new": ".trim(), truncated: false };"
+    "old": ".trim() + valueHint(input) + plannedNote(input), truncated: false };",
+    "new": ".trim() + plannedNote(input), truncated: false };"
   },
   {
     "id": "EXPORT-json-without-header",
@@ -4759,5 +4759,41 @@
     "path": "src/agent/undo.ts",
     "old": "  if (!entry.links) {\n",
     "new": "  if (entry.to) {\n"
+  },
+  {
+    "id": "UNDO-canvas-slash-escape",
+    "claim": "NONE",
+    "fix": "#890 review",
+    "bug": "/undo of a rename does not find the file in a canvas that writes \"/\" as \"\\/\", so the canvas keeps the new path and nobody is told.",
+    "path": "src/agent/undo-links.ts",
+    "old": "canvas.replaceAll(\"\\\\/\", \"/\").includes(",
+    "new": "canvas.includes("
+  },
+  {
+    "id": "UNDO-canvas-wait-takes-user-edit",
+    "claim": "NONE",
+    "fix": "#890 review",
+    "bug": "An edit made while a rename waits for a canvas counts as the rename's own text, and /undo removes it.",
+    "path": "src/agent/undo-links.ts",
+    "old": "[...notes].sort((a, b) => Number(isLate(a)) - Number(isLate(b)))",
+    "new": "[...notes].sort((a, b) => Number(isLate(b)) - Number(isLate(a)))"
+  },
+  {
+    "id": "WRITE-loses-windows-line-ends",
+    "claim": "NONE",
+    "fix": "scripts change list eval",
+    "bug": "A write over a note with Windows line ends changes every line of it, because the model sees only plain line ends.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "text = withLineEndsOf(content, params.content);",
+    "new": "text = params.content;"
+  },
+  {
+    "id": "UNDO-link-edit-during-move-lost",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "An edit that changes only another link while /undo moves a note back is overwritten with the old text.",
+    "path": "src/agent/undo-links.ts",
+    "old": "    if (old === next) return true;\n",
+    "new": "    if (old !== undefined) return true;\n"
   }
 ]

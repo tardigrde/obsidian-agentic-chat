@@ -1,6 +1,7 @@
 /** The detail of one activity-line step row: per-tool extras and ask-user state. */
 import { formatCallBody, formatElapsed, truncateText } from "./format";
 import { type EditPair, isStringEditPair, readRangeText, renderStepEditDiff } from "./assistant-markdown";
+import { acHook } from "./test-hooks";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 
 /**
@@ -64,11 +65,26 @@ export function renderScriptRunStep(detail: HTMLElement, details: unknown): void
   if (run?.v !== 1 || typeof run.calls !== "number") return;
   const section = detail.createDiv({ cls: "agentic-chat-step-script-run" });
   section.createDiv({ cls: "agentic-chat-step-call-args", text: scriptRunSummary(run.calls, run.failedCalls, run.durationMs) });
+  renderChangesMade(section, (details as { changes?: unknown }).changes);
   const log = Array.isArray(run.callLog) ? (run.callLog as Array<{ tool?: unknown; ok?: unknown; kind?: unknown } | null>) : [];
   if (log.length === 0) return;
   const list = section.createEl("ol", { cls: "agentic-chat-step-script-calls" });
   for (const call of log) list.createEl("li", { text: scriptCallText(call) });
   if (run.calls > log.length) section.createDiv({ cls: "agentic-chat-step-call-args", text: `and ${run.calls - log.length} more` });
+}
+
+/** What the script really changed: "14 of 30 changes made", then each one. */
+function renderChangesMade(section: HTMLElement, changes: unknown): void {
+  const { planned, made, list } = (changes ?? {}) as { planned?: unknown; made?: unknown; list?: unknown };
+  if (typeof planned !== "number" || typeof made !== "number") return;
+  const all = made === 1 ? "1 change made" : `${made} changes made`;
+  const text = made === planned ? all : `${made} of ${planned} changes made`;
+  acHook(section.createDiv({ cls: "agentic-chat-step-call-args", text }), "script-changes-made");
+  const rows = (Array.isArray(list) ? list : []).filter((row): row is { tool: string; target: string } => typeof (row as { target?: unknown } | null)?.target === "string");
+  if (rows.length === 0) return;
+  const items = section.createEl("ol", { cls: "agentic-chat-step-script-calls" });
+  for (const row of rows) items.createEl("li", { text: `${row.tool} ${row.target}` });
+  if (made > rows.length) section.createDiv({ cls: "agentic-chat-step-call-args", text: `and ${made - rows.length} more` });
 }
 
 function scriptRunSummary(calls: number, failedCalls: unknown, durationMs: unknown): string {

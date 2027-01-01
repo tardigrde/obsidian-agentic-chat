@@ -2,9 +2,11 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type, type Static } from "typebox";
 import type { DeclaredToolDecision, RunGrant } from "../agent/decide";
 import { SCRIPT_STOPPED_REASON } from "../agent/denied-results";
-import type { ToolApprovalRequest, ToolGateDecision } from "../agent/tool-call-controller";
-import { toolResult, untrustedToolResult } from "../tools/result";
+import type { ToolApprovalRequest, ToolGateDecision } from "../agent/tool-approval-types";
+import { textContent, toolResult, untrustedToolResult } from "../tools/result";
+import { SMALL_SCRIPT_EDITS_GRANT, changeTarget, countsText, isChangeTool, type ChangeList, type PlannedChange } from "./change-list";
 import { HostCalls, type HostCallRecord, type ScriptCallGate } from "./host-calls";
+import { changeReportText, makeChanges, type ChangeReport } from "./make-changes";
 import { RUN_SCRIPT_DESCRIPTION } from "./prompt";
 import { MAX_DECLARED_TOOLS, MAX_REFUSED_CALLS, MAX_RESULT_CHARS, MAX_SOURCE_CHARS, MAX_SUMMARY_CHARS, TIMEOUT_MS } from "./limits";
 import { scriptToolRow, type ScriptApprovalPreview, type ScriptToolFacts } from "./script-card";
@@ -21,7 +23,8 @@ const RunScriptParameters = Type.Object({
 
 type RunScriptParams = Static<typeof RunScriptParameters>;
 
-export type RunScriptStatus = ScriptRunOutcome["status"] | "declined";
+/** `partial`: the program ended well, but not all of its changes were made. */
+export type RunScriptStatus = ScriptRunOutcome["status"] | "declined" | "partial";
 
 /** The step record of one run. Outside the 1.x contract while the experiment runs (ADR 0018). */
 export interface RunScriptDetails {
@@ -34,8 +37,17 @@ export interface RunScriptDetails {
   failedCalls: number;
   /** The first calls, in order. */
   callLog: HostCallRecord[];
+  changes?: ScriptChangeLog;
   error?: { kind: string; message: string };
   truncated?: boolean;
+}
+
+/** The changes of one run: what was planned, and what was really done. */
+export interface ScriptChangeLog {
+  planned: number;
+  made: number;
+  /** The first changes that were made, in order. */
+  list: Array<{ tool: string; target: string }>;
 }
 
 const MAX_CALL_LOG = 50;
@@ -68,6 +80,8 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
     label: RUN_SCRIPT_LABEL,
     description: RUN_SCRIPT_DESCRIPTION,
     parameters: RunScriptParameters,
+    // Two scripts that change the same note at the same time would lose a change.
+    executionMode: "sequential",
     execute: async (toolCallId, params, signal) => {
       const summary = typeof params.summary === "string" ? params.summary.trim() : "";
       const declared = Array.isArray(params.tools) ? params.tools : [];
@@ -78,30 +92,51 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
       const gate = options.gate();
       const active = options.activeTools();
       const decisions = new Map(declared.map((name) => [name, gate.declaredToolDecision(name, active.find((tool) => tool.name === name))]));
-      const asked = declared.filter((name) => decisions.get(name)?.kind === "ask");
+      // A change tool asks after the run, with the real changes on the card.
+      const asked = declared.filter((name) => decisions.get(name)?.kind === "ask" && !isChangeTool(name));
       const blocked = await askBeforeRun(gate, { toolCallId, summary, source: params.source, declared, asked, decisions }, options, signal);
       if (blocked) return finish(base, blocked.terminate ? "stopped" : "declined", { text: blocked.reason });
 
-      const chatGranted = declared.filter((name) => isChatGrant(decisions.get(name)));
+      const chatGranted = declared.filter((name) => isChatGrant(decisions.get(name)) && !isChangeTool(name));
       const runGrant: RunGrant = { declared: new Set(declared), approved: new Set([...asked, ...chatGranted]) };
       const tools = scriptToolMap(declared, options);
       const runaway = new AbortController();
       const hostCalls = new HostCalls({ toolCallId, tools, runGrant, gate, onRunaway: () => runaway.abort() });
       const runSignal = signal ? AbortSignal.any([signal, runaway.signal]) : runaway.signal;
+      const noChanges = () => gate.changes?.drop(hostCalls.changes.changes);
       const outcome = await run({ source: params.source, toolNames: declared, hostCall: (tool, args, callSignal) => hostCalls.call(tool, args, callSignal), signal: runSignal });
       if (runaway.signal.aborted && !signal?.aborted) {
+        noChanges();
         return finish(base, "script-error", {
           durationMs: outcome.durationMs,
           records: hostCalls.records,
+          planned: hostCalls.changes.size,
           error: { kind: "TooManyCalls", message: `the script kept calling after ${MAX_REFUSED_CALLS} refused calls, so it was ended.` },
         });
       }
-      return finish(base, outcome.status, {
-        durationMs: outcome.durationMs,
-        records: hostCalls.records,
-        ...(outcome.status === "ok" ? { value: outcome.value, truncated: outcome.truncated === true } : {}),
-        ...(outcome.error ? { error: outcome.error } : {}),
+      const ended = { durationMs: outcome.durationMs, records: hostCalls.records, planned: hostCalls.changes.size };
+      if (outcome.status !== "ok") {
+        noChanges();
+        return finish(base, outcome.status, { ...ended, ...(outcome.error ? { error: outcome.error } : {}) });
+      }
+      const result = { ...ended, value: outcome.value, truncated: outcome.truncated === true };
+      if (hostCalls.changes.size === 0 || !gate.changes) return finish(base, "ok", result);
+
+      const answer = await askForChanges(gate, toolCallId, summary, hostCalls.changes, options, signal);
+      if (typeof answer === "object") {
+        noChanges();
+        return finish(base, answer.terminate ? "stopped" : "declined", { ...ended, text: answer.reason });
+      }
+      const report = await makeChanges({
+        toolCallId,
+        changes: hostCalls.changes.changes,
+        tools,
+        gate,
+        changeGate: gate.changes,
+        runGrant: { declared: runGrant.declared, approved: new Set(answer === "user" ? declared.filter(isChangeTool) : []) },
+        signal: signal ?? new AbortController().signal,
       });
+      return finish(base, report.made.length === hostCalls.changes.size ? "ok" : "partial", { ...result, report });
     },
   };
 }
@@ -131,6 +166,47 @@ async function askBeforeRun(gate: ScriptGate, run: PendingRun, options: RunScrip
     [...run.asked, ...(scriptRowAsks ? [RUN_SCRIPT_TOOL_NAME] : [])],
     signal,
   );
+}
+
+/**
+ * The card with every planned change, unless the settings (or YOLO mode) allow
+ * each tool of the list, or the chat allows small lists. An "Allow in this
+ * chat" for a direct tool does not count: it was given for one call at a time.
+ */
+async function askForChanges(
+  gate: ScriptGate,
+  toolCallId: string,
+  summary: string,
+  list: ChangeList,
+  options: RunScriptToolOptions,
+  signal?: AbortSignal,
+): Promise<NonNullable<ToolGateDecision> | "user" | "settings"> {
+  const active = options.activeTools();
+  const allowed = [...new Set(list.changes.map((change) => change.tool))].every((name) => {
+    const decision = gate.declaredToolDecision(name, active.find((tool) => tool.name === name));
+    return decision.kind === "allow" && decision.by === "settings";
+  });
+  // Then each change asks the settings again: a row that the user sets to Ask meanwhile counts.
+  if (allowed) return "settings";
+  if (list.small && gate.changes?.smallEditsAllowed()) return "user";
+  const changes = list.changes;
+  const refused = await gate.confirmScriptRun(
+    {
+      toolName: RUN_SCRIPT_TOOL_NAME,
+      label: RUN_SCRIPT_LABEL,
+      // The audit keeps the counts and the first targets; each change that is made gets its own record.
+      args: { summary, changes: countsText(changes), targets: changes.slice(0, MAX_CALL_LOG).map(changeText) },
+      toolCallId,
+      changes: { summary, changes, small: list.small },
+    },
+    list.small ? [SMALL_SCRIPT_EDITS_GRANT] : [],
+    signal,
+  );
+  return refused ?? "user";
+}
+
+function changeText(change: PlannedChange): string {
+  return `${change.tool} ${changeTarget(change)}`;
 }
 
 function isChatGrant(decision: DeclaredToolDecision | undefined): boolean {
@@ -167,8 +243,8 @@ function declaredToolProblem(declared: readonly string[], options: RunScriptTool
   const hidden = options.hiddenTools();
   for (const name of declared) {
     if (!active.has(name) && !hidden.denied.has(name) && !hidden.deferred.has(name)) return { kind: "UnknownTool", message: `there is no tool named ${name}.` };
-    if (!isScriptableTool(name)) {
-      return { kind: "NotScriptable", message: `scripts cannot call ${name}. Make vault changes after the script with the normal tools.` };
+    if (!isScriptableTool(name) && !(isChangeTool(name) && options.gate().changes)) {
+      return { kind: "NotScriptable", message: `scripts cannot call ${name}. Use the tool directly, after the script.` };
     }
     if (hidden.denied.has(name)) return { kind: "Denied", message: `the "${name}" tool is disabled by your approval settings.` };
     if (hidden.deferred.has(name)) return { kind: "NotLoaded", message: `load ${name} with search_tools first.` };
@@ -209,6 +285,9 @@ interface Finish {
   error?: { kind: string; message: string };
   durationMs?: number;
   records?: readonly HostCallRecord[];
+  /** How many changes the program planned. */
+  planned?: number;
+  report?: ChangeReport;
 }
 
 function finish(base: { summary: string; tools: string[] }, status: RunScriptStatus, input: Finish): AgentToolResult<RunScriptDetails> {
@@ -226,21 +305,39 @@ function finish(base: { summary: string; tools: string[] }, status: RunScriptSta
     callLog: records.slice(0, MAX_CALL_LOG),
     ...(error ? { error } : {}),
     ...(result.truncated ? { truncated: true } : {}),
+    ...(input.planned ? { changes: changeLog(input.planned, input.report) } : {}),
   };
-  if (status === "ok") return untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME);
+  if (status === "ok") return withReport(untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), input.report);
   // A program error can carry tool output (a thrown note text); the other texts are ours, plain, so the step row knows a stop or a decline.
   if (status === "script-error") return { ...untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), isError: true };
   return { ...toolResult(result.text, details), isError: true };
 }
 
+function changeLog(planned: number, report: ChangeReport | undefined): ScriptChangeLog {
+  const made = report?.made ?? [];
+  return { planned, made: made.length, list: made.slice(0, MAX_CALL_LOG).map((change) => ({ tool: change.tool, target: changeTarget(change) })) };
+}
+
+/** What was changed, in the plugin's words, before the program's own result. */
+function withReport(result: AgentToolResult<RunScriptDetails>, report: ChangeReport | undefined): AgentToolResult<RunScriptDetails> {
+  return report ? { ...result, content: [textContent(`${changeReportText(report)}\n`), ...result.content] } : result;
+}
+
+/** A failed program changed nothing: the model must know it, or it repairs changes that were never made. */
+function plannedNote(input: Finish): string {
+  return input.planned ? `\nNone of its ${input.planned} planned changes were made.` : "";
+}
+
 function resultText(status: RunScriptStatus, input: Finish): { text: string; truncated: boolean } {
   switch (status) {
+    case "partial":
+      return { text: input.report ? changeReportText(input.report) : "", truncated: false };
     case "ok":
       return valueText(input.value, input.truncated === true);
     case "script-error":
-      return { text: `The script failed. ${input.error?.kind ?? "Error"}: ${input.error?.message ?? ""}`.trim() + valueHint(input), truncated: false };
+      return { text: `The script failed. ${input.error?.kind ?? "Error"}: ${input.error?.message ?? ""}`.trim() + valueHint(input) + plannedNote(input), truncated: false };
     case "timeout":
-      return { text: `The script ran longer than ${TIMEOUT_MS / 1000} seconds and was stopped. Make it do less, or split the work.`, truncated: false };
+      return { text: `The script ran longer than ${TIMEOUT_MS / 1000} seconds and was stopped. Make it do less, or split the work.${plannedNote(input)}`, truncated: false };
     case "stopped":
       return { text: input.text ?? SCRIPT_STOPPED_REASON, truncated: false };
     case "declined":

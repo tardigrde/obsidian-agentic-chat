@@ -116,8 +116,9 @@ export function createWriteTool(
       // The same write twice in one batch: the first one made the change both cards showed (RW-4).
       const isRepeat = (current: string): boolean => {
         const last = written.get(target);
-        return preview.found && current === params.content && last?.to === current && last.from === preview.snapshot;
+        return preview.found && current === withLineEndsOf(current, params.content) && last?.to === current && last.from === preview.snapshot;
       };
+      let text = params.content;
       const changedSincePreview = (memoPath: string) => {
         // The note is not what the card previewed: let the model read it again.
         // The read memo keys by the indexed path, which can differ in
@@ -129,14 +130,15 @@ export function createWriteTool(
         await app.vault.process(existing, (content) => {
           if (looksBinary(content)) throw binaryWriteError(path, null);
           if (preview.found && preview.snapshot !== content && !isRepeat(content)) throw changedSincePreview(existing.path);
-          return params.content;
+          text = withLineEndsOf(content, params.content);
+          return text;
         });
       } else {
         await refuseUnindexedFile(app, target);
         if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);
         await app.vault.create(target, params.content);
       }
-      if (preview.found) written.set(target, { from: preview.snapshot, to: params.content });
+      if (preview.found) written.set(target, { from: preview.snapshot, to: text });
       memo?.invalidate(existing instanceof TFile ? existing.path : target);
       return textResult(`Wrote ${params.content.length} characters to ${path}.`, {
         path,
@@ -144,6 +146,12 @@ export function createWriteTool(
       });
     },
   };
+}
+
+/** A note with Windows line ends keeps them: the model reads plain lines, so its text has only "\n". */
+function withLineEndsOf(before: string, content: string): string {
+  const windows = before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before);
+  return windows && !content.includes("\r") ? content.replaceAll("\n", "\r\n") : content;
 }
 
 export function createEditTool(

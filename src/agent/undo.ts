@@ -8,7 +8,7 @@ import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
 import { ensureVaultFolder, ensureVaultParentFolder, pathUnderParent } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
-import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
+import { bodyAfter, captureLinkedNotes, linkedNotesNow, plannedRestores, refreshLinkedNotes, restoreLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** A refusal to undo: the file changed since the agent, or its result cannot
@@ -157,7 +157,9 @@ export async function refreshUndoAfter(app: App, entry: UndoEntry): Promise<void
   }
   if (entry.kind === "download") {
     // The file lands under the folder's own spelling (NFC/NFD, case), which can differ from the one asked for.
-    entry.path = pathUnderParent(await ensureVaultParentFolder(app, entry.path), entry.path);
+    // The folder can be gone again: then the undo says that it cannot check the file.
+    const parent = await ensureVaultParentFolder(app, entry.path).catch(() => undefined);
+    if (parent !== undefined) entry.path = pathUnderParent(parent, entry.path);
     entry.after = await downloadAfter(app, entry.path);
     return;
   }
@@ -217,9 +219,12 @@ async function isEmptyFolderOnDisk(app: App, path: string): Promise<boolean> {
   }
 }
 
-/** Revert a captured change. Returns a human summary; throws if the revert can't be applied. */
-export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
-  if (entry.kind === "rename") return applyRenameUndo(app, entry);
+/**
+ * Revert a captured change. Returns a human summary; throws if the revert can't be applied.
+ * `notes` gets what the user must check: an undo of many changes shows only these.
+ */
+export async function applyUndo(app: App, entry: UndoEntry, notes: string[] = []): Promise<string> {
+  if (entry.kind === "rename") return applyRenameUndo(app, entry, notes);
   if (entry.kind === "delete") return applyDeleteUndo(app, entry);
   if (entry.kind === "delete_folder") return applyDeleteFolderUndo(app, entry);
   if (entry.kind === "download") return applyDownloadUndo(app, entry);
@@ -236,7 +241,7 @@ function unknownUndoMessage(path: string): string {
   return `The agent's result for ${path} could not be checked, so it was not reverted: this change cannot be undone safely and the undo entry was skipped.`;
 }
 
-async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
+async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>, notes: string[]): Promise<string> {
   // The rename lands at the canonical parent, so `to` can differ from the indexed spelling (NFC/NFD).
   const file = findVaultEntry(app, entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
@@ -252,30 +257,18 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   // No link update when every old text is at hand: Obsidian would also rewrite notes that the rename never touched.
   if (changedSince.length === 0) await moveUndoFile(app, file, entry.from);
   else await renameVaultEntry(app, file, entry.from);
-  const left = [...changedSince];
-  const failed: string[] = [];
-  const restores: { path: string; before: string; expected: string | undefined }[] = [];
-  for (const note of untouched) {
-    const path = note.path === entry.to ? entry.from : note.path;
-    // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
-    restores.push({ path, before: note.before, expected: changedSince.length === 0 ? note.now : await noteText(app, path) });
-  }
-  for (const { path, before, expected } of restores) {
-    try {
-      if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
-    } catch {
-      // The file is back: a failure here must not make the next /undo try the move again.
-      failed.push(path);
-    }
-  }
-  return [
-    done,
-    ...(left.length > 0 ? [`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`] : []),
-    ...(failed.length > 0 ? [`The old links could not be written back in: ${shortList(failed)}. Check them.`] : []),
-  ].join(" ");
+  const { edited, restores } = await plannedRestores(app, entry, untouched, changedSince.length > 0);
+  const result = await restoreLinkedNotes(app, restores);
+  const left = [...changedSince, ...edited, ...result.left];
+  const { failed } = result;
+  const own: string[] = [];
+  if (left.length > 0) own.push(`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`);
+  if (failed.length > 0) own.push(`The old links could not be written back in: ${shortList(failed)}. Check them.`);
+  notes.push(...own);
+  return [done, ...own].join(" ");
 }
 
-function shortList(paths: readonly string[]): string {
+export function shortList(paths: readonly string[]): string {
   return paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 }
 
@@ -287,18 +280,6 @@ async function assertPathFree(app: App, file: TFile, entry: Extract<UndoEntry, {
   if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
     throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
   }
-}
-
-/** Put the old text back, unless the note no longer holds `expected`. */
-async function restoreLinkedNote(app: App, path: string, before: string, expected: string | undefined): Promise<boolean> {
-  const note = findVaultEntry(app, path);
-  if (!(note instanceof TFile)) return false;
-  let restored = false;
-  await app.vault.process(note, (content) => {
-    restored = content === expected;
-    return restored ? before : content;
-  });
-  return restored;
 }
 
 async function downloadAfter(app: App, path: string): Promise<UndoAfter> {

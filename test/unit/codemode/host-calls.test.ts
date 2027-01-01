@@ -232,7 +232,7 @@ describe("script calls through the real controller (I-2, I-4, I-5)", () => {
 
     expect(await calls.call("mcp__srv__lookup", {}, signal)).toEqual({ ok: true, value: { text: "mcp__srv__lookup ok" } });
     expect(cards).toEqual([]);
-    expect(audits).toEqual([expect.objectContaining({ decision: "auto-approved", toolCallId: "run_script:call-7:1", reason: "Approved on the script card." })]);
+    expect(audits).toEqual([expect.objectContaining({ decision: "auto-approved", toolCallId: "run_script:call-7:1", reason: "Approved for this script." })]);
   });
 
   it("denies an asking tool that the run grant does not cover, without a card", async () => {

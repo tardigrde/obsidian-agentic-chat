@@ -1363,6 +1363,20 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
+.agentic-chat-script-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-2);
+}
+
+.agentic-chat-script-changes-title {
+  font-weight: var(--ac-weight-semibold);
+}
+
+.agentic-chat-script-changes-title.is-risky {
+  color: var(--ac-status-needs-you);
+}
+
 .agentic-chat-script-tools {
   display: flex;
   flex-direction: column;

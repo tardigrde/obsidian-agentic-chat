@@ -26,3 +26,4 @@ accident. Comments are for local invariants; see
 | [0018](0018-experimental-features-are-outside-the-contract.md) | Experimental features are opt-in and outside the 1.x contract |
 | [0019](0019-scripts-orchestrate-tools-with-one-approval.md) | Scripts orchestrate read-only tools with one approval per run (opt-in experiment) |
 | [0020](0020-auto-mode-asks-a-decision-model.md) | Auto mode asks a decision model before it shows a card (opt-in experiment) |
+| [0021](0021-scripts-plan-changes-and-ask-once.md) | Scripts plan their vault changes and ask once (opt-in experiment) |

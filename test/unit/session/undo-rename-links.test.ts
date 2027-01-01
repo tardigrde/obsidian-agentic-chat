@@ -111,6 +111,60 @@ describe("undo of a rename while the vault changes", () => {
     expect(vault.files.get("N.md")).toBe("[[A]]");
   });
 
+  it("keeps an edit that lands during the move, when Obsidian updates the links", async () => {
+    const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": "[[A]] two" });
+    const entry = await rename(vault);
+    vault.files.set("N1.md", "[[B]] one, and mine");
+    const move = vault.app.fileManager.renameFile.bind(vault.app.fileManager);
+    vault.app.fileManager.renameFile = async (file, to) => {
+      await move(file, to);
+      vault.files.set("N2.md", "[[A]] two, and mine");
+    };
+
+    expect(await applyUndo(vault.app, entry)).toContain("only the links were updated: N1.md, N2.md.");
+    expect(vault.files.get("N2.md")).toBe("[[A]] two, and mine");
+  });
+
+  it.each([
+    ["another wiki link", "[[A]] and [[Old]]", "[[A]] and [[New]]"],
+    ["the link itself, to a note with the same name in another folder", "[[A]] two", "[[Elsewhere/A]] two"],
+    ["a web address", "[[A]] [site](https://old.example)", "[[A]] [site](https://new.example)"],
+  ])("keeps an edit during the move that changes only %s", async (_name, before, typed) => {
+    const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": before });
+    const entry = await rename(vault);
+    vault.files.set("N1.md", "[[B]] one, and mine");
+    const move = vault.app.fileManager.renameFile.bind(vault.app.fileManager);
+    vault.app.fileManager.renameFile = async (file, to) => {
+      await move(file, to);
+      vault.files.set("N2.md", typed);
+    };
+
+    expect(await applyUndo(vault.app, entry)).toContain("only the links were updated: N1.md, N2.md.");
+    expect(vault.files.get("N2.md")).toBe(typed);
+  });
+
+  it("does not take an edit made while it waits for a canvas as the rename's own text", async () => {
+    vi.useFakeTimers();
+    const vault = makeVault({ "A.md": "body", "Board.canvas": '{"nodes":[{"file":"A.md"}]}', "N.md": "[[A]]" });
+    const renamed = rename(vault);
+    await vi.advanceTimersByTimeAsync(500);
+    vault.files.set("N.md", "[[B]] and mine");
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    await applyUndo(vault.app, await renamed);
+    expect(vault.files.get("N.md")).toContain("and mine");
+  });
+
+  it("finds the file in a canvas that writes the slash as an escape", async () => {
+    const vault = makeVault({ "A.md": "body" });
+    const entry = await rename(vault);
+    const canvas = '{"nodes":[{"file":"dir\\/B.md"}]}';
+    vault.files.set("Board.canvas", canvas);
+    vault.files.set("dir/B.md", "body");
+    vault.files.delete("B.md");
+    expect(await applyUndo(vault.app, { ...entry, kind: "rename", from: "dir/A.md", to: "dir/B.md" })).toContain("Board.canvas");
+  });
+
   it("names a note it could not write, restores the others, and does not fail", async () => {
     const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": "[[A]] two" });
     const entry = await rename(vault);

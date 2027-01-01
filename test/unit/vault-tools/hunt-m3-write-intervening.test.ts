@@ -157,6 +157,25 @@ describe("M3: write after an intervening edit", () => {
   });
 });
 
+describe("line ends of a note that write replaces", () => {
+  // The model never sees "\r": `read` gives plain lines, so its text has only "\n".
+  it.each([
+    ["keeps the Windows line ends", "a\r\nb\r\n", "a\nc\n", "a\r\nc\r\n"],
+    ["leaves a note with plain line ends alone", "a\nb\n", "a\nc\n", "a\nc\n"],
+    ["does not guess for a note with both", "a\r\nb\n", "a\nc\n", "a\nc\n"],
+  ])("%s, also for the same write twice", async (_name, before, content, after) => {
+    const vault = new FakeVault();
+    await vault.create("Note.md", before);
+    const tool = createWriteTool({ vault } as unknown as App, () => false);
+    const args = { path: "Note.md", content };
+    await tool.precheck?.(args, "call-1");
+    await tool.precheck?.(args, "call-2");
+    await tool.execute("call-1", args);
+    await tool.execute("call-2", args);
+    expect(vault.contentOf("Note.md")).toBe(after);
+  });
+});
+
 describe("RW-4: two identical writes in one batch", () => {
   it.each([["an existing note", "old"], ["a new note", null]])("both succeed for %s", async (_name, before) => {
     const vault = new FakeVault();

@@ -4,7 +4,7 @@
     "claim": "NONE",
     "bug": "A script's call runs the tool without the controller gate, so a private path, a Deny row, or an asking MCP tool runs anyway (I-2, I-5).",
     "path": "src/codemode/host-calls.ts",
-    "old": "        beforeToolCall: async (context, hookSignal) => {\n          seen.gated = true;\n          seen.gate = await this.options.gate.gateScriptCall({ toolCall: { id, name: tool }, args: context.args, tool: instance }, this.options.runGrant, hookSignal);\n          return seen.gate;\n        },\n",
+    "old": "        seen.gate = await hooks.before(context.args, hookSignal);\n",
     "new": ""
   },
   {
@@ -25,11 +25,11 @@
   },
   {
     "id": "CODE-s4-write-scriptable",
-    "claim": "NONE",
-    "bug": "write is in the script tool set, so a script can change the vault (I-1).",
-    "path": "src/codemode/scriptable-tools.ts",
-    "old": "\"fetch_url\", \"artifact\", \"import_document\"]);",
-    "new": "\"fetch_url\", \"artifact\", \"import_document\", \"write\"]);"
+    "claim": "APPR-16",
+    "bug": "write runs at once in a script, so a script changes the vault without the card with its changes (I-1).",
+    "path": "src/codemode/host-calls.ts",
+    "old": "if (isChangeTool(tool)) return await this.plan(instance, args, signal);",
+    "new": ""
   },
   {
     "id": "CODE-s5-worker-not-terminated",
@@ -177,8 +177,8 @@
     "fix": "#801",
     "bug": "The card of a script with an MCP tool still promises that the script cannot change the vault.",
     "path": "src/codemode/script-card.ts",
-    "old": "const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))",
-    "new": "const vault = tools.length < 0"
+    "old": "return mcp ? \"Built-in tools cannot change your vault.",
+    "new": "return !mcp ? \"Built-in tools cannot change your vault."
   },
   {
     "id": "CODE-r14-search-zone-dropped",
@@ -240,5 +240,98 @@
     "path": "src/agent/tool-call-controller.ts",
     "old": "if (isSubagentToolCall(request.toolCallId)) {",
     "new": "if (false) {"
+  },
+  {
+    "id": "CODE-c1-no-change-card",
+    "claim": "APPR-15",
+    "bug": "A script makes its changes without the card that lists them.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "  if (allowed) return \"settings\";",
+    "new": "  if (list) return \"user\";"
+  },
+  {
+    "id": "CODE-c2-small-grant-covers-deletes",
+    "claim": "APPR-15",
+    "bug": "'Allow small script edits in this chat' also covers a delete.",
+    "path": "src/codemode/change-list.ts",
+    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\")",
+    "new": "true"
+  },
+  {
+    "id": "CODE-c3-stale-change-made",
+    "claim": "NONE",
+    "bug": "A change is made although the note changed while the card was open.",
+    "path": "src/agent/script-changes.ts",
+    "old": "return now?.state === change.state ? null :",
+    "new": "return now ? null :"
+  },
+  {
+    "id": "CODE-c4-stop-report-says-all",
+    "claim": "CMD-24",
+    "bug": "After Stop, the script goes on with its changes.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    const change",
+    "new": "    const change"
+  },
+  {
+    "id": "CODE-c5-one-undo-per-change",
+    "claim": "CMD-24",
+    "bug": "/undo after a script takes back only its last change.",
+    "path": "src/agent/script-changes.ts",
+    "old": "if (own.length < 2 || ",
+    "new": "if (own.length > 0 || "
+  },
+  {
+    "id": "CODE-c6-failed-program-keeps-changes",
+    "claim": "APPR-16",
+    "bug": "A program that failed still makes the changes it planned.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "if (outcome.status !== \"ok\") {",
+    "new": "if (outcome.status !== \"ok\" && hostCalls.changes.size === 0) {"
+  },
+  {
+    "id": "CODE-c7-stale-move-made",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A note that replaced the planned one while the card was open is moved in its place.",
+    "path": "src/agent/script-changes.ts",
+    "old": "return { state: this.pathState(args as { path?: unknown; newPath?: unknown }), overwrites: false };",
+    "new": "return { state: \"\", overwrites: false };"
+  },
+  {
+    "id": "CODE-c8-group-over-a-foreign-change",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The one undo of a script jumps over a change that another call made in between, so /undo loses the first text of that note.",
+    "path": "src/agent/script-changes.ts",
+    "old": "|| stack.indexOf(own[0]) !== stack.length - own.length) return;",
+    "new": ") return;"
+  },
+  {
+    "id": "CODE-c9-group-undo-sticks",
+    "claim": "CMD-24",
+    "fix": "#892 review",
+    "bug": "One change that cannot be taken back stops the /undo of all older changes of the script.",
+    "path": "src/agent/file-checkpoints.ts",
+    "old": "      if (!refused) wait();\n",
+    "new": "      if (!refused) wait();\n      for (const other of checkpoint.entries) for (const path of touchedPaths(other)) waiting.add(path);\n"
+  },
+  {
+    "id": "CODE-c10-late-ask-row-ignored",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A tool that the user sets to Ask while a script's changes are made keeps running without a card.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "approved: new Set(answer === \"user\" ? declared.filter(isChangeTool) : [])",
+    "new": "approved: new Set(declared.filter(isChangeTool))"
+  },
+  {
+    "id": "CODE-c15-move-of-a-new-note",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A script that creates a note and then moves it gets \"File not found\", so the model looks for a missing file.",
+    "path": "src/codemode/change-list.ts",
+    "old": "if (use?.created) return",
+    "new": "if (use?.created && use.movedTo) return"
   }
 ]

@@ -140,7 +140,8 @@ A failed load that leaves the current conversation open keeps its undo history.
 If you edited the file after the agent's content change (a write, an edit, or a
 property change), `/undo` refuses and says so: your edit stays, and that change
 is skipped so the next `/undo` reaches the change before it. A change whose
-result could not be checked is refused the same way.
+result could not be checked is refused the same way. All changes of one
+[script](../features/scripts.md#changes) are one `/undo`.
 
 Every answer has copy and retry actions. Click a sent message to **rewind to
 here**: edit it and send it again. Sending removes its reply and everything after

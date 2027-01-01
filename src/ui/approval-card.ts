@@ -6,9 +6,11 @@ import { INTERRUPTED_APPROVAL_REASON } from "../agent/approval-outcomes";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
+import { countsText } from "../codemode/change-list";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, sectionAbove, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
+import { allowText, renderScriptChanges } from "./script-changes-card";
 import { grantedToolNames, previewArgs, renderAutoNote, renderScriptApproval } from "./approval-card-parts";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
@@ -123,10 +125,12 @@ export class ApprovalCard {
     const head = this.el.createDiv({ cls: "agentic-chat-approval-head" });
     this.headIcon = head.createSpan({ cls: ["agentic-chat-status-icon", "is-needs-you"], attr: { "aria-hidden": "true" } });
     setIcon(this.headIcon, "hand");
-    this.titleEl = head.createSpan({ cls: "agentic-chat-approval-title", text: this.request.script?.summary ?? this.request.label });
+    this.titleEl = head.createSpan({ cls: "agentic-chat-approval-title", text: this.request.script?.summary ?? this.request.changes?.summary ?? this.request.label });
     this.bodyEl = this.el.createDiv({ cls: "agentic-chat-approval-body" });
     if (this.request.script) this.descEl = renderScriptApproval(this.bodyEl, this.request.script);
-    else {
+    else if (this.request.changes) {
+      this.descEl = renderScriptChanges(this.bodyEl, this.app, this.request.changes, (container, diff) => this.renderDiff(container, diff.before, diff.after, diff.edits));
+    } else {
       this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
       if (this.request.autoCause) renderAutoNote(this.bodyEl, this.request.autoCause);
       const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
@@ -167,7 +171,7 @@ export class ApprovalCard {
     });
 
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
-    const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
+    const allow = acHook(this.button(allowText(this.request.changes), ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
     const always = this.grantCovers() ? this.alwaysButton() : undefined;
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
@@ -184,11 +188,12 @@ export class ApprovalCard {
 
   /** A grant for the chat must not be offered for a call that asks again each time (a recursive delete, a named profile). */
   private grantCovers(): boolean {
+    if (this.request.changes) return this.request.changes.small;
     return chatGrantCovers(new Set([this.request.toolName]), this.request.toolName, this.request.args);
   }
 
   private alwaysButton(): HTMLButtonElement {
-    const always = acHook(this.button("Allow in this chat", []), "approval-always");
+    const always = acHook(this.button(this.request.changes ? "Allow small script edits in this chat" : "Allow in this chat", []), "approval-always");
     always.setAttr("title", `Allow now and stop asking for ${grantedToolNames(this.request)} in this chat. Settings keep their own per-tool rules.`);
     always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
     return always;
@@ -286,7 +291,7 @@ export class ApprovalCard {
     this.bodyEl.remove();
     this.actionsEl.empty();
     const text: Record<ApprovalOutcome, string> = {
-      allowed: "Allowed once",
+      allowed: this.request.changes ? `Allowed: ${countsText(this.request.changes.changes)}` : "Allowed once",
       always: `Allowed in this chat: ${grantedToolNames(this.request)}`,
       denied: "Denied",
       stopped: "Stopped",

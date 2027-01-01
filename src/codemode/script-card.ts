@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
+import { isChangeTool } from "./change-list";
 import { SCRIPT_VAULT_TOOLS } from "./scriptable-tools";
 
 /** What the pre-run card shows for a script: one row per declared tool. */
@@ -60,10 +61,18 @@ export function allowedNote(allowedBy: "settings" | "chat"): string {
 /** The vault promise covers the plugin's own tools: an MCP server can reach the vault folder outside the plugin (APPR-16). */
 export function scriptCardLine(tools: readonly { name: string }[]): string {
   if (tools.length === 0) return "This script uses no tools. It cannot change your vault.";
-  const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))
-    ? "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it."
-    : "It cannot change your vault.";
-  return `This script wants to use ${tools.length} ${tools.length === 1 ? "tool" : "tools"}. ${vault}`;
+  const changes = tools.some((tool) => isChangeTool(tool.name));
+  const mcp = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX));
+  return `This script wants to use ${tools.length} ${tools.length === 1 ? "tool" : "tools"}. ${changes ? changesPromise(mcp) : readsPromise(mcp)}`;
+}
+
+function changesPromise(mcp: boolean): string {
+  const list = "You see its changes before they are made, unless your settings allow them.";
+  return mcp ? `${list} An MCP tool can change your vault at once, if its server can reach it.` : list;
+}
+
+function readsPromise(mcp: boolean): string {
+  return mcp ? "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it." : "It cannot change your vault.";
 }
 
 function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
@@ -73,6 +82,7 @@ function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
       : { note: `${facts.mcp.serverName}: may change anything its server can reach.`, warn: true };
   }
   if (SCRIPT_VAULT_TOOLS.has(facts.name)) return { note: "Reads your vault (private notes stay hidden).", warn: false };
+  if (isChangeTool(facts.name)) return { note: "Plans changes. They are made after the script.", warn: false };
   if (facts.name === "web_search") return { note: `Sends search queries to ${facts.webProvider ?? "the search provider"}.`, warn: false };
   if (facts.name === "import_document") return { note: "Reads documents of your vault and keeps their text in the plugin's storage.", warn: false };
   if (facts.name === "artifact") return { note: "Reads text the plugin stored before.", warn: false };

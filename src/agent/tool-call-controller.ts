@@ -1,6 +1,15 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { DECLINED_REASON, DENIED_WITH_REASON_PREFIX } from "./denied-results";
 import { refusedChange } from "./refused-change";
+import { ScriptChanges } from "./script-changes";
+import type {
+  AfterToolCallContext,
+  BeforeToolCallContext,
+  ScriptCallGateDecision,
+  ToolApprovalRequest,
+  ToolGateDecision,
+  UserApprovalChoice,
+} from "./tool-approval-types";
 import { disallowedToolPath } from "../vault/path";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -20,72 +29,21 @@ import {
   policyDeniesCall,
   PRE_GATE_CAUSES,
   SUBAGENT_SCRIPT_DENIED_REASON,
-  type BlockCause,
   type CallFacts,
   type Decision,
   type DecisionState,
   type DeclaredToolDecision,
   type RunGrant,
 } from "./decide";
-import type { ScriptApprovalPreview } from "../codemode/script-card";
 import { captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { privateCallMessage, type PrivateMatcher } from "../vault/private-rules";
 
-/** A pending tool call the user must approve. */
-export interface ToolApprovalRequest {
-  toolName: string;
-  label: string;
-  args: unknown;
-  /** The gated call: the view records the decision on that call's step row. */
-  toolCallId?: string;
-  /** Set for the one card a script shows before it runs. */
-  script?: ScriptApprovalPreview;
-  /** Why Auto mode left this card. */
-  autoCause?: AutoCardCause;
-}
-
-export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
-
-/** A script call's gate: a block also names its cause, so the script gets an error kind. */
-export type ScriptCallGateDecision = { block: true; reason: string; terminate?: boolean; cause: BlockCause } | undefined;
-
 export { STOPPED_APPROVAL_REASON };
+export type { AfterToolCallContext, BeforeToolCallContext, ScriptCallGateDecision, ToolApprovalRequest, ToolGateDecision, UserApprovalChoice };
 
 function isSubagentToolCall(toolCallId: string): boolean {
   return toolCallId.startsWith("subagent:");
-}
-
-export interface UserApprovalChoice {
-  approved: boolean;
-  /** "Allow in this chat": skip the card for this tool until the chat ends or Safe mode (never written to settings). */
-  remember: boolean;
-  /** Optional reason the user typed when denying; echoed back to the agent. */
-  reason?: string;
-  /**
-   * True when the user pressed Stop on the approval prompt. A deny with an
-   * arbitrary reason is not a stop, even when the text matches the stop reason.
-   */
-  stopped?: boolean;
-}
-
-export interface BeforeToolCallContext {
-  toolCall: {
-    id: string;
-    name: string;
-  };
-  args: unknown; originToolCallId?: string; // the pre-namespace call id: what execute receives, for prechecks that record per-call state
-  /** The instance a script calls: `search_tools` can load it in this step, before the agent's own list has it. */
-  tool?: AgentTool;
-}
-
-export interface AfterToolCallContext {
-  toolCall: {
-    id: string;
-    name?: string;
-  };
-  isError: boolean;
-  result?: { details?: unknown };
 }
 
 interface ToolCallControllerOptions {
@@ -148,6 +106,8 @@ export class AgentToolCallController {
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
   private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
+  /** The list of changes of a script (`run_script`). */
+  readonly changes: ScriptChanges;
   /** Token for the active turn; a stop only blocks calls that share this token. */
   private currentTurn: object = {};
   /** The turn a user stop belongs to, even if pi aborts before `finishTurn`. */
@@ -170,6 +130,13 @@ export class AgentToolCallController {
     this.isPathIgnored = options.isPathIgnored;
     this.getInputVersion = options.getInputVersion;
     this.isPreparingInput = options.isPreparingInput;
+    this.changes = new ScriptChanges({
+      app: this.app,
+      getTools: this.getTools,
+      check: (context, signal) => this.checkPlanned(context, signal),
+      chatGrants: this.chatGrants,
+      undoStack: () => this.undoStack,
+    });
   }
 
   canUndo(): boolean {
@@ -206,11 +173,8 @@ export class AgentToolCallController {
       return `The last change (${checkpoint}) cannot be undone here. If it deleted something, check the trash. Run /undo again to revert the change before it.`;
     }
     const result = await restoreFileCheckpoint(this.app, checkpoint);
-    if (result.ok) {
-      this.onUndoApplied();
-      return result.summary;
-    }
-    // A refusal is skipped; a retryable apply failure and what comes after it stay, so the user can retry.
+    if (result.restored.length > 0) this.onUndoApplied();
+    // A refusal is skipped; a retryable apply failure and what depends on it stay, so the user can retry.
     if (result.remaining.length > 0) this.undoStack.push({ ...checkpoint, entries: result.remaining });
     return result.summary;
   }
@@ -227,9 +191,9 @@ export class AgentToolCallController {
     return (await this.gate(context, signal)).gate;
   }
 
-  /** The same gate for a call a script makes, with the run's grant. */
-  async gateScriptCall(context: BeforeToolCallContext, runGrant: RunGrant, signal?: AbortSignal): Promise<ScriptCallGateDecision> {
-    const { gate, decision } = await this.gate(context, signal, runGrant);
+  /** The same gate for a call a script makes, with the run's grant. A `planned` call had its precheck when the script planned it. */
+  async gateScriptCall(context: BeforeToolCallContext, runGrant: RunGrant, signal?: AbortSignal, planned = false): Promise<ScriptCallGateDecision> {
+    const { gate, decision } = await this.gate(context, signal, runGrant, planned);
     if (!gate) return undefined;
     return { ...gate, cause: decision.kind === "block" ? decision.cause : "policy" };
   }
@@ -258,11 +222,22 @@ export class AgentToolCallController {
     return this.decisionForChoice(choice, DECLINED_REASON);
   }
 
-  private async gate(context: BeforeToolCallContext, signal?: AbortSignal, runGrant?: RunGrant): Promise<{ gate: ToolGateDecision; decision: Decision }> {
+  /** The checks of a change that a script plans: only a block has an effect, its audit record. */
+  private async checkPlanned(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ScriptCallGateDecision> {
+    const stopLatched = this.stopTurn === this.currentTurn;
+    const facts = await this.callFacts(context, stopLatched);
+    const own = new Set([context.toolCall.name]);
+    const decision = decide(facts, { ...this.decisionState(stopLatched), runGrant: { declared: own, approved: own } });
+    if (decision.kind !== "block") return undefined;
+    const gate = await this.applyDecision(decision, facts, signal);
+    return gate && { ...gate, cause: decision.cause };
+  }
+
+  private async gate(context: BeforeToolCallContext, signal?: AbortSignal, runGrant?: RunGrant, planned = false): Promise<{ gate: ToolGateDecision; decision: Decision }> {
     // A stop latched by a sibling call in this batch must terminate every
     // remaining call before approval or execution.
     const stopLatched = !isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn;
-    const facts = await this.callFacts(context, stopLatched);
+    const facts = await this.callFacts(context, stopLatched, planned);
     const decision = decide(facts, { ...this.decisionState(stopLatched), ...(runGrant ? { runGrant } : {}) });
     const gate = await this.applyDecision(decision, facts, signal);
     if (decision.kind === "block" && PRE_GATE_CAUSES.has(decision.cause)) return { gate, decision };
@@ -297,7 +272,7 @@ export class AgentToolCallController {
    * first fact that blocks, so a later one (the async refusal walk, the tool's
    * precheck, which records per-call state) runs only when it can matter.
    */
-  private async callFacts(context: BeforeToolCallContext, stopLatched: boolean): Promise<CallFacts> {
+  private async callFacts(context: BeforeToolCallContext, stopLatched: boolean, prechecked = false): Promise<CallFacts> {
     const toolName = context.toolCall.name;
     const args = context.args;
     const facts: CallFacts = { toolCallId: context.toolCall.id, toolName, args, badPath: null, privatePath: null, refused: null, impossible: null };
@@ -313,7 +288,7 @@ export class AgentToolCallController {
     if (!policyDeniesCall(toolName, args, this.getMode(), this.getSettings())) {
       facts.refused = await this.refusedChange(toolName, args);
       if (facts.refused) return facts;
-      facts.impossible = (await precheckFor(this.getTools(), toolName)?.(args, context.originToolCallId ?? context.toolCall.id)) ?? null;
+      facts.impossible = prechecked ? null : (await precheckFor(this.getTools(), toolName)?.(args, context.originToolCallId ?? context.toolCall.id)) ?? null;
       if (facts.impossible) return facts;
     }
     // The live tool list wins over the saved MCP tool facts.
