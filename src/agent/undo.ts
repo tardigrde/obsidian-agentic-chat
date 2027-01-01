@@ -8,7 +8,7 @@ import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
 import { ensureVaultFolder, ensureVaultParentFolder, pathUnderParent } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
-import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
+import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, sameApartFromLinks, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** A refusal to undo: the file changed since the agent, or its result cannot
@@ -157,7 +157,9 @@ export async function refreshUndoAfter(app: App, entry: UndoEntry): Promise<void
   }
   if (entry.kind === "download") {
     // The file lands under the folder's own spelling (NFC/NFD, case), which can differ from the one asked for.
-    entry.path = pathUnderParent(await ensureVaultParentFolder(app, entry.path), entry.path);
+    // The folder can be gone again: then the undo says that it cannot check the file.
+    const parent = await ensureVaultParentFolder(app, entry.path).catch(() => undefined);
+    if (parent !== undefined) entry.path = pathUnderParent(parent, entry.path);
     entry.after = await downloadAfter(app, entry.path);
     return;
   }
@@ -217,9 +219,12 @@ async function isEmptyFolderOnDisk(app: App, path: string): Promise<boolean> {
   }
 }
 
-/** Revert a captured change. Returns a human summary; throws if the revert can't be applied. */
-export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
-  if (entry.kind === "rename") return applyRenameUndo(app, entry);
+/**
+ * Revert a captured change. Returns a human summary; throws if the revert can't be applied.
+ * `notes` gets what the user must check: an undo of many changes shows only these.
+ */
+export async function applyUndo(app: App, entry: UndoEntry, notes: string[] = []): Promise<string> {
+  if (entry.kind === "rename") return applyRenameUndo(app, entry, notes);
   if (entry.kind === "delete") return applyDeleteUndo(app, entry);
   if (entry.kind === "delete_folder") return applyDeleteFolderUndo(app, entry);
   if (entry.kind === "download") return applyDownloadUndo(app, entry);
@@ -236,7 +241,7 @@ function unknownUndoMessage(path: string): string {
   return `The agent's result for ${path} could not be checked, so it was not reverted: this change cannot be undone safely and the undo entry was skipped.`;
 }
 
-async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
+async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>, notes: string[]): Promise<string> {
   // The rename lands at the canonical parent, so `to` can differ from the indexed spelling (NFC/NFD).
   const file = findVaultEntry(app, entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
@@ -258,7 +263,10 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   for (const note of untouched) {
     const path = note.path === entry.to ? entry.from : note.path;
     // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
-    restores.push({ path, before: note.before, expected: changedSince.length === 0 ? note.now : await noteText(app, path) });
+    const now = changedSince.length === 0 ? note.now : await noteText(app, path);
+    // More than a link differs from the checked text: an edit came in during the move.
+    if (now !== undefined && !sameApartFromLinks(now, note.now)) left.push(path);
+    else restores.push({ path, before: note.before, expected: now });
   }
   for (const { path, before, expected } of restores) {
     try {
@@ -268,14 +276,14 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
       failed.push(path);
     }
   }
-  return [
-    done,
-    ...(left.length > 0 ? [`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`] : []),
-    ...(failed.length > 0 ? [`The old links could not be written back in: ${shortList(failed)}. Check them.`] : []),
-  ].join(" ");
+  const own: string[] = [];
+  if (left.length > 0) own.push(`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`);
+  if (failed.length > 0) own.push(`The old links could not be written back in: ${shortList(failed)}. Check them.`);
+  notes.push(...own);
+  return [done, ...own].join(" ");
 }
 
-function shortList(paths: readonly string[]): string {
+export function shortList(paths: readonly string[]): string {
   return paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 }
 

@@ -16,6 +16,12 @@ export const MAX_WEB_SEARCHES = 10;
 export const MAX_FETCHES = 20;
 /** A large document takes seconds to read, and the run has one clock. */
 export const MAX_IMPORTS = 20;
+/** The changes one script can list. 200 property changes take 2.4 s in real Obsidian. */
+export const MAX_CHANGES = 200;
+/** Each download can be 25 MB. */
+export const MAX_DOWNLOADS = 20;
+/** "Allow small script edits in this chat" covers a list up to this size. */
+export const MAX_SMALL_CHANGES = 10;
 /** Refused calls (over a cap, or not declared) end the run after this many: each one is a round trip on the main thread. */
 export const MAX_REFUSED_CALLS = 20;
 /** The result JSON the model gets. */

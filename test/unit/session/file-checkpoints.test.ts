@@ -134,7 +134,7 @@ describe("file checkpoints", () => {
     const result = await restoreFileCheckpoint(app, checkpoint);
 
     expect(result.ok).toBe(true);
-    expect(result.summary).toBe("Restored 2 checkpoint changes.");
+    expect(result.summary).toBe("Undid 2 changes.");
     expect(files.get("A.md")).toBe("old a");
     expect(files.get("B.md")).toBe("old b");
   });
@@ -316,7 +316,7 @@ describe("file checkpoints", () => {
     expect(result.ok).toBe(false);
     expect(result.restored).toEqual(["Reverted B.md."]);
     expect(result.failed).toEqual([expect.objectContaining({ error: "Missing.md no longer exists." })]);
-    expect(result.summary).toContain("Partially restored 1 checkpoint changes");
+    expect(result.summary).toBe("Undid 1 change, 1 not. Stopped: Missing.md no longer exists. Run /undo again to go on.");
     expect(files.get("B.md")).toBe("old b");
   });
 
@@ -342,7 +342,7 @@ describe("file checkpoints", () => {
     const result = await restoreFileCheckpoint(app, createFileCheckpoint({ toolCallId: "group", toolName: "batch", entries: entries.filter((entry) => entry !== null) }));
 
     expect(result.remaining).toEqual([]);
-    expect(result.summary).toContain("B.md changed after the agent's change");
+    expect(result.summary).toBe("Undid 1 change, 1 not. Kept, because the text is no longer what the agent left: B.md.");
     expect(files.get("A.md")).toBe("old a");
     expect(files.get("B.md")).toBe("typed by the user");
   });

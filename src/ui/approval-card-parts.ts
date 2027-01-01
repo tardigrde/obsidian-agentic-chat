@@ -39,8 +39,9 @@ export function renderAutoNote(body: HTMLElement, cause: AutoCardCause): void {
   acHook(body.createEl("p", { cls: "agentic-chat-approval-note", text: AUTO_CARD_TEXT[cause] }), "approval-auto");
 }
 
-/** What "Allow in this chat" grants: the tool, or for a script the tools its card asks for. */
-export function grantedToolNames(request: { toolName: string; script?: ScriptApprovalPreview }): string {
+/** What "Allow in this chat" grants: the tool, for a script the tools its card asks for, or small script edits. */
+export function grantedToolNames(request: { toolName: string; script?: ScriptApprovalPreview; changes?: unknown }): string {
+  if (request.changes) return "small script edits";
   if (!request.script) return request.toolName;
   const asked = request.script.tools.filter((tool) => !tool.allowedBy).map((tool) => tool.name);
   return [...asked, ...(request.script.asksItself ? [request.toolName] : [])].join(", ");

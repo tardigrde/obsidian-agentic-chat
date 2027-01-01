@@ -1,11 +1,12 @@
 import { runToolCall, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { BlockCause, RunGrant } from "../agent/decide";
-import type { AfterToolCallContext, BeforeToolCallContext, ScriptCallGateDecision } from "../agent/tool-call-controller";
+import type { AfterToolCallContext, BeforeToolCallContext, ScriptCallGateDecision } from "../agent/tool-approval-types";
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
-import { scriptDataOf } from "../tools/result";
+import { scriptDataOf, toolResult } from "../tools/result";
 import { TOOL_OUTPUT_BEGIN_PREFIX, unwrapToolOutput } from "../tools/tool-output-wrapper";
-import { MAX_ERROR_TEXT_CHARS, MAX_FETCHES, MAX_HOST_CALLS, MAX_IMPORTS, MAX_MESSAGE_BYTES, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "./limits";
+import { ChangeList, changeTarget, isChangeTool, type PlannedChange } from "./change-list";
+import { MAX_CHANGES, MAX_DOWNLOADS, MAX_ERROR_TEXT_CHARS, MAX_FETCHES, MAX_HOST_CALLS, MAX_IMPORTS, MAX_MESSAGE_BYTES, MAX_REFUSED_CALLS, MAX_WEB_SEARCHES } from "./limits";
 import { jsonBytes } from "./protocol";
 import { RUN_SCRIPT_TOOL_NAME } from "./scriptable-tools";
 import type { HostCallReply } from "./script-runner";
@@ -18,8 +19,26 @@ import type { HostCallReply } from "./script-runner";
  */
 
 export interface ScriptCallGate {
-  gateScriptCall(context: BeforeToolCallContext, runGrant: RunGrant, signal?: AbortSignal): Promise<ScriptCallGateDecision>;
+  /** `planned`: the call passed its checks when the script planned it. */
+  gateScriptCall(context: BeforeToolCallContext, runGrant: RunGrant, signal?: AbortSignal, planned?: boolean): Promise<ScriptCallGateDecision>;
   afterToolCall(context: AfterToolCallContext): Promise<{ details?: unknown; isError?: boolean } | undefined>;
+  /** Absent for a script that can only read. */
+  changes?: ScriptChangeGate;
+}
+
+export type ScriptChangeCheck = { block: NonNullable<ScriptCallGateDecision> } | Pick<PlannedChange, "state" | "overwrites">;
+
+export interface ScriptChangeGate {
+  /** Every check of the real call. It changes nothing. */
+  check(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ScriptChangeCheck>;
+  /** Why a planned change must not be made any more, or null. */
+  changedSince(change: PlannedChange): Promise<string | null>;
+  /** Forget what `check` recorded for changes that will not be made. */
+  drop(changes: readonly PlannedChange[]): void;
+  /** One undo for all changes of this run. */
+  group(toolCallId: string): void;
+  /** "Allow small script edits in this chat" was chosen. */
+  smallEditsAllowed(): boolean;
 }
 
 export interface HostCallsOptions {
@@ -61,7 +80,42 @@ const SCRIPT_MESSAGE: AssistantMessage = {
   timestamp: 0,
 };
 
+interface ScriptCallHooks {
+  before: (args: unknown, signal?: AbortSignal) => Promise<ScriptCallGateDecision>;
+  after?: (context: { isError: boolean; result: AgentToolResult<unknown> }) => ReturnType<ScriptCallGate["afterToolCall"]>;
+}
+
+/** One call through the same steps as a model call. `gated` is false when the arguments did not pass the tool's schema. */
+export async function runScriptCall(
+  instance: AgentTool,
+  id: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+  hooks: ScriptCallHooks,
+): Promise<{ gated: boolean; gate: ScriptCallGateDecision; isError: boolean; result: AgentToolResult<unknown>; text: string }> {
+  const seen: { gated: boolean; gate: ScriptCallGateDecision } = { gated: false, gate: undefined };
+  const outcome = await runToolCall(
+    { type: "toolCall", id, name: instance.name, arguments: args as AssistantToolArguments },
+    {
+      tools: [instance],
+      assistantMessage: SCRIPT_MESSAGE,
+      context: { messages: [], tools: [instance] },
+      signal,
+      beforeToolCall: async (context, hookSignal) => {
+        seen.gated = true;
+        seen.gate = await hooks.before(context.args, hookSignal);
+        return seen.gate;
+      },
+      afterToolCall: async (context) => hooks.after?.({ isError: context.isError, result: context.result }),
+    },
+  );
+  return { ...seen, isError: outcome.isError, result: outcome.result, text: unwrapToolOutput(textOf(outcome.result)) };
+}
+
 export class HostCalls {
+  /** What the script wants to change; nothing of it is done while the script runs. */
+  readonly changes = new ChangeList();
+  private changeCalls = 0;
   private seq = 0;
   private webSearches = 0;
   private fetches = 0;
@@ -82,32 +136,19 @@ export class HostCalls {
     if (!instance || !this.options.runGrant.declared.has(tool)) return this.refuse(tool, "NotDeclared", `tools.${tool} is not in this script's tools list.`);
     const cap = this.capFor(tool);
     if (cap) return this.refuse(tool, cap.kind, cap.message);
+    if (isChangeTool(tool)) return await this.plan(instance, args, signal);
     this.seq += 1;
     if (tool === "web_search") this.webSearches += 1;
     if (tool === "fetch_url") this.fetches += 1;
     if (tool === "import_document") this.imports += 1;
     const id = `${RUN_SCRIPT_TOOL_NAME}:${this.options.toolCallId}:${this.seq}`;
-    const seen: { gated: boolean; gate: ScriptCallGateDecision } = { gated: false, gate: undefined };
-    const outcome = await runToolCall(
-      { type: "toolCall", id, name: tool, arguments: args as AssistantToolArguments },
-      {
-        tools: [instance],
-        assistantMessage: SCRIPT_MESSAGE,
-        context: { messages: [], tools: [instance] },
-        signal,
-        beforeToolCall: async (context, hookSignal) => {
-          seen.gated = true;
-          seen.gate = await this.options.gate.gateScriptCall({ toolCall: { id, name: tool }, args: context.args, tool: instance }, this.options.runGrant, hookSignal);
-          return seen.gate;
-        },
-        afterToolCall: (context) => this.options.gate.afterToolCall({ toolCall: { id, name: tool }, isError: context.isError, result: context.result }),
-      },
-    );
-    if (signal.aborted) return this.fail(tool, "Stopped", "the run was stopped.");
-    const text = unwrapToolOutput(textOf(outcome.result));
-    // The call failed its argument check: the gate never saw it.
-    if (!seen.gated) return this.fail(tool, "BadArgs", text.split("\n\nReceived arguments")[0]);
-    if (seen.gate?.block) return this.fail(tool, KIND_BY_CAUSE[seen.gate.cause], seen.gate.reason);
+    const outcome = await runScriptCall(instance, id, args, signal, {
+      before: (checked, hookSignal) => this.options.gate.gateScriptCall({ toolCall: { id, name: tool }, args: checked, tool: instance }, this.options.runGrant, hookSignal),
+      after: (context) => this.options.gate.afterToolCall({ toolCall: { id, name: tool }, ...context }),
+    });
+    const refused = this.callProblem(tool, outcome, signal);
+    if (refused) return refused;
+    const text = outcome.text;
     if (remoteError(tool, outcome.result)) return this.fail(tool, "ToolFailed", remoteErrorText(text));
     if (outcome.isError) return this.fail(tool, "ToolFailed", text);
     const tooLarge = tooLargeReason(tool, outcome.result, text);
@@ -119,7 +160,56 @@ export class HostCalls {
     return { ok: true, value };
   }
 
+  /** A change tool: checked like the real call, then added to the list. */
+  private async plan(instance: AgentTool, given: Record<string, unknown>, signal: AbortSignal): Promise<HostCallReply> {
+    const tool = instance.name;
+    const gate = this.options.gate.changes;
+    if (!gate) return this.refuse(tool, "NotDeclared", `this script cannot call ${tool}.`);
+    const placed = this.changes.place(tool, given);
+    if ("refused" in placed) return this.fail(tool, "Refused", placed.refused);
+    this.changeCalls += 1;
+    const id = `${RUN_SCRIPT_TOOL_NAME}:${this.options.toolCallId}:change-${this.changeCalls}`;
+    let planned: PlannedChange | undefined;
+    const outcome = await runScriptCall({ ...instance, execute: async () => toolResult("Planned.") }, id, placed.args, signal, {
+      before: async (checked, hookSignal) => {
+        const args = checked as Record<string, unknown>;
+        const result = await gate.check({ toolCall: { id, name: tool }, args, tool: instance }, hookSignal);
+        if ("block" in result) return result.block;
+        planned = { id, tool, args, ...result };
+        return undefined;
+      },
+    });
+    const noChange = outcome.gate?.cause === "impossible" && outcome.gate.reason.startsWith("No change: ");
+    if (noChange && !signal.aborted) return this.planReply(tool, outcome.gate?.reason ?? "", { planned: false });
+    const refused = this.callProblem(tool, outcome, signal);
+    if (refused || !planned) {
+      if (planned) gate.drop([planned]);
+      return refused ?? this.fail(tool, "ToolFailed", outcome.text);
+    }
+    this.changes.add(planned);
+    return this.planReply(tool, `Planned: ${tool} ${changeTarget(planned)}. Nothing is changed yet.`, { planned: true });
+  }
+
+  private planReply(tool: string, text: string, data: { planned: boolean }): HostCallReply {
+    this.calls.push({ tool, ok: true });
+    return { ok: true, value: { text, data } };
+  }
+
+  /** The reply for a call that did not run or failed, or undefined. */
+  private callProblem(tool: string, outcome: Awaited<ReturnType<typeof runScriptCall>>, signal: AbortSignal): HostCallReply | undefined {
+    if (signal.aborted) return this.fail(tool, "Stopped", "the run was stopped.");
+    // The call failed its argument check: the gate never saw it.
+    if (!outcome.gated) return this.fail(tool, "BadArgs", outcome.text.split("\n\nReceived arguments")[0]);
+    if (outcome.gate?.block) return this.fail(tool, KIND_BY_CAUSE[outcome.gate.cause], outcome.gate.reason);
+    return undefined;
+  }
+
   private capFor(tool: string): { kind: string; message: string } | undefined {
+    if (isChangeTool(tool)) {
+      if (this.changeCalls >= MAX_CHANGES) return { kind: "TooManyChanges", message: `a script can plan at most ${MAX_CHANGES} changes.` };
+      if (tool === "download_file" && this.changes.downloads >= MAX_DOWNLOADS) return { kind: "TooManyDownloads", message: `a script can download at most ${MAX_DOWNLOADS} files.` };
+      return undefined;
+    }
     if (this.seq >= MAX_HOST_CALLS) return { kind: "TooManyCalls", message: `a script can make at most ${MAX_HOST_CALLS} tool calls.` };
     if (tool === "web_search" && this.webSearches >= MAX_WEB_SEARCHES) {
       return { kind: "TooManyWebSearches", message: `a script can make at most ${MAX_WEB_SEARCHES} web searches.` };

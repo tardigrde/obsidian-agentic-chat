@@ -64,19 +64,32 @@ export async function refreshLinkedNotes(app: App, from: string, to: string, not
   const refreshed: LinkedNote[] = [];
   // One wait for all canvases: the plugin updates them together, or not at all.
   const deadline = Date.now() + CANVAS_WAIT_MS;
-  for (const note of notes) {
+  const isLate = (note: LinkedNote) => note.path.toLowerCase().endsWith(".canvas") && note.before !== undefined && namesFile(note.before, from);
+  // Notes first: an edit that lands while a canvas is awaited must not count as the rename's own text.
+  for (const note of [...notes].sort((a, b) => Number(isLate(a)) - Number(isLate(b)))) {
     const path = note.path === from ? to : note.path;
-    const late = path.toLowerCase().endsWith(".canvas") && note.before !== undefined && namesFile(note.before, from);
-    const text = late ? await updatedCanvas(app, path, note.before, deadline) : await noteText(app, path);
+    const text = isLate(note) ? await updatedCanvas(app, path, note.before, deadline) : await noteText(app, path);
     const after: UndoAfter = text === undefined ? { kind: "unknown" } : await bodyAfter(text);
     refreshed.push(text === note.before ? { path, after } : { path, before: note.before, after });
   }
   return refreshed;
 }
 
-/** A canvas names a file by its full path. */
+/** A canvas names a file by its full path. Some programs write "/" as "\/" in JSON. */
 function namesFile(canvas: string, path: string): boolean {
-  return canvas.includes(JSON.stringify(path).slice(1, -1));
+  return canvas.replaceAll("\\/", "/").includes(JSON.stringify(path).slice(1, -1));
+}
+
+/** Whether two texts of one note differ at most in where their links point. */
+export function sameApartFromLinks(a: string, b: string): boolean {
+  return withoutTargets(a) === withoutTargets(b);
+}
+
+function withoutTargets(text: string): string {
+  return text
+    .replace(/\[\[[^\]|#\n]*/g, "[[")
+    .replace(/\]\([^)\n]*\)/g, "]()")
+    .replace(/"file"\s*:\s*"(?:[^"\\]|\\.)*"/g, '"file":""');
 }
 
 /** The canvas once Obsidian updated it, or as it is when the wait ends (the canvas plugin can be off). */

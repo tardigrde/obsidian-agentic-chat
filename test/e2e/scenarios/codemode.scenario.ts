@@ -441,6 +441,136 @@ export const childScriptStops: Scenario = {
   expect: { notSees: ["never sent"], vault: {}, wire: { requests: 3 } },
 };
 
+const JOBS = {
+  "Codemode/Jobs/One.md": "---\nstatus: finished\n---\nLog one, see [[Two]].\n",
+  "Codemode/Jobs/Two.md": "---\nstatus: finished\n---\nLog two.\n",
+  "Codemode/Jobs/Three.md": "---\nstatus: active\n---\nLog three.\n",
+  "Codemode/Jobs/Empty.md": "",
+  "Codemode/Job index.md": "- [[Codemode/Jobs/One|one]]\n- [[Codemode/Jobs/Two|two]]\n",
+};
+const ARCHIVE = `const { paths } = await tools.vault_inspect({ action: "search", kind: "files", path: "Codemode/Jobs", query: "*.md" });
+let moved = 0;
+for (const path of paths) {
+  const note = await tools.read(path);
+  if (!note.content) await tools.delete({ path });
+  if (!/status: finished/.test(note.content)) continue;
+  const newPath = path.replace("Jobs/", "Done/");
+  await tools.rename({ path, newPath });
+  await tools.set_properties({ path: newPath, properties: { archived: true } });
+  moved++;
+}
+return "moved " + moved;`;
+const CHANGE_TOOLS = ["vault_inspect", "read", "rename", "set_properties", "delete"];
+
+/** The text of every file below `folder`, by path, straight from the disk. */
+const filesIn = (folder: string) =>
+  browser.executeObsidian(async ({ app }, root) => {
+    const files = app.vault.getFiles().filter((file) => file.path.startsWith(root)).sort((a, b) => a.path.localeCompare(b.path));
+    return Object.fromEntries(await Promise.all(files.map(async (file) => [file.path, await app.vault.adapter.read(file.path)] as const)));
+  }, folder);
+
+export const changesCard: Scenario = {
+  id: "CODE-changes-card",
+  claims: ["APPR-15", "CMD-24"],
+  phone: true,
+  settings: ON,
+  vault: JOBS,
+  turns: [tool("run_script", { summary: "Archive the finished jobs", tools: CHANGE_TOOLS, source: ARCHIVE }, { id: "call_c30" }), text("Two jobs are archived.")],
+  act: async () => {
+    const before = await filesIn("Codemode/Job");
+    await sendPrompt("archive the finished jobs and delete the empty ones");
+    await waitForApproval(30_000);
+    // One card with the counts first and every change below it, before anything changed.
+    await expectUserSees(`${PENDING_APPROVAL} .agentic-chat-approval-desc`);
+    expect(await $(`${PENDING_APPROVAL} .agentic-chat-approval-desc`).getText()).toBe("1 delete, 2 property changes, 2 moves. Nothing is changed yet.");
+    const rows = await $$(`${PENDING_APPROVAL} [data-ac="script-change"]`).map((row) => row.getText());
+    expect(rows[0]).toBe("Codemode/Jobs/Empty.md");
+    expect(rows).toHaveLength(5);
+    await expectUserSees(`${PENDING_APPROVAL} [data-ac="approval-allow"]`);
+    expect(await $(`${PENDING_APPROVAL} [data-ac="approval-allow"]`).getText()).toBe("Allow 5 changes");
+    expect(await $(`${PENDING_APPROVAL} [data-ac="approval-always"]`).isExisting()).toBe(false);
+    expect(await filesIn("Codemode/Job")).toEqual(before);
+    await allowApproval();
+    await waitForTranscript("Two jobs are archived.", 30_000);
+    const after = await filesIn("Codemode/");
+    expect(Object.keys(after).filter((path) => /\/(Jobs|Done)\//.test(path))).toEqual(["Codemode/Done/One.md", "Codemode/Done/Two.md", "Codemode/Jobs/Three.md"]);
+    expect(after["Codemode/Done/One.md"]).toContain("archived: true");
+    expect(after["Codemode/Job index.md"]).toBe("- [[One|one]]\n- [[Two|two]]\n");
+
+    // One /undo brings back every byte, the links too.
+    await submitComposer("/undo");
+    await waitForTranscript("Undid 5 changes.", 30_000);
+    expect(await filesIn("Codemode/Job")).toEqual(before);
+  },
+  expect: {
+    sees: ["Two jobs are archived.", "Undid 5 changes."],
+    vault: {},
+    session: { toolResults: { call_c30: { isError: false } }, contains: ["All 5 changes were made: 1 delete, 2 property changes, 2 moves."] },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "moved 2" }] },
+  },
+};
+
+export const changesDenied: Scenario = {
+  id: "CODE-changes-deny",
+  claims: ["APPR-15"],
+  settings: ON,
+  vault: JOBS,
+  turns: [tool("run_script", { summary: "Archive the finished jobs", tools: CHANGE_TOOLS, source: ARCHIVE }, { id: "call_c31" }), text("Nothing was archived.")],
+  act: async () => {
+    await sendPrompt("archive the finished jobs");
+    await waitForApproval(30_000);
+    await denyApproval();
+    await waitForTranscript("Nothing was archived.", 30_000);
+  },
+  expect: {
+    sees: ["Nothing was archived."],
+    vault: {},
+    session: { toolResults: { call_c31: { isError: true } }, absent: ["moved 2"] },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "The user declined this action." }] },
+  },
+};
+
+const MANY = 150;
+const MANY_NOTES = Object.fromEntries(Array.from({ length: MANY }, (_, i) => [`Codemode/Many/N${i}.md`, `---\nstage: draft\n---\nText ${i}.\n`]));
+
+export const changesStopped: Scenario = {
+  id: "CODE-changes-stop",
+  claims: ["APPR-15", "CMD-24"],
+  settings: ON,
+  vault: MANY_NOTES,
+  turns: [
+    tool("run_script", {
+      summary: "Publish every note",
+      tools: ["vault_inspect", "set_properties"],
+      source: `const { paths } = await tools.vault_inspect({ action: "search", kind: "files", path: "Codemode/Many", query: "*.md", maxResults: 300 });
+for (const path of paths) await tools.set_properties({ path, properties: { stage: "published" } });
+return "published " + paths.length;`,
+    }, { id: "call_c32" }),
+    text("never sent"),
+  ],
+  act: async () => {
+    await sendPrompt("publish every note in Many");
+    await waitForApproval(40_000);
+    await allowApproval();
+    const published = async () => Object.values(await filesIn("Codemode/Many/")).filter((note) => note.includes("published")).length;
+    await browser.waitUntil(async () => (await published()) > 0, { timeout: 15_000, interval: 20, timeoutMsg: "no note was published" });
+    await $('[data-ac="stop"]').click();
+    await waitForIdle(15_000);
+    const done = await published();
+    expect(done).toBeGreaterThan(0);
+    expect(done).toBeLessThan(MANY);
+    // The row tells the user the true number.
+    if (!(await $('[data-ac="step"] .agentic-chat-step-name').isDisplayed())) await $('[data-ac="activity-head"]').click();
+    await $('[data-ac="step"] .agentic-chat-step-name').click();
+    await expectUserSees('[data-ac="script-changes-made"]');
+    expect(await $('[data-ac="script-changes-made"]').getText()).toBe(`${done} of ${MANY} changes made`);
+    await submitComposer("/undo");
+    await waitForTranscript(`Undid ${done} changes.`, 30_000);
+    expect(await published()).toBe(0);
+  },
+  expect: { notSees: ["never sent"], vault: {}, wire: { requests: 1 } },
+};
+
 /** A one-page PDF with one line of text. */
 const pdf = (line: string): string => {
   const stream = `BT /F1 12 Tf 20 100 Td (${line}) Tj ET`;

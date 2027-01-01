@@ -18,7 +18,8 @@ vi.mock("../../../src/codemode/availability", () => ({
 }));
 
 const MAX_SECTION_TOKENS = 160;
-const MAX_DESCRIPTION_TOKENS = 500;
+/** 500 while scripts could only read; the six tools that plan changes took 60 more. */
+const MAX_DESCRIPTION_TOKENS = 560;
 
 async function firstRequest(experiments: Record<string, boolean>): Promise<{ systemPrompt: string; tools: Tool[] }> {
   let first: Context | undefined;

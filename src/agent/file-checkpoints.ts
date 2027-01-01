@@ -1,10 +1,13 @@
 import type { App } from "obsidian";
 import type { ObsidianSessionManager } from "../session/session-manager";
-import { applyUndo, refreshUndoAfter, UndoRefusedError, type UndoEntry } from "./undo";
+import { applyUndo, refreshUndoAfter, shortList, UndoRefusedError, type UndoEntry } from "./undo";
 import type { FileCheckpoint } from "./checkpoint-types";
 import { errorMessage } from "../utils/errors";
 
 export type { FileCheckpoint } from "./checkpoint-types";
+
+/** What one /undo answer shows about single notes. */
+const MAX_NOTES = 5;
 
 export interface FileCheckpointCreateInput {
   toolCallId: string;
@@ -72,13 +75,14 @@ export async function refreshFileCheckpoint(app: App, checkpoint: FileCheckpoint
  */
 export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint): Promise<FileCheckpointRestoreResult> {
   const restored: string[] = [];
+  const notes: string[] = [];
   const failed: FileCheckpointRestoreFailure[] = [];
   let remaining: readonly UndoEntry[] = [];
 
   for (let index = checkpoint.entries.length - 1; index >= 0; index -= 1) {
     const entry = checkpoint.entries[index];
     try {
-      restored.push(await applyUndo(app, entry));
+      restored.push(await applyUndo(app, entry, notes));
     } catch (error) {
       const refused = error instanceof UndoRefusedError;
       failed.push({ entry, error: errorMessage(error), refused });
@@ -95,17 +99,19 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     failed,
     remaining,
     refused: failed.some((failure) => failure.refused),
-    summary: restoreSummary(restored, failed),
+    summary: checkpoint.entries.length === 1 ? (restored[0] ?? `Could not undo: ${failed[0]?.error ?? "unknown failure"}`) : groupSummary(restored, failed, notes),
   };
 }
 
-function restoreSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[]): string {
-  if (failed.length === 0) {
-    if (restored.length === 1) return restored[0] ?? "Checkpoint restored.";
-    return `Restored ${restored.length} checkpoint changes.`;
-  }
-  const first = failed[0];
-  const detail = first ? first.error : "unknown failure";
-  if (restored.length === 0) return `Could not undo: ${detail}`;
-  return `Partially restored ${restored.length} checkpoint changes; ${failed.length} failed: ${detail}`;
+/** The undo of a script's changes: how many, and every note that the user must check. */
+function groupSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[], notes: readonly string[]): string {
+  const kept = failed.filter((failure) => failure.refused).map(({ entry }) => (entry.kind === "rename" ? entry.to : entry.path));
+  const broken = failed.find((failure) => !failure.refused);
+  return [
+    `Undid ${restored.length} ${restored.length === 1 ? "change" : "changes"}${failed.length > 0 ? `, ${failed.length} not` : ""}.`,
+    ...(kept.length > 0 ? [`Kept, because the text is no longer what the agent left: ${shortList(kept)}.`] : []),
+    ...(broken ? [`Stopped: ${broken.error} Run /undo again to go on.`] : []),
+    ...notes.slice(0, MAX_NOTES),
+    ...(notes.length > MAX_NOTES ? [`And ${notes.length - MAX_NOTES} more notes like this.`] : []),
+  ].join(" ");
 }
