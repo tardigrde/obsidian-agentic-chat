@@ -8,7 +8,7 @@ import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
 import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
-import { bodyAfter, captureLinkedNotes, linkedNotesNow, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
+import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** A refusal to undo: the file changed since the agent, or its result cannot
@@ -238,39 +238,59 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   // The rename lands at the canonical parent, so `to` can differ from the indexed spelling (NFC/NFD).
   const file = findVaultEntry(app, entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
-  // A new file may hold the original path now; renaming back would clobber it.
-  const occupant = findVaultEntry(app, entry.from);
-  // A case- or normalization-only rename finds itself on a forgiving disk: that is no occupant.
-  const sameEntry = occupant === file || entry.from.normalize("NFC").toLowerCase() === entry.to.normalize("NFC").toLowerCase();
-  if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
-    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
-  }
+  await assertPathFree(app, file, entry);
   const done = `Renamed ${entry.to} back to ${entry.from}.`;
   if (!entry.links) {
     await renameVaultEntry(app, file, entry.from);
     return done;
   }
   const { untouched, changedSince } = await linkedNotesNow(app, file.path, entry.links);
+  // Reading many notes takes time: a file can have come to the old path meanwhile.
+  await assertPathFree(app, file, entry);
   // No link update when every old text is at hand: Obsidian would also rewrite notes that the rename never touched.
   if (changedSince.length === 0) await moveUndoFile(app, file, entry.from);
   else await renameVaultEntry(app, file, entry.from);
   const left = [...changedSince];
+  const failed: string[] = [];
   for (const note of untouched) {
     const path = note.path === entry.to ? entry.from : note.path;
-    if (!(await restoreLinkedNote(app, path, note.before, changedSince.length === 0 ? note.now : undefined))) left.push(path);
+    try {
+      // After a move with link updates, a note holds the text Obsidian wrote.
+      const expected = changedSince.length === 0 ? note.now : await noteText(app, path);
+      if (!(await restoreLinkedNote(app, path, note.before, expected))) left.push(path);
+    } catch {
+      // The file is back: a failure here must not make the next /undo try the move again.
+      failed.push(path);
+    }
   }
-  if (left.length === 0) return done;
-  const shown = left.slice(0, 5).join(", ") + (left.length > 5 ? ` and ${left.length - 5} more` : "");
-  return `${done} Changed since the rename, so only the links were updated: ${shown}. Check them.`;
+  return [
+    done,
+    ...(left.length > 0 ? [`Changed since the rename, so only the links were updated: ${shortList(left)}. Check them.`] : []),
+    ...(failed.length > 0 ? [`The old links could not be written back in: ${shortList(failed)}. Check them.`] : []),
+  ].join(" ");
+}
+
+function shortList(paths: readonly string[]): string {
+  return paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
+}
+
+/** A new file may hold the original path now; renaming back would clobber it. */
+async function assertPathFree(app: App, file: TFile, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<void> {
+  const occupant = findVaultEntry(app, entry.from);
+  // A case- or normalization-only rename finds itself on a forgiving disk: that is no occupant.
+  const sameEntry = occupant === file || entry.from.normalize("NFC").toLowerCase() === entry.to.normalize("NFC").toLowerCase();
+  if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
+    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
+  }
 }
 
 /** Put the old text back, unless the note no longer holds `expected`. */
-async function restoreLinkedNote(app: App, path: string, before: string, expected?: string): Promise<boolean> {
+async function restoreLinkedNote(app: App, path: string, before: string, expected: string | undefined): Promise<boolean> {
   const note = findVaultEntry(app, path);
   if (!(note instanceof TFile)) return false;
   let restored = false;
   await app.vault.process(note, (content) => {
-    restored = expected === undefined || content === expected;
+    restored = content === expected;
     return restored ? before : content;
   });
   return restored;

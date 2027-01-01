@@ -62,10 +62,12 @@ export async function captureLinkedNotes(app: App, from: string, to: string): Pr
 /** After the rename: what each note holds now, and no old text for a note that did not change. */
 export async function refreshLinkedNotes(app: App, from: string, to: string, notes: readonly LinkedNote[]): Promise<LinkedNote[]> {
   const refreshed: LinkedNote[] = [];
+  // One wait for all canvases: the plugin updates them together, or not at all.
+  const deadline = Date.now() + CANVAS_WAIT_MS;
   for (const note of notes) {
     const path = note.path === from ? to : note.path;
     const late = path.toLowerCase().endsWith(".canvas") && note.before !== undefined && namesFile(note.before, from);
-    const text = late ? await updatedCanvas(app, path, note.before) : await noteText(app, path);
+    const text = late ? await updatedCanvas(app, path, note.before, deadline) : await noteText(app, path);
     const after: UndoAfter = text === undefined ? { kind: "unknown" } : await bodyAfter(text);
     refreshed.push(text === note.before ? { path, after } : { path, before: note.before, after });
   }
@@ -78,9 +80,9 @@ function namesFile(canvas: string, path: string): boolean {
 }
 
 /** The canvas once Obsidian updated it, or as it is when the wait ends (the canvas plugin can be off). */
-async function updatedCanvas(app: App, path: string, before: string | undefined): Promise<string | undefined> {
+async function updatedCanvas(app: App, path: string, before: string | undefined, deadline: number): Promise<string | undefined> {
   let text = await noteText(app, path);
-  for (let waited = 0; text === before && waited < CANVAS_WAIT_MS; waited += CANVAS_POLL_MS) {
+  while (text === before && Date.now() < deadline) {
     await new Promise((resolve) => window.setTimeout(resolve, CANVAS_POLL_MS));
     text = await noteText(app, path);
   }
@@ -109,6 +111,10 @@ export async function linkedNotesNow(app: App, to: string, notes: readonly Linke
   for (const [source, targets] of Object.entries(links)) {
     if (!known.has(source) && source !== to && (targets[to] ?? 0) > 0) changedSince.push(source);
   }
+  for (const canvas of app.vault.getFiles?.() ?? []) {
+    if (canvas.extension !== "canvas" || known.has(canvas.path) || changedSince.includes(canvas.path)) continue;
+    if (namesFile(await app.vault.read(canvas), to)) changedSince.push(canvas.path);
+  }
   return { untouched, changedSince };
 }
 
@@ -134,7 +140,7 @@ function linkName(path: string): string {
 }
 
 /** The text of a note or canvas; undefined for anything else, and for a file that is gone. */
-async function noteText(app: App, path: string): Promise<string | undefined> {
+export async function noteText(app: App, path: string): Promise<string | undefined> {
   const file = findVaultEntry(app, path);
   return file instanceof TFile && /\.(md|canvas)$/i.test(file.path) ? app.vault.read(file) : undefined;
 }
