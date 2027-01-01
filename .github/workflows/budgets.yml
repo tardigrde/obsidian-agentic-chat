@@ -36,7 +36,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tardigrde/ci-image:26.15.1@sha256:7d88a0db79331c8c6aaa4545082b4795ac6345ca3ef2ba17c64338fc8ea666b3
+      image: ghcr.io/tardigrde/ci-image:26.15.1@sha256:435799ca3f4aae26ccc24761f1662e50687077065ac553e664ff88815c8f4f20
     permissions:
       contents: read
     timeout-minutes: 20
