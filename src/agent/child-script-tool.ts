@@ -18,7 +18,7 @@ export interface ChildScriptToolOptions {
   scriptTools: readonly AgentTool[];
   /** `subagent:<n>`: the calls of the script belong to the child, so a Stop or an undo of the main agent does not touch them. */
   namespace: string;
-  run?: RunScriptToolOptions["run"];
+  run?: NonNullable<RunScriptToolOptions["run"]>;
 }
 
 export function createChildScriptTool(options: ChildScriptToolOptions): AgentTool {

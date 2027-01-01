@@ -107,9 +107,8 @@ async function listArtifacts(store: ToolArtifactStoreLike, params: ArtifactParam
   const sourceKind = normalizeSourceKind(params.sourceKind);
   const limit = normalizeLimit(params.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
   const artifacts = (await store.listArtifacts?.()) ?? [];
-  const visible = artifacts
-    .filter((artifact) => !sourceKind || artifact.sourceKind === sourceKind)
-    .slice(0, limit);
+  const matching = artifacts.filter((artifact) => !sourceKind || artifact.sourceKind === sourceKind);
+  const visible = matching.slice(0, limit);
   const result = toolResult(formatArtifactList(visible, sourceKind), {
     action: "list",
     count: visible.length,
@@ -118,7 +117,7 @@ async function listArtifacts(store: ToolArtifactStoreLike, params: ArtifactParam
     totalAvailable: artifacts.length,
   });
   const rows = visible.map(({ id, label, sourceKind: kind, charLength }) => ({ id, label, sourceKind: kind, charLength }));
-  return withScriptData(result, { artifacts: rows, truncated: visible.length < artifacts.length });
+  return withScriptData(result, { artifacts: rows, truncated: visible.length < matching.length });
 }
 
 async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {

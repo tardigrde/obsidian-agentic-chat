@@ -245,11 +245,10 @@ export class AgentService {
       webFetch: this.webFetch,
       artifactStore: options.artifactStore,
       // Deferred: the controller is constructed next and shares this runtime's registry.
-      toolCalls: {
+      scriptGate: () => this.toolCalls, toolCalls: {
         beforeToolCall: (context, signal) => this.toolCalls.beforeToolCall(context, signal),
         afterToolCall: (context) => this.toolCalls.afterToolCall(context),
       },
-      scriptGate: () => this.toolCalls,
       background: {
         onChildUpdate: (toolCallId, details) => this.listeners.emitSubagentUpdate(toolCallId, details),
         deliverReport: (report) => {
