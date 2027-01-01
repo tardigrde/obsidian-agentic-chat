@@ -401,5 +401,14 @@
     "path": "src/agent/edit-preview.ts",
     "old": "after: withLineEndsOf(currentContent ?? \"\", asString(raw.content)),",
     "new": "after: asString(raw.content),"
+  },
+  {
+    "id": "CODE-c19-stop-during-the-check",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The user presses Stop while the next change of a script is checked, and the change is made all the same.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "!decision && options.signal.aborted ?",
+    "new": "!decision && options.signal.aborted && id === \"\" ?"
   }
 ]

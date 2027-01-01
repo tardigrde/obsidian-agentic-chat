@@ -185,6 +185,23 @@ describe("a script that changes notes", () => {
     expect(chat.controller.canUndo()).toBe(false);
   });
 
+  it("Stop during the last check of a change does not make it", async () => {
+    const stop = new AbortController();
+    const chat = await setup({ files: notes(3) });
+    const gate = chat.controller.gateScriptCall.bind(chat.controller);
+    chat.controller.gateScriptCall = async (context, grant, signal, planned) => {
+      const decision = await gate(context, grant, signal, planned);
+      if (planned) stop.abort();
+      return decision;
+    };
+
+    const result = await chat.run(EDIT_ALL, stop.signal);
+
+    expect(chat.contents()).toEqual(notes(3));
+    expect(result.text).toContain("0 of 3 changes made, then the user pressed Stop.");
+    expect(chat.controller.canUndo()).toBe(false);
+  });
+
   it("one /undo keeps a note that the user changed afterwards, and names it", async () => {
     const files = notes(3);
     const chat = await setup({ files, mode: "yolo" });

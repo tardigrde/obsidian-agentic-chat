@@ -92,7 +92,10 @@ async function makeOne(change: PlannedChange, options: MakeChangesOptions, ownTe
   // A note change runs to its end, so the report and the undo are true. A download or a server can take minutes: Stop ends it.
   const signal = tool === "download_file" || change.outside !== undefined ? options.signal : new AbortController().signal;
   const outcome = await runScriptCall(instance, id, change.args, signal, {
-    before: (args, hookSignal) => options.gate.gateScriptCall({ toolCall: { id, name: tool }, args, tool: instance }, options.runGrant, hookSignal, true),
+    before: async (args, hookSignal) => {
+      const decision = await options.gate.gateScriptCall({ toolCall: { id, name: tool }, args, tool: instance }, options.runGrant, hookSignal, true);
+      return !decision && options.signal.aborted ? { block: true, reason: "the user pressed Stop.", cause: "stopped" } : decision;
+    },
     after: (context) => options.gate.afterToolCall({ toolCall: { id, name: tool }, ...context }),
   });
   if (outcome.gate?.block) return { reason: outcome.gate.reason };
