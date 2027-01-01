@@ -434,7 +434,7 @@ export const childScriptStops: Scenario = {
     await waitForIdle();
     await gateway.waitForRequests(3);
     // The program hangs in its worker: only ending the worker ends the script.
-    await browser.waitUntil(async () => await browser.execute(() => (document.querySelector('[data-ac="subagent-log"]')?.textContent ?? "").includes("Count notes per tag")), { timeout: 15_000, timeoutMsg: "the row never showed the script of the child" });
+    await browser.waitUntil(async () => await browser.execute(() => (document.querySelector('[data-ac="subagent-log"]')?.textContent ?? "").includes("run_script")), { timeout: 15_000, timeoutMsg: "the row never showed the script of the child" });
     await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-stop"]')?.click());
     await browser.waitUntil(async () => /1 stopped/.test(await $('[data-ac="activity-head"]').getText()), { timeout: 15_000, timeoutMsg: "the child with a stuck script did not stop" });
   },
