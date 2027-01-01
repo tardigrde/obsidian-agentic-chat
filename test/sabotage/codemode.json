@@ -24,7 +24,7 @@
     "new": "  if (state.runGrant) {"
   },
   {
-    "id": "CODE-s4-change-runs-at-once",
+    "id": "CODE-s4-write-scriptable",
     "claim": "APPR-16",
     "bug": "write runs at once in a script, so a script changes the vault without the card with its changes (I-1).",
     "path": "src/codemode/host-calls.ts",

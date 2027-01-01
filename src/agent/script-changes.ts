@@ -8,6 +8,7 @@ import { sha256HexAsync } from "../utils/sha256";
 import { createFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import type { BeforeToolCallContext, ScriptCallGateDecision } from "./tool-approval-types";
 import { captureUndo, summarizeFileBody } from "./undo";
+import { normalizeVaultPath } from "../vault/path";
 
 export interface ScriptChangesOptions {
   app: App;
@@ -21,6 +22,14 @@ export interface ScriptChangesOptions {
 /** The chat's side of the changes a script plans: the checks, what each file held, and the one undo. */
 export class ScriptChanges implements ScriptChangeGate {
   constructor(private readonly options: ScriptChangesOptions) {}
+
+  plainPath(path: string): string | undefined {
+    try {
+      return normalizeVaultPath(path);
+    } catch {
+      return undefined;
+    }
+  }
 
   async check(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ScriptChangeCheck> {
     const block = await this.options.check(context, signal);

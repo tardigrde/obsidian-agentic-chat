@@ -1,4 +1,3 @@
-import { normalizeVaultPath } from "../vault/path";
 import { MAX_SMALL_CHANGES } from "./limits";
 
 /**
@@ -101,6 +100,9 @@ export class ChangeList {
   private readonly planned: PlannedChange[] = [];
   private readonly uses = new Map<string, PathUse>();
 
+  /** `plainPath`: the path as the tools read it; undefined when a tool refuses it, with its own reason. */
+  constructor(private readonly plainPath: (path: string) => string | undefined) {}
+
   get size(): number {
     return this.planned.length;
   }
@@ -124,7 +126,7 @@ export class ChangeList {
    * order of the other changes never matters.
    */
   place(tool: string, args: Record<string, unknown>): { args: Record<string, unknown> } | { refused: string } {
-    const path = plainPath(args.path);
+    const path = this.pathOf(args.path);
     if (path === undefined) return { args };
     if (args.recursive === true) return { refused: "A script cannot delete a folder. Use the delete tool after the script." };
     const use = this.uses.get(pathKey(path));
@@ -139,18 +141,22 @@ export class ChangeList {
   private placeMove(args: Record<string, unknown>, path: string, use: PathUse | undefined): { args: Record<string, unknown> } | { refused: string } {
     if (use?.movedTo !== undefined) return { refused: movedAway(path, use.movedTo) };
     if (use && !use.content) return { refused: changedTwice(path) };
-    const target = plainPath(args.newPath);
+    const target = this.pathOf(args.newPath);
     if (target !== undefined && pathKey(target) !== pathKey(path) && this.uses.has(pathKey(target))) {
       return { refused: `Another change of this script already uses ${target}.` };
     }
     return { args };
   }
 
+  private pathOf(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim() ? this.plainPath(value) : undefined;
+  }
+
   add(change: PlannedChange): void {
     this.planned.push(change);
-    const path = plainPath(change.args.path) ?? "";
+    const path = this.pathOf(change.args.path) ?? "";
     const key = pathKey(path);
-    const target = change.tool === "rename" ? plainPath(change.args.newPath) : undefined;
+    const target = change.tool === "rename" ? this.pathOf(change.args.newPath) : undefined;
     if (target === undefined) {
       this.uses.set(key, { ...this.uses.get(key), ...(isContentTool(change.tool) ? { content: true as const } : {}) });
       return;
@@ -170,16 +176,6 @@ function changedTwice(path: string): string {
 
 function movedAway(path: string, to: string): string {
   return `This script moves ${path} to ${to}. Use the new path.`;
-}
-
-/** The path as the tools read it; undefined when a tool refuses it, with its own reason. */
-function plainPath(value: unknown): string | undefined {
-  if (typeof value !== "string" || !value.trim()) return undefined;
-  try {
-    return normalizeVaultPath(value);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Some disks see "A.md" and "a.md" as one file. */

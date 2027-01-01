@@ -29,6 +29,8 @@ export interface ScriptCallGate {
 export type ScriptChangeCheck = { block: NonNullable<ScriptCallGateDecision> } | Pick<PlannedChange, "state" | "overwrites">;
 
 export interface ScriptChangeGate {
+  /** The path as the tools read it, or undefined when they refuse it. */
+  plainPath(path: string): string | undefined;
   /** Every check of the real call. It changes nothing. */
   check(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ScriptChangeCheck>;
   /** Why a planned change must not be made any more, or null. */
@@ -114,7 +116,7 @@ export async function runScriptCall(
 
 export class HostCalls {
   /** What the script wants to change; nothing of it is done while the script runs. */
-  readonly changes = new ChangeList();
+  readonly changes: ChangeList;
   private changeCalls = 0;
   private seq = 0;
   private webSearches = 0;
@@ -123,7 +125,9 @@ export class HostCalls {
   private refused = 0;
   private readonly calls: HostCallRecord[] = [];
 
-  constructor(private readonly options: HostCallsOptions) {}
+  constructor(private readonly options: HostCallsOptions) {
+    this.changes = new ChangeList((path) => options.gate.changes?.plainPath(path));
+  }
 
   /** Every call the program made, in order, with its outcome. */
   get records(): readonly HostCallRecord[] {
