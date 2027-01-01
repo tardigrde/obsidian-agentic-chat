@@ -27,7 +27,7 @@ export const EXPERIMENTS: readonly ExperimentDefinition[] = Object.freeze([
     id: "codemode",
     label: "Scripts (run_script)",
     description:
-      "The agent can write a short program that calls many tools and returns only the answer. " +
+      "The agent can write a short program that calls several tools and returns only the answer. " +
       "If a script changes notes, one card lists the changes before they are made. An MCP tool can change more, if its server can reach your vault.",
     issue: 597,
     tools: ["run_script"],
