@@ -1,4 +1,4 @@
-import type { App } from "obsidian";
+import { TFile, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { SMALL_SCRIPT_EDITS_GRANT, type PlannedChange } from "../codemode/change-list";
 import type { ScriptChangeCheck, ScriptChangeGate } from "../codemode/host-calls";
@@ -9,6 +9,7 @@ import { createFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import type { BeforeToolCallContext, ScriptCallGateDecision } from "./tool-approval-types";
 import { captureUndo, summarizeFileBody } from "./undo";
 import { normalizeVaultPath } from "../vault/path";
+import { findVaultEntry } from "../vault/path-lookup";
 
 export interface ScriptChangesOptions {
   app: App;
@@ -65,9 +66,17 @@ export class ScriptChanges implements ScriptChangeGate {
     return this.options.chatGrants.has(SMALL_SCRIPT_EDITS_GRANT);
   }
 
-  /** What the file holds now; undefined when `/undo` could not bring it back. A move and a download check their paths themselves. */
+  /** A move and a download do not need the text: which file is at the path, and whether the new path is free. */
+  private pathState(args: { path?: unknown; newPath?: unknown }): string {
+    const at = (path: unknown) => (typeof path === "string" ? findVaultEntry(this.options.app, path) : null);
+    const file = at(args.path);
+    const now = file instanceof TFile ? `${file.stat.mtime}:${file.stat.size}` : "none";
+    return `${now}:${at(args.newPath) ? "taken" : "free"}`;
+  }
+
+  /** What the file holds now; undefined when `/undo` could not bring it back. */
   private async fileState(tool: string, args: unknown): Promise<Pick<PlannedChange, "state" | "overwrites"> | undefined> {
-    if (tool === "rename" || tool === "download_file") return { state: "", overwrites: false };
+    if (tool === "rename" || tool === "download_file") return { state: this.pathState(args as { path?: unknown; newPath?: unknown }), overwrites: false };
     const undo = await captureUndo(this.options.app, tool, args);
     if (undo?.kind !== "content" && undo?.kind !== "delete") return undefined;
     if (undo.before === null) return { state: "new", overwrites: false };

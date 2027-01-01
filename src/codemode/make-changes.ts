@@ -68,7 +68,8 @@ async function makeOne(change: PlannedChange, options: MakeChangesOptions): Prom
   const { id, tool } = change;
   const instance = options.tools.get(tool);
   if (!instance) return `there is no tool named ${tool}.`;
-  const changed = await options.changeGate.changedSince(change);
+  // A move can come after a text change of the same note by this script, and it takes the note as it is.
+  const changed = tool === "rename" ? null : await options.changeGate.changedSince(change);
   if (changed) return changed;
   // A note change runs to its end, so the report and the undo are true. A download can take minutes: Stop ends it.
   const signal = tool === "download_file" ? options.signal : new AbortController().signal;

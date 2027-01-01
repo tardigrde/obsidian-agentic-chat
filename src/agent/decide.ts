@@ -63,7 +63,7 @@ export type Decision =
   | { kind: "block"; reason: string; audit: "denied" | "none"; labeled: boolean; terminate?: true; cause: BlockCause };
 
 export const CHAT_GRANT_REASON = "Allowed in this chat.";
-export const SCRIPT_CARD_REASON = "Approved on the script card.";
+export const SCRIPT_CARD_REASON = "Approved for this script.";
 
 /** A child agent cannot reach the user, so an `ask` becomes a denial. */
 function subagentApprovalDeniedReason(toolName: string): string {

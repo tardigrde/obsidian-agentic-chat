@@ -329,6 +329,7 @@ describe("file checkpoints", () => {
     const result = await restoreFileCheckpoint(app, checkpoint);
 
     expect(result.remaining).toEqual([older, stuck]);
+    expect(result.summary).toContain("Undid 1 change, 2 not.");
     expect(files.get("C.md")).toBe("old c");
     expect(files.get("A.md")).toBe("new a");
   });

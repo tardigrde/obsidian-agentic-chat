@@ -191,6 +191,19 @@ describe("a script that changes notes", () => {
     expect(chat.contents()).toEqual({ "Empty.md": "an idea" });
   });
 
+  it.each([
+    ["a move whose note was replaced by another one", async (vault: ReturnType<typeof vaultBackedApp>["vault"]) => {
+      await vault.rename(vault.getFiles().find((file) => file.path === "N02.md")!, "Kept.md");
+      await vault.create("N02.md", "another note");
+    }, { "N01.md": "text 1", "N02.md": "another note", "Kept.md": "text 2" }],
+    ["a move whose new path is taken now", async (vault: ReturnType<typeof vaultBackedApp>["vault"]) => void (await vault.create("Done.md", "mine")), { ...notes(2), "Done.md": "mine" }],
+  ])("makes nothing for %s", async (_name, onCard, after) => {
+    const chat = await setup({ files: notes(2), onCard });
+    const result = await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.rename({ path: "N02.md", newPath: "Done.md" })`);
+    expect(result).toMatchObject({ status: "partial", changes: { planned: 2, made: 0 } });
+    expect(chat.contents()).toEqual(after);
+  });
+
   it("two scripts of one answer run one after the other", async () => {
     const { script } = await setup();
     expect(script.executionMode).toBe("sequential");

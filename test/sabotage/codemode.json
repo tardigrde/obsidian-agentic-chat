@@ -288,5 +288,14 @@
     "path": "src/codemode/run-script-tool.ts",
     "old": "if (outcome.status !== \"ok\") {",
     "new": "if (outcome.status !== \"ok\" && hostCalls.changes.size === 0) {"
+  },
+  {
+    "id": "CODE-c7-stale-move-made",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A note that replaced the planned one while the card was open is moved in its place.",
+    "path": "src/agent/script-changes.ts",
+    "old": "return { state: this.pathState(args as { path?: unknown; newPath?: unknown }), overwrites: false };",
+    "new": "return { state: \"\", overwrites: false };"
   }
 ]

@@ -99,16 +99,16 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     failed,
     remaining,
     refused: failed.some((failure) => failure.refused),
-    summary: checkpoint.entries.length === 1 ? (restored[0] ?? `Could not undo: ${failed[0]?.error ?? "unknown failure"}`) : groupSummary(restored, failed, notes),
+    summary: checkpoint.entries.length === 1 ? (restored[0] ?? `Could not undo: ${failed[0]?.error ?? "unknown failure"}`) : groupSummary(restored, failed, notes, checkpoint.entries.length - restored.length),
   };
 }
 
 /** The undo of a script's changes: how many, and every note that the user must check. */
-function groupSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[], notes: readonly string[]): string {
+function groupSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[], notes: readonly string[], left: number): string {
   const kept = failed.filter((failure) => failure.refused).map(({ entry }) => (entry.kind === "rename" ? entry.to : entry.path));
   const broken = failed.find((failure) => !failure.refused);
   const unit = restored.length === 1 ? "change" : "changes";
-  const notDone = failed.length > 0 ? `, ${failed.length} not` : "";
+  const notDone = left > 0 ? `, ${left} not` : "";
   return [
     `Undid ${restored.length} ${unit}${notDone}.`,
     ...(kept.length > 0 ? [`Kept, because the text is no longer what the agent left: ${shortList(kept)}.`] : []),
