@@ -114,13 +114,13 @@ describe("undo of a rename while the vault changes", () => {
     const start = Date.now();
     let ended = 0;
     const renamed = rename(vault).then(() => (ended = Date.now()));
-    // The digests run outside the fake clock: give them a real turn between the steps.
+    // The digests run outside the fake clock: it goes on only while the undo really waits.
     while (ended === 0) {
       await new Promise((resolve) => setImmediate(resolve));
-      vi.advanceTimersByTime(50);
+      if (vi.getTimerCount() > 0) vi.advanceTimersByTime(50);
     }
     await renamed;
 
-    expect(ended - start).toBeLessThan(4_000);
+    expect(ended - start).toBeLessThan(2_100);
   });
 });
