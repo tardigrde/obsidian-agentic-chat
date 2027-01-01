@@ -4786,5 +4786,14 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "text = withLineEndsOf(content, params.content);",
     "new": "text = params.content;"
+  },
+  {
+    "id": "UNDO-link-edit-during-move-lost",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "An edit that changes only another link while /undo moves a note back is overwritten with the old text.",
+    "path": "src/agent/undo-links.ts",
+    "old": "    if (old === next) return true;\n",
+    "new": "    if (old !== undefined) return true;\n"
   }
 ]

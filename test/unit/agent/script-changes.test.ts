@@ -306,6 +306,13 @@ describe("when the card shows", () => {
     expect(chat.cards).toHaveLength(1);
   });
 
+  it("stops when the user sets the tool to Ask while the changes are made", async () => {
+    const running: { chat?: Awaited<ReturnType<typeof setup>> } = {};
+    const chat = (running.chat = await setup({ files: notes(3), mode: "yolo", onChange: () => setPerToolApproval(running.chat!.settings.approval, "edit", "ask") }));
+    expect(await chat.run(EDIT_ALL)).toMatchObject({ status: "partial", changes: { planned: 3, made: 1 } });
+    expect(chat.contents()).toEqual({ ...notes(3), "N01.md": "text 1!" });
+  });
+
   it("in YOLO mode when one tool of the list is set to Ask", async () => {
     const chat = await setup({ files: notes(1), mode: "yolo", rows: { edit: "ask" } });
     await chat.run(EDIT_ALL);

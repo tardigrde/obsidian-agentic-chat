@@ -125,6 +125,23 @@ describe("undo of a rename while the vault changes", () => {
     expect(vault.files.get("N2.md")).toBe("[[A]] two, and mine");
   });
 
+  it.each([
+    ["another wiki link", "[[A]] and [[Old]]", "[[A]] and [[New]]"],
+    ["a web address", "[[A]] [site](https://old.example)", "[[A]] [site](https://new.example)"],
+  ])("keeps an edit during the move that changes only %s", async (_name, before, typed) => {
+    const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": before });
+    const entry = await rename(vault);
+    vault.files.set("N1.md", "[[B]] one, and mine");
+    const move = vault.app.fileManager.renameFile.bind(vault.app.fileManager);
+    vault.app.fileManager.renameFile = async (file, to) => {
+      await move(file, to);
+      vault.files.set("N2.md", typed);
+    };
+
+    expect(await applyUndo(vault.app, entry)).toContain("only the links were updated: N1.md, N2.md.");
+    expect(vault.files.get("N2.md")).toBe(typed);
+  });
+
   it("does not take an edit made while it waits for a canvas as the rename's own text", async () => {
     vi.useFakeTimers();
     const vault = makeVault({ "A.md": "body", "Board.canvas": '{"nodes":[{"file":"A.md"}]}', "N.md": "[[A]]" });

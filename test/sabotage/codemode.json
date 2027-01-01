@@ -246,8 +246,8 @@
     "claim": "APPR-15",
     "bug": "A script makes its changes without the card that lists them.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": "  if (allowed || (list.small && gate.changes?.smallEditsAllowed())) return undefined;",
-    "new": "  if (list) return undefined;"
+    "old": "  if (allowed) return \"settings\";",
+    "new": "  if (list) return \"user\";"
   },
   {
     "id": "CODE-c2-small-grant-covers-deletes",
@@ -315,5 +315,14 @@
     "path": "src/agent/file-checkpoints.ts",
     "old": "      for (const path of touchedPaths(entry)) waiting.add(path);\n",
     "new": "      for (const other of checkpoint.entries) for (const path of touchedPaths(other)) waiting.add(path);\n"
+  },
+  {
+    "id": "CODE-c10-late-ask-row-ignored",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "A tool that the user sets to Ask while a script's changes are made keeps running without a card.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "approved: new Set(answer === \"user\" ? declared.filter(isChangeTool) : [])",
+    "new": "approved: new Set(declared.filter(isChangeTool))"
   }
 ]

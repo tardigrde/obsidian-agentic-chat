@@ -122,19 +122,18 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
       const result = { ...ended, value: outcome.value, truncated: outcome.truncated === true };
       if (hostCalls.changes.size === 0 || !gate.changes) return finish(base, "ok", result);
 
-      const refused = await askForChanges(gate, toolCallId, summary, hostCalls.changes, options, signal);
-      if (refused) {
+      const answer = await askForChanges(gate, toolCallId, summary, hostCalls.changes, options, signal);
+      if (typeof answer === "object") {
         noChanges();
-        return finish(base, refused.terminate ? "stopped" : "declined", { ...ended, text: refused.reason });
+        return finish(base, answer.terminate ? "stopped" : "declined", { ...ended, text: answer.reason });
       }
-      const changeTools = declared.filter(isChangeTool);
       const report = await makeChanges({
         toolCallId,
         changes: hostCalls.changes.changes,
         tools,
         gate,
         changeGate: gate.changes,
-        runGrant: { declared: runGrant.declared, approved: new Set(changeTools) },
+        runGrant: { declared: runGrant.declared, approved: new Set(answer === "user" ? declared.filter(isChangeTool) : []) },
         signal: signal ?? new AbortController().signal,
       });
       return finish(base, report.made.length === hostCalls.changes.size ? "ok" : "partial", { ...result, report });
@@ -181,15 +180,17 @@ async function askForChanges(
   list: ChangeList,
   options: RunScriptToolOptions,
   signal?: AbortSignal,
-): Promise<ToolGateDecision> {
+): Promise<NonNullable<ToolGateDecision> | "user" | "settings"> {
   const active = options.activeTools();
   const allowed = [...new Set(list.changes.map((change) => change.tool))].every((name) => {
     const decision = gate.declaredToolDecision(name, active.find((tool) => tool.name === name));
     return decision.kind === "allow" && decision.by === "settings";
   });
-  if (allowed || (list.small && gate.changes?.smallEditsAllowed())) return undefined;
+  // Then each change asks the settings again: a row that the user sets to Ask meanwhile counts.
+  if (allowed) return "settings";
+  if (list.small && gate.changes?.smallEditsAllowed()) return "user";
   const changes = list.changes;
-  return gate.confirmScriptRun(
+  const refused = await gate.confirmScriptRun(
     {
       toolName: RUN_SCRIPT_TOOL_NAME,
       label: RUN_SCRIPT_LABEL,
@@ -201,6 +202,7 @@ async function askForChanges(
     list.small ? [SMALL_SCRIPT_EDITS_GRANT] : [],
     signal,
   );
+  return refused ?? "user";
 }
 
 function changeText(change: PlannedChange): string {

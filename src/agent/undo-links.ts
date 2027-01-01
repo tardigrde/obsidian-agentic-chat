@@ -80,9 +80,36 @@ function namesFile(canvas: string, path: string): boolean {
   return canvas.replaceAll("\\/", "/").includes(JSON.stringify(path).slice(1, -1));
 }
 
-/** Whether two texts of one note differ at most in where their links point. */
-function sameApartFromLinks(a: string, b: string): boolean {
-  return withoutTargets(a) === withoutTargets(b);
+/**
+ * Whether `now` is `before` with only the links that Obsidian writes for a move:
+ * a link to the moved file, or in the moved file itself a new path to the same note.
+ */
+function onlyMoveLinksChanged(before: string, now: string, move: { from: string; to: string }, isMovedFile: boolean): boolean {
+  if (withoutTargets(before) !== withoutTargets(now)) return false;
+  const after = linkTargets(now);
+  return linkTargets(before).every((old, index) => {
+    const next = after[index] ?? "";
+    if (old === next) return true;
+    return (fileName(old) === fileName(move.to) && fileName(next) === fileName(move.from)) || (isMovedFile && fileName(old) === fileName(next));
+  });
+}
+
+function linkTargets(text: string): string[] {
+  const wiki = [...text.matchAll(/\[\[([^\]|#\n]*)/g)];
+  const markdown = [...text.matchAll(/\]\(([^)\n]*)\)/g)];
+  const canvas = [...text.matchAll(/"file"\s*:\s*"((?:[^"\\]|\\.)*)"/g)];
+  return [...wiki, ...markdown, ...canvas].map((match) => match[1] ?? "");
+}
+
+/** The name a link, or a path, points to: without folder, subpath, and ".md". */
+function fileName(target: string): string {
+  const path = target.replaceAll("\\/", "/").replace(/^<|>$/g, "").replace(/[#|].*$/, "");
+  const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
+  try {
+    return decodeURIComponent(name).normalize("NFC");
+  } catch {
+    return name.normalize("NFC");
+  }
 }
 
 function withoutTargets(text: string): string {
@@ -186,8 +213,8 @@ export async function plannedRestores(
     const path = note.path === move.to ? move.from : note.path;
     // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
     const now = linksUpdated ? await noteText(app, path) : note.now;
-    // More than a link differs from the checked text: an edit came in during the move.
-    if (now !== undefined && !sameApartFromLinks(now, note.now)) edited.push(path);
+    // More than the links of this move differ from the checked text: an edit came in during the move.
+    if (now !== undefined && !onlyMoveLinksChanged(note.now, now, move, note.path === move.to)) edited.push(path);
     else restores.push({ path, before: note.before, expected: now });
   }
   return { edited, restores };
