@@ -6,7 +6,7 @@ import { fnv1a32 } from "../utils/hash";
 import { applyExactEditsPartial } from "../vault/edit";
 import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
-import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
+import { ensureVaultFolder, ensureVaultParentFolder, pathUnderParent } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
@@ -156,6 +156,8 @@ export async function refreshUndoAfter(app: App, entry: UndoEntry): Promise<void
     return;
   }
   if (entry.kind === "download") {
+    // The file lands under the folder's own spelling (NFC/NFD, case), which can differ from the one asked for.
+    entry.path = pathUnderParent(await ensureVaultParentFolder(app, entry.path), entry.path);
     entry.after = await downloadAfter(app, entry.path);
     return;
   }
@@ -252,12 +254,15 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   else await renameVaultEntry(app, file, entry.from);
   const left = [...changedSince];
   const failed: string[] = [];
+  const restores: { path: string; before: string; expected: string | undefined }[] = [];
   for (const note of untouched) {
     const path = note.path === entry.to ? entry.from : note.path;
+    // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
+    restores.push({ path, before: note.before, expected: changedSince.length === 0 ? note.now : await noteText(app, path) });
+  }
+  for (const { path, before, expected } of restores) {
     try {
-      // After a move with link updates, a note holds the text Obsidian wrote.
-      const expected = changedSince.length === 0 ? note.now : await noteText(app, path);
-      if (!(await restoreLinkedNote(app, path, note.before, expected))) left.push(path);
+      if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
     } catch {
       // The file is back: a failure here must not make the next /undo try the move again.
       failed.push(path);

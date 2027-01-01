@@ -89,6 +89,28 @@ describe("undo of a rename while the vault changes", () => {
     expect(vault.files.get("N2.md")).toBe("[[A]] two, and mine");
   });
 
+  it("keeps an edit that lands in a later note while an earlier one is restored", async () => {
+    const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": "[[A]] two", "N3.md": "[[A]] three" });
+    const entry = await rename(vault);
+    vault.files.set("N1.md", "[[B]] one, and mine");
+    vault.onWrite = (path) => void (path === "N2.md" && vault.files.set("N3.md", "[[A]] three, and mine"));
+
+    expect(await applyUndo(vault.app, entry)).toContain("only the links were updated: N1.md, N3.md.");
+    expect(vault.files.get("N3.md")).toBe("[[A]] three, and mine");
+  });
+
+  it("is not stopped by a canvas that cannot be read", async () => {
+    const vault = makeVault({ "A.md": "body", "N.md": "[[A]]" });
+    const entry = await rename(vault);
+    vault.files.set("Board.canvas", "{}");
+    vault.onRead = (path) => {
+      if (path === "Board.canvas") throw new Error("held by a sync program");
+    };
+
+    expect(await applyUndo(vault.app, entry)).toBe("Renamed B.md back to A.md.");
+    expect(vault.files.get("N.md")).toBe("[[A]]");
+  });
+
   it("names a note it could not write, restores the others, and does not fail", async () => {
     const vault = makeVault({ "A.md": "body", "N1.md": "[[A]] one", "N2.md": "[[A]] two" });
     const entry = await rename(vault);

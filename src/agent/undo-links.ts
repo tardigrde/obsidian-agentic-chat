@@ -53,8 +53,8 @@ export async function captureLinkedNotes(app: App, from: string, to: string): Pr
   // The link index does not always hold a canvas.
   for (const canvas of app.vault.getFiles?.() ?? []) {
     if (canvas.extension !== "canvas" || paths.has(canvas.path)) continue;
-    const before = await app.vault.read(canvas);
-    if (namesFile(before, from) && !keep(canvas.path, before)) return undefined;
+    const before = await noteText(app, canvas.path);
+    if (before !== undefined && namesFile(before, from) && !keep(canvas.path, before)) return undefined;
   }
   return notes;
 }
@@ -103,19 +103,26 @@ export async function linkedNotesNow(app: App, to: string, notes: readonly Linke
   for (const note of notes) {
     const now = await noteText(app, note.path);
     // A note that is gone has no text to give back.
-    if (now === undefined) continue;
-    if (!(await holds(now, note.after))) changedSince.push(note.path);
+    if (now === undefined && !findVaultEntry(app, note.path)) continue;
+    if (now === undefined || !(await holds(now, note.after))) changedSince.push(note.path);
     else if (note.before !== undefined) untouched.push({ path: note.path, before: note.before, now });
   }
   const links = app.metadataCache?.resolvedLinks ?? {};
   for (const [source, targets] of Object.entries(links)) {
     if (!known.has(source) && source !== to && (targets[to] ?? 0) > 0) changedSince.push(source);
   }
+  const seen = new Set([...known, ...changedSince]);
+  return { untouched, changedSince: [...changedSince, ...(await otherCanvases(app, to, seen))] };
+}
+
+/** The canvases outside `seen` that name `path`: the link index does not always hold them. */
+async function otherCanvases(app: App, path: string, seen: ReadonlySet<string>): Promise<string[]> {
+  const found: string[] = [];
   for (const canvas of app.vault.getFiles?.() ?? []) {
-    if (canvas.extension !== "canvas" || known.has(canvas.path) || changedSince.includes(canvas.path)) continue;
-    if (namesFile(await app.vault.read(canvas), to)) changedSince.push(canvas.path);
+    if (canvas.extension !== "canvas" || seen.has(canvas.path)) continue;
+    if (namesFile((await noteText(app, canvas.path)) ?? "", path)) found.push(canvas.path);
   }
-  return { untouched, changedSince };
+  return found;
 }
 
 async function holds(text: string, after: UndoAfter | undefined): Promise<boolean> {
@@ -139,8 +146,10 @@ function linkName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "").normalize("NFC").toLowerCase();
 }
 
-/** The text of a note or canvas; undefined for anything else, and for a file that is gone. */
+/** The text of a note or canvas; undefined for anything else, and for a file that is gone or cannot be read. */
 export async function noteText(app: App, path: string): Promise<string | undefined> {
   const file = findVaultEntry(app, path);
-  return file instanceof TFile && /\.(md|canvas)$/i.test(file.path) ? app.vault.read(file) : undefined;
+  if (!(file instanceof TFile) || !/\.(md|canvas)$/i.test(file.path)) return undefined;
+  // One file that a sync program holds must not stop the rename or its undo.
+  return app.vault.read(file).catch(() => undefined);
 }
