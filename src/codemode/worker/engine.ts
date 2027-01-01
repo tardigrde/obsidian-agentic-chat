@@ -18,6 +18,14 @@ export interface EngineRun {
   signal: AbortSignal;
 }
 
+/** The argument a lone string stands for: `tools.read("a.md")`. Only tools with one clear main argument. */
+const LONE_ARGUMENT: ReadonlyMap<string, string> = new Map([
+  ["read", "path"],
+  ["import_document", "path"],
+  ["web_search", "query"],
+  ["fetch_url", "url"],
+]);
+
 const KIND_PREFIX = /^([A-Z][A-Za-z]{1,40}):/;
 
 /** The kind a failed call's message starts with; a message without one is a tool failure. */
@@ -42,15 +50,38 @@ function plainArgs(name: string, args: Record<string, unknown>): Record<string, 
   return JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
 }
 
+/**
+ * `r.content` reads the same as `r.data.content`. Without this, a program that
+ * forgets `data` gets `undefined`, and can go on with an empty note.
+ * `text` and `data` always mean the call's own two fields.
+ */
+function withDataFields(reply: unknown): unknown {
+  return isPlainObject(reply) && isPlainObject(reply.data) ? { ...reply.data, ...reply } : reply;
+}
+
+/** A program that returns a whole tool result must not send its values twice: drop the fields `withDataFields` added. */
+function withoutDataFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutDataFields);
+  if (!isPlainObject(value)) return value;
+  const { text, data } = value;
+  const entries = Object.entries(value);
+  const own = typeof text === "string" && isPlainObject(data)
+    ? entries.filter(([key, field]) => key === "text" || key === "data" || !(key in data) || JSON.stringify(field) !== JSON.stringify(data[key]))
+    : entries;
+  return Object.fromEntries(own.map(([key, field]) => [key, withoutDataFields(field)]));
+}
+
 function toolFunction(run: EngineRun, name: string): Host.Fn {
+  const loneArgument = LONE_ARGUMENT.get(name);
   return Host.fn(
-    async (args) => {
+    async (given) => {
+      const args = loneArgument && given.length === 1 && typeof given[0] === "string" ? [{ [loneArgument]: given[0] }] : given;
       if (args.length > 1 || (args[0] !== undefined && !isPlainObject(args[0]))) {
         throw Host.fail("BadArgs", `BadArgs: tools.${name} takes one object, the same arguments the tool takes.`);
       }
       const callArgs = plainArgs(name, (args[0] as Record<string, unknown> | undefined) ?? {});
       try {
-        return await run.hostCall(name, callArgs);
+        return withDataFields(await run.hostCall(name, callArgs));
       } catch (error) {
         const message = messageOf(error);
         const kind = errorKind(message);
@@ -83,7 +114,7 @@ export async function runProgram(run: EngineRun): Promise<EngineResult> {
   });
   try {
     const result = await runtime.execute(run.source, { signal: run.signal });
-    if (result.ok) return { ok: true, value: result.value, ...(result.truncated ? { truncated: true } : {}) };
+    if (result.ok) return { ok: true, value: withoutDataFields(result.value), ...(result.truncated ? { truncated: true } : {}) };
     return { ok: false, kind: result.error.kind, message: result.error.message.slice(0, MAX_ERROR_TEXT_CHARS) };
   } catch (error) {
     if (run.signal.aborted) return { ok: false, kind: "Aborted", message: "The run was stopped." };

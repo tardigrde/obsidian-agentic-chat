@@ -17,6 +17,8 @@ import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/setting
 import { FakeApp } from "../../helpers/fake-vault";
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import type { AgentToolCallController } from "../../../src/agent/tool-call-controller";
+import { setPerToolApproval } from "../../../src/agent/approval";
+import type { ScriptGate } from "../../../src/codemode/run-script-tool";
 
 /** Arbitrary dispatch fixture — the name is test data, not a built-in role. */
 const SUBAGENT: Subagent = {
@@ -47,11 +49,21 @@ function resources(subagents: Subagent[] = [SUBAGENT]): AgentRuntimeResources {
   };
 }
 
+/** Node has no Web Worker, so the device check is replaced. */
+vi.mock("../../../src/codemode/availability", () => ({ codemodeAvailability: () => ({ available: true }), missingEngineGlobals: () => [] }));
+
 const noopWebFetch: WebFetcher = async () => ({ status: 200, text: "", headers: {} });
 
 const noopToolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall"> = {
   beforeToolCall: async () => undefined,
   afterToolCall: async () => undefined,
+};
+
+const ALLOW_ALL: ScriptGate = {
+  gateScriptCall: async () => undefined,
+  afterToolCall: async () => undefined,
+  declaredToolDecision: () => ({ kind: "allow", by: "settings" }),
+  confirmScriptRun: async () => undefined,
 };
 
 const tempRoots: string[] = [];
@@ -138,6 +150,7 @@ function makeRuntime(options: {
   toolCalls?: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
   writePreviews?: Map<string, string | null>;
   app?: App;
+  scriptGate?: () => ScriptGate;
   /** Read on every resources call, so a test can swap in a new matcher like a settings edit does. */
   ignoreMatcher?: () => (path: string) => boolean;
   getActiveModel?: () => ActiveChatModelContext;
@@ -153,6 +166,7 @@ function makeRuntime(options: {
     artifactStore: options.artifactStore,
     writePreviews: options.writePreviews,
     toolCalls: options.toolCalls ?? noopToolCalls,
+    scriptGate: options.scriptGate,
   });
 }
 
@@ -310,11 +324,41 @@ describe("AgentSubagentRuntime", () => {
     expect(names).not.toContain("skill");
   });
 
-  it("never gives a child run_script, even when its role names it and the experiment is on", () => {
-    const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read"] };
-    const runtime = makeRuntime({ settings: settings({ experiments: { codemode: true } }), subagents: [role] });
+  it("gives a child run_script only when its role names it, Scripts is on, and it is not denied", () => {
+    const explorer = loadSubagents()[0];
+    const child = (overrides: Partial<AgenticChatSettings>, role: Subagent = explorer) => {
+      const { state } = makeRuntime({ settings: settings(overrides), subagents: [role], scriptGate: () => ALLOW_ALL }).createChildAgent(role);
+      return { has: state.tools.some((tool) => tool.name === "run_script"), prompt: state.systemPrompt };
+    };
+    const on = { experiments: { codemode: true } };
 
-    expect(runtime.createChildAgent(role).state.tools.map((tool) => tool.name)).toEqual(["read"]);
+    expect(child(on)).toMatchObject({ has: true, prompt: expect.stringContaining("Scripts: run_script") });
+    expect(child({})).toMatchObject({ has: false, prompt: expect.not.stringContaining("run_script") });
+    expect(child(on, SUBAGENT).has).toBe(false);
+    const denied = structuredClone(settings(on));
+    setPerToolApproval(denied.approval, "run_script", "deny");
+    expect(child(denied)).toMatchObject({ has: false, prompt: expect.stringContaining("settings deny run_script") });
+  });
+
+  it("a continued child loses the Scripts text together with the tool", async () => {
+    const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read"] };
+    const current = settings({ experiments: { codemode: true } });
+    const child = makeRuntime({ settings: current, subagents: [role], scriptGate: () => ALLOW_ALL }).createChildAgent(role);
+    await child.prompt("first");
+    current.experiments = {};
+    await child.prompt("continue");
+    expect(child.state.tools.some((tool) => tool.name === "run_script")).toBe(false);
+    expect(child.state.systemPrompt).not.toContain("Scripts: run_script");
+  });
+
+  it("a child's script cannot name a tool that changes the vault, in YOLO too", async () => {
+    const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read", "write"] };
+    const runtime = makeRuntime({ settings: settings({ experiments: { codemode: true } }), subagents: [role], scriptGate: () => ALLOW_ALL });
+    const script = runtime.createChildAgent(role).state.tools.find((tool) => tool.name === "run_script");
+
+    const result = await script?.execute("c1", { summary: "Write.", tools: ["write"], source: "return 1" });
+
+    expect(JSON.stringify(result)).toContain("NotScriptable: scripts cannot call write.");
   });
 
   it("never gives a child the diagnostics tool or a way to load it, even when its role names them (#768)", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createArtifactTool } from "../../../src/artifacts/tool-artifact-tools";
 import type { ToolArtifactMetadata, ToolArtifactStoreLike } from "../../../src/artifacts/tool-artifact-store";
+import { scriptDataOf } from "../../../src/tools/result";
 import { unwrapToolOutput } from "../../../src/tools/tool-output-wrapper";
 
 function storeWith(text: string, overrides: Partial<ToolArtifactMetadata> = {}): ToolArtifactStoreLike {
@@ -70,6 +71,18 @@ describe("artifact tool", () => {
     expect(text).toContain("offset 6, line 2");
     expect(text).toContain("offset 15, line 3");
     expect(result.details).toMatchObject({ artifactId: "artifact-1", query: "beta", matches: 2 });
+  });
+
+  it("gives a script the values of each action, and says when there is more", async () => {
+    const tool = artifactTool(storeWith("alpha\nbeta one\nbeta two", { sourceKind: "pdf" }));
+    const data = async (args: Record<string, unknown>): Promise<unknown> => scriptDataOf(await tool.execute("call-1", args));
+
+    expect(await data({ action: "list", sourceKind: "pdf" })).toEqual({ artifacts: [{ id: "artifact-1", label: "Team Docs: Jira search", sourceKind: "pdf", charLength: 23 }], truncated: false });
+    expect(await data({ action: "list", sourceKind: "web" })).toEqual({ artifacts: [], truncated: false });
+    expect(await data({ action: "read", id: "artifact-1", limit: 5 })).toEqual({ content: "alpha", nextOffset: 5 });
+    expect(await data({ action: "read", id: "artifact-1" })).toMatchObject({ nextOffset: null });
+    expect(await data({ action: "search", id: "artifact-1", query: "beta", maxMatches: 1 })).toMatchObject({ matches: [{ offset: 6, line: 2 }], truncated: true });
+    expect(await data({ action: "export", id: "artifact-1" })).toEqual({ content: "alpha\nbeta one\nbeta two", truncated: false });
   });
 
   it("list returns recent artifact metadata", async () => {

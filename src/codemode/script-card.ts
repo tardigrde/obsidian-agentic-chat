@@ -36,10 +36,15 @@ function sendsOut(name: string): boolean {
   return name === "web_search" || name === "fetch_url" || name.startsWith(MCP_TOOL_PREFIX);
 }
 
+/** The tools that give a script text of the vault: notes, documents, and text stored from them. */
+function readsNotes(name: string): boolean {
+  return SCRIPT_VAULT_TOOLS.has(name) || name === "import_document" || name === "artifact";
+}
+
 /** A script joins its tools without a card in between, so the card says when notes and a way out meet in one run. */
 export function sendsNotesLine(tools: readonly ScriptToolRow[]): string | null {
   const out = tools.filter((tool) => sendsOut(tool.name));
-  if (out.length === 0 || !tools.some((tool) => SCRIPT_VAULT_TOOLS.has(tool.name))) return null;
+  if (out.length === 0 || !tools.some((tool) => readsNotes(tool.name))) return null;
   return `It can send text from your notes out through: ${out.map((tool) => tool.label).join(", ")}.`;
 }
 
@@ -69,6 +74,8 @@ function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
   }
   if (SCRIPT_VAULT_TOOLS.has(facts.name)) return { note: "Reads your vault (private notes stay hidden).", warn: false };
   if (facts.name === "web_search") return { note: `Sends search queries to ${facts.webProvider ?? "the search provider"}.`, warn: false };
+  if (facts.name === "import_document") return { note: "Reads documents of your vault and keeps their text in the plugin's storage.", warn: false };
+  if (facts.name === "artifact") return { note: "Reads text the plugin stored before.", warn: false };
   if (facts.name === "fetch_url") return { note: "Downloads web pages.", warn: false };
   return { note: "Reads only.", warn: false };
 }

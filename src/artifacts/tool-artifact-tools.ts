@@ -1,7 +1,7 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { truncateToolOutput } from "../vault/truncate";
-import { toolResult, untrustedToolResult } from "../tools/result";
+import { toolResult, untrustedToolResult, withScriptData } from "../tools/result";
 import type { ToolArtifactStoreLike, ToolArtifactReadResult } from "./tool-artifact-store";
 
 const DEFAULT_READ_LIMIT = 12_000;
@@ -107,16 +107,17 @@ async function listArtifacts(store: ToolArtifactStoreLike, params: ArtifactParam
   const sourceKind = normalizeSourceKind(params.sourceKind);
   const limit = normalizeLimit(params.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
   const artifacts = (await store.listArtifacts?.()) ?? [];
-  const visible = artifacts
-    .filter((artifact) => !sourceKind || artifact.sourceKind === sourceKind)
-    .slice(0, limit);
-  return toolResult(formatArtifactList(visible, sourceKind), {
+  const matching = artifacts.filter((artifact) => !sourceKind || artifact.sourceKind === sourceKind);
+  const visible = matching.slice(0, limit);
+  const result = toolResult(formatArtifactList(visible, sourceKind), {
     action: "list",
     count: visible.length,
     sourceKind,
     limit,
     totalAvailable: artifacts.length,
   });
+  const rows = visible.map(({ id, label, sourceKind: kind, charLength }) => ({ id, label, sourceKind: kind, charLength }));
+  return withScriptData(result, { artifacts: rows, truncated: visible.length < matching.length });
 }
 
 async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
@@ -125,7 +126,7 @@ async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams
   const limit = normalizeLimit(params.limit, DEFAULT_READ_LIMIT, MAX_READ_LIMIT);
   const end = Math.min(read.text.length, offset + limit);
   const chunk = read.text.slice(offset, end);
-  return untrustedToolResult(
+  const result = untrustedToolResult(
     truncateToolOutput(formatArtifactRead(read, offset, end, chunk), MAX_READ_LIMIT + 1_000),
     {
       action: "read",
@@ -138,6 +139,7 @@ async function readArtifact(store: ToolArtifactStoreLike, params: ArtifactParams
     },
     ARTIFACT_TOOL_NAME,
   );
+  return withScriptData(result, { content: chunk, nextOffset: end < read.text.length ? end : null });
 }
 
 async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
@@ -149,7 +151,7 @@ async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   const matches = findMatches(read.text, query, maxMatches + 1);
   const truncated = matches.length > maxMatches;
   const shown = matches.slice(0, maxMatches);
-  return untrustedToolResult(
+  const result = untrustedToolResult(
     truncateToolOutput(formatArtifactSearch(read, query, shown, truncated)),
     {
       action: "search",
@@ -161,6 +163,7 @@ async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
     },
     ARTIFACT_TOOL_NAME,
   );
+  return withScriptData(result, { matches: shown, truncated });
 }
 
 async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactParams): Promise<ArtifactResult> {
@@ -168,7 +171,7 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   const format = normalizeExportFormat(params.format);
   const limit = normalizeLimit(params.limit, DEFAULT_EXPORT_LIMIT, MAX_EXPORT_LIMIT);
   const { payload, textChars } = formatArtifactExport(read, format, limit);
-  return untrustedToolResult(
+  const result = untrustedToolResult(
     payload,
     {
       action: "export",
@@ -182,6 +185,7 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
     ARTIFACT_TOOL_NAME,
     MAX_EXPORT_LIMIT + 2_000,
   );
+  return withScriptData(result, { content: read.text.slice(0, textChars), truncated: read.text.length > textChars });
 }
 
 function normalizeOffset(value: number | undefined, totalChars: number): number {

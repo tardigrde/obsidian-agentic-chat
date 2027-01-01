@@ -32,6 +32,9 @@ Worker).
 - Read notes and list, search, and inspect the vault (`read`, `vault_inspect`).
 - Get the time (`current_time`).
 - Search the web and fetch pages, when web access is on.
+- Read PDF and Office files of your vault (`import_document`), and search text
+  that the plugin stored (`artifact`). The plugin keeps the text of an imported
+  file in its own folder, as it does without a script.
 - Call MCP tools that the agent loaded with `search_tools`.
 
 With the built-in tools, a script **cannot change your vault** and cannot read a
@@ -41,6 +44,9 @@ uses the normal tools after the script, and you approve each change as before.
 An MCP tool is different: its server runs outside the plugin. If that server can
 reach your vault folder, it can read or change your notes, private notes too.
 The card says when a script uses an MCP tool.
+
+A [subagent](agent-workflows.md) can run scripts too, with the read-only tools it
+has. It cannot ask you: when a tool of its script asks, the script does not run.
 
 A script can call only the tools that it named before the run. A script that only
 calculates names no tool.
@@ -55,7 +61,7 @@ asks under your approval rows, or the **Run script** row asks, one card shows:
   queries to Tavily", or "may change anything its server can reach" for an
   MCP tool that is not marked read-only),
 - a warning, when the script can read notes and also use the web or an MCP
-  tool: it can then send text from your notes to that service,
+  tool: it can then send text from your notes and documents to that service,
 - the source, folded.
 
 **Allow** runs the script. **Allow in this chat** also skips the card for those
@@ -77,6 +83,7 @@ source, and each call it made, with the calls that failed.
 | Tool calls | 200 per run |
 | Web searches | 10 per run |
 | Page fetches | 20 per run |
+| Document imports | 20 per run |
 | Result to the model | 20,000 characters |
 
 **Stop** ends a script at once. The chat stays usable while a script runs,

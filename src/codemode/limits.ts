@@ -14,6 +14,8 @@ export const MAX_HOST_CALLS = 200;
 /** Provider cost and rate limits; `web_search` queues per provider (ADR 0014). */
 export const MAX_WEB_SEARCHES = 10;
 export const MAX_FETCHES = 20;
+/** A large document takes seconds to read, and the run has one clock. */
+export const MAX_IMPORTS = 20;
 /** Refused calls (over a cap, or not declared) end the run after this many: each one is a round trip on the main thread. */
 export const MAX_REFUSED_CALLS = 20;
 /** The result JSON the model gets. */

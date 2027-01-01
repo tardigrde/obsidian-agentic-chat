@@ -70,6 +70,9 @@ function subagentApprovalDeniedReason(toolName: string): string {
   return `The "${toolName}" tool call was denied because a subagent cannot ask you for approval.`;
 }
 
+export const SUBAGENT_SCRIPT_DENIED_REASON =
+  "A subagent cannot ask the user to approve a script. Do the task without the tools that ask, or report that approval is needed.";
+
 /** A script shows its only card before the run, so an `ask` during the run becomes a denial. */
 export function scriptApprovalDeniedReason(toolName: string): string {
   return `The "${toolName}" tool call was denied because a script cannot ask you for approval.`;

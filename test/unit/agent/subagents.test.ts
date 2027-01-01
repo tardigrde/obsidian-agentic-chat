@@ -215,6 +215,7 @@ describe("loadSubagents", () => {
       "web_search",
       "fetch_url",
       "artifact",
+      "run_script",
     ]);
   });
 

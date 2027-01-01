@@ -52,11 +52,35 @@ describe("engine", () => {
     expect(await run(`try { await tools.read({ fail: "disk full" }) } catch (e) { return e.message }`).result).toEqual({ ok: true, value: "ToolFailed: disk full" });
   });
 
+  it("reads a value with and without .data, and text and data stay the call's own fields", async () => {
+    const reply = { text: "the text", data: { content: "body", text: "own", data: 7 } };
+    const { result } = run(`const r = await tools.read({ path: "a.md" }); return [r.content, r.data.content, r.text, r.data.text, r.data.data]`, { hostCall: async () => reply });
+    expect(await result).toEqual({ ok: true, value: ["body", "body", "the text", "own", 7] });
+  });
+
+  it("returns a whole tool result once, not its values twice", async () => {
+    const reply = { text: "the text", data: { content: "body", tags: ["x"] } };
+    const { result } = run(`const r = await tools.read({ path: "a.md" }); return { all: [r], mine: { text: "t", data: {}, count: 1 } }`, { hostCall: async () => reply });
+    expect(await result).toEqual({ ok: true, value: { all: [reply], mine: { text: "t", data: {}, count: 1 } } });
+  });
+
+  it("sends the values once when the program added a field to a tool result", async () => {
+    const reply = { text: "the text", data: { content: "body", tags: ["x"] } };
+    const { result } = run(`const r = await tools.read({ path: "a.md" }); return { ...r, lines: 3, tags: ["mine"] }`, { hostCall: async () => reply });
+    expect(await result).toEqual({ ok: true, value: { ...reply, lines: 3, tags: ["mine"] } });
+  });
+
+  it("takes a lone string as the main argument, only for a tool that has one", async () => {
+    const lone = run(`await tools.read("a.md"); await tools.web_search("herons"); return "ok"`, { toolNames: ["read", "web_search"] });
+    expect(await lone.result).toEqual({ ok: true, value: "ok" });
+    expect(lone.calls).toEqual([{ tool: "read", args: { path: "a.md" } }, { tool: "web_search", args: { query: "herons" } }]);
+  });
+
   it("a call with no argument sends {}, and a non-object argument fails as BadArgs", async () => {
     const none = run(`return (await tools.read()).text`);
     expect(await none.result).toEqual({ ok: true, value: "read:{}" });
-    const bad = run(`try { await tools.read("a.md") } catch (e) { return e.message }`);
-    expect(await bad.result).toEqual({ ok: true, value: "BadArgs: tools.read takes one object, the same arguments the tool takes." });
+    const bad = run(`try { await tools.mcp__git__log("a.md") } catch (e) { return e.message }`);
+    expect(await bad.result).toEqual({ ok: true, value: "BadArgs: tools.mcp__git__log takes one object, the same arguments the tool takes." });
     expect(bad.calls).toEqual([]);
   });
 

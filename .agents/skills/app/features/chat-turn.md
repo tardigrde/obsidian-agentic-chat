@@ -143,6 +143,7 @@ await browser.waitUntil(async () =>
 | Queued messages: bubble, pencil, X, order | `src/ui/queued-messages.ts#MessageQueue` | `test/e2e/specs/composer-queue.e2e.ts#sends three queued messages in order, one turn each`; `test/e2e/specs/composer-queue.e2e.ts#the pencil puts a queued message back in the composer, and the X deletes it` | `covered` |
 | Queued texts come back in the composer after a reload | `src/ui/view-tab-state.ts#SavedTabs` | `test/ui/composer-queue.test.ts#after a reload the queued texts are in the composer, not sent` (happy-dom) | `partial` |
 | Script step row and its call list | `src/ui/step-card.ts#renderScriptRunStep` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stats-script`; `test/e2e/scenarios/codemode.scenario.ts#CODE-off-mid-chat`; `test/ui/step-script.test.ts` | `covered` |
+| A script imports documents and reads stored text | `src/codemode/scriptable-tools.ts#isScriptableTool`; `src/tools/document-tools.ts#createDocumentTools` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-document-script`; `test/unit/vault-tools/document-ingest.test.ts` | `covered` |
 | Stop ends a frozen script; the composer still types | `src/codemode/script-runner.ts#runScript` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stop-frozen`; `test/e2e/specs/codemode-worker.e2e.ts` | `covered` |
 
 ## Gotchas

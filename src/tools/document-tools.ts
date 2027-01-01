@@ -12,7 +12,7 @@ import { MAX_PDF_BYTES, MAX_PDF_BYTES_MOBILE, PdfArtifactDeduper, pdfTooLargeErr
 import type { IgnoreMatcher } from "../vault/ignore";
 import { normalizeVisibleVaultPath, readBounded } from "./vault/shared";
 import { throwIfAborted } from "../utils/async";
-import { toolResult } from "./result";
+import { toolResult, withScriptData } from "./result";
 
 const ImportDocumentParameters = Type.Object({
   path: Type.String({ description: "vault-relative source file" }),
@@ -55,7 +55,7 @@ function createImportDocumentTool(
       const path = normalizeDocumentPath(isIgnored, String(params.path ?? ""));
       if (path.toLowerCase().endsWith(".pdf")) {
         const result = await importPdf(adapter, artifactStore, pdfArtifacts, path, params, signal);
-        return toolResult(formatImportPdfResult(result), pdfImportDetails(path, result));
+        return withScriptData(toolResult(formatImportPdfResult(result), pdfImportDetails(path, result)), importScriptData(result));
       }
 
       const bounded = await readBounded({
@@ -81,7 +81,7 @@ function createImportDocumentTool(
         maxChunkChars: normalizeMaxChunkChars(params.maxChunkChars),
         data,
       });
-      return toolResult(formatImportDocumentResult(result), documentImportDetails(path, result));
+      return withScriptData(toolResult(formatImportDocumentResult(result), documentImportDetails(path, result)), importScriptData(result));
     },
   };
 }
@@ -168,6 +168,15 @@ interface SourceArtifactDetailsInput {
   duplicate: boolean;
   chunks: ReadonlyArray<{ anchor: string; index: number; start: number; end: number }>;
   provenance: { title?: string; dedupKey: string; extractor: string; chunkCount: number; sourceTextChars: number };
+}
+
+function importScriptData(result: SourceArtifactDetailsInput): Record<string, unknown> {
+  return {
+    artifactId: result.metadata.id,
+    chunkCount: result.provenance.chunkCount,
+    totalChars: result.provenance.sourceTextChars,
+    duplicate: result.duplicate,
+  };
 }
 
 function sourceArtifactDetails(path: string, result: SourceArtifactDetailsInput): Record<string, unknown> {

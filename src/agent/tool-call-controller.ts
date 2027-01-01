@@ -19,6 +19,7 @@ import {
   decideDeclaredTool,
   policyDeniesCall,
   PRE_GATE_CAUSES,
+  SUBAGENT_SCRIPT_DENIED_REASON,
   type BlockCause,
   type CallFacts,
   type Decision,
@@ -244,9 +245,15 @@ export class AgentToolCallController {
 
   /**
    * The one card of a script run. "Allow in this chat" grants each tool in
-   * `grants` (the declared tools that asked). Undefined means approved.
+   * `grants` (the declared tools that asked). Undefined means approved. A script
+   * of a subagent gets no card: its run is refused.
    */
   async confirmScriptRun(request: ToolApprovalRequest & { toolCallId: string }, grants: readonly string[], signal?: AbortSignal): Promise<ToolGateDecision> {
+    if (isSubagentToolCall(request.toolCallId)) {
+      const { toolCallId, toolName, label, args } = request;
+      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: SUBAGENT_SCRIPT_DENIED_REASON });
+      return { block: true, reason: SUBAGENT_SCRIPT_DENIED_REASON };
+    }
     const choice = await this.confirmWithAudit(request, request.toolCallId, DECLINED_REASON, signal, grants);
     return this.decisionForChoice(choice, DECLINED_REASON);
   }
