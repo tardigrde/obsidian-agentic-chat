@@ -28,7 +28,7 @@ import {
   type RunGrant,
 } from "./decide";
 import type { ScriptApprovalPreview } from "../codemode/script-card";
-import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
+import { captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { privateCallMessage, type PrivateMatcher } from "../vault/private-rules";
 
@@ -210,8 +210,8 @@ export class AgentToolCallController {
       this.onUndoApplied();
       return result.summary;
     }
-    // A refusal is skipped; a retryable apply failure stays so the user can retry it.
-    if (!result.refused) this.undoStack.push(checkpoint);
+    // A refusal is skipped; a retryable apply failure and what comes after it stay, so the user can retry.
+    if (result.remaining.length > 0) this.undoStack.push({ ...checkpoint, entries: result.remaining });
     return result.summary;
   }
 
@@ -270,9 +270,10 @@ export class AgentToolCallController {
     // runs, so it has nothing to undo. A blocked call also drops its recorded preview.
     if (gate?.block) {
       discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id);
-    } else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
+    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
       if (!entry) {
+        // A change /undo cannot revert must stop it from reverting the one before (A03-M24).
         // A recursive delete can fail halfway, with entries already gone.
         const partial = (context.args as { recursive?: unknown } | undefined)?.recursive === true;
         this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial });
@@ -287,9 +288,6 @@ export class AgentToolCallController {
         this.pendingUndo.delete(context.toolCall.id);
         this.pendingBarriers.delete(context.toolCall.id);
       }
-    } else if (MUTATING_TOOLS.has(context.toolCall.name) && !signal?.aborted) {
-      // A change /undo cannot revert (a download) must stop it from reverting the one before (A03-M24).
-      this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial: false });
     }
     return { gate, decision };
   }
