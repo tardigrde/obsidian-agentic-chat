@@ -50,6 +50,8 @@ export interface HostCallsOptions {
   tools: ReadonlyMap<string, AgentTool>;
   runGrant: RunGrant;
   gate: ScriptCallGate;
+  /** The declared MCP tools that change something: they only plan, like the change tools. */
+  plannedMcp?: ReadonlySet<string>;
   /** Called once when the program keeps calling after it was refused; the caller ends the run. */
   onRunaway?: () => void;
 }
@@ -140,7 +142,7 @@ export class HostCalls {
     if (!instance || !this.options.runGrant.declared.has(tool)) return this.refuse(tool, "NotDeclared", `tools.${tool} is not in this script's tools list.`);
     const cap = this.capFor(tool);
     if (cap) return this.refuse(tool, cap.kind, cap.message);
-    if (isChangeTool(tool)) return await this.plan(instance, args, signal);
+    if (this.plans(tool)) return await this.plan(instance, args, signal);
     this.seq += 1;
     if (tool === "web_search") this.webSearches += 1;
     if (tool === "fetch_url") this.fetches += 1;
@@ -164,13 +166,18 @@ export class HostCalls {
     return { ok: true, value };
   }
 
+  private plans(tool: string): boolean {
+    return isChangeTool(tool) || this.options.plannedMcp?.has(tool) === true;
+  }
+
   /** A change tool: checked like the real call, then added to the list. */
   private async plan(instance: AgentTool, given: Record<string, unknown>, signal: AbortSignal): Promise<HostCallReply> {
     const tool = instance.name;
     const gate = this.options.gate.changes;
     if (!gate) return this.refuse(tool, "NotDeclared", `this script cannot call ${tool}.`);
     this.changeCalls += 1;
-    const placed = this.changes.place(tool, given);
+    const outside = isChangeTool(tool) ? undefined : instance.label;
+    const placed = outside === undefined ? this.changes.place(tool, given) : { args: given };
     if ("refused" in placed) return this.fail(tool, "Refused", placed.refused);
     const id = `${RUN_SCRIPT_TOOL_NAME}:${this.options.toolCallId}:change-${this.changeCalls}`;
     let planned: PlannedChange | undefined;
@@ -179,7 +186,7 @@ export class HostCalls {
         const args = checked as Record<string, unknown>;
         const result = await gate.check({ toolCall: { id, name: tool }, args, tool: instance }, hookSignal);
         if ("block" in result) return result.block;
-        planned = { id, tool, args, ...result };
+        planned = { id, tool, args, ...result, ...(outside === undefined ? {} : { outside }) };
         return undefined;
       },
     });
@@ -191,6 +198,10 @@ export class HostCalls {
       return refused ?? this.fail(tool, "ToolFailed", outcome.text);
     }
     this.changes.add(planned);
+    if (outside !== undefined) {
+      this.calls.push({ tool, ok: true });
+      return { ok: true, value: { later: `NotKnown: tools.${tool} is sent after the script, so its answer is not known here. You get it with the script's result: use it in a next step.` } };
+    }
     return this.planReply(tool, `Planned: ${tool} ${changeTarget(planned)}. Nothing is changed yet.`, { planned: true });
   }
 
@@ -209,7 +220,7 @@ export class HostCalls {
   }
 
   private capFor(tool: string): { kind: string; message: string } | undefined {
-    if (isChangeTool(tool)) {
+    if (this.plans(tool)) {
       if (this.changeCalls >= MAX_CHANGES) return { kind: "TooManyChanges", message: `a script can plan at most ${MAX_CHANGES} changes.` };
       if (tool === "download_file" && this.changes.downloads >= MAX_DOWNLOADS) return { kind: "TooManyDownloads", message: `a script can download at most ${MAX_DOWNLOADS} files.` };
       return undefined;
@@ -239,7 +250,7 @@ export class HostCalls {
 type AssistantToolArguments = Extract<AssistantMessage["content"][number], { type: "toolCall" }>["arguments"];
 
 /** The server's own error text: for the model, a notice stands before the untrusted-output wrapper. */
-function remoteErrorText(text: string): string {
+export function remoteErrorText(text: string): string {
   return unwrapToolOutput(text.slice(Math.max(0, text.indexOf(TOOL_OUTPUT_BEGIN_PREFIX))));
 }
 
@@ -261,7 +272,7 @@ function tooLargeReason(tool: string, result: AgentToolResult<unknown>, text: st
 }
 
 /** An MCP server can answer with an error result instead of failing the call. */
-function remoteError(tool: string, result: AgentToolResult<unknown>): boolean {
+export function remoteError(tool: string, result: AgentToolResult<unknown>): boolean {
   return tool.startsWith(MCP_TOOL_PREFIX) && (result.details as { isError?: unknown } | undefined)?.isError === true;
 }
 

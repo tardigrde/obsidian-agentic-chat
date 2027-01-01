@@ -4795,5 +4795,14 @@
     "path": "src/agent/undo-links.ts",
     "old": "    if (old === next) return true;\n",
     "new": "    if (old !== undefined) return true;\n"
+  },
+  {
+    "id": "ARTIFACT-private-later-readable",
+    "claim": "NONE",
+    "fix": "scripts plan PR D",
+    "bug": "The artifact tool still gives the text of an imported document after the user made that document private.",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "documentPath(artifact) !== \"\" && isPrivate(documentPath(artifact));",
+    "new": "false && isPrivate(documentPath(artifact));"
   }
 ]

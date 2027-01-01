@@ -20,8 +20,8 @@ const SCRIPT: ScriptApprovalPreview = {
   source: 'const notes = await tools.vault_inspect({ action: "list", path: "Projects" });\nreturn notes.data.paths.length;',
   tools: [
     scriptToolRow({ name: "vault_inspect", label: "Inspect vault", allowedBy: "settings" }),
-    scriptToolRow({ name: "mcp__tickets__list", label: "Tickets: list", mcp: { serverName: "Tickets", readOnlyHint: true } }),
-    scriptToolRow({ name: "mcp__tickets__update", label: "Tickets: update", mcp: { serverName: "Tickets", readOnlyHint: false } }),
+    scriptToolRow({ name: "mcp__tickets__list", label: "Tickets: list", mcp: { serverName: "Tickets", readOnlyHint: true, changes: false } }),
+    scriptToolRow({ name: "mcp__tickets__update", label: "Tickets: update", mcp: { serverName: "Tickets", readOnlyHint: false, changes: false } }),
   ],
 };
 

@@ -19,6 +19,8 @@ export interface McpStubOptions {
   accessTtlSeconds?: number;
   /** The `resource_metadata` address in the 401 challenge. Default: the stub's own, which the plugin does not trust (it is not https). */
   challengeUrl?: string;
+  /** Adds "create_ticket", a tool that the server marks as changing something. */
+  ticketTool?: boolean;
 }
 
 export interface McpStubHandle {
@@ -34,6 +36,8 @@ export interface McpStubHandle {
   requests: string[];
   /** The headers of each MCP request, in order. */
   headers: IncomingHttpHeaders[];
+  /** The titles that "create_ticket" got. */
+  tickets: string[];
 }
 
 export const MCP_STUB_CODE = "stub-code";
@@ -43,6 +47,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
   const bearers: string[] = [];
   const requests: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
+  const tickets: string[] = [];
   let issued = 0;
   let accessToken = "";
   let refreshToken = "";
@@ -123,7 +128,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
         });
         return;
       }
-      let message: { id?: number | string; method?: string; params?: { arguments?: { text?: unknown } } };
+      let message: { id?: number | string; method?: string; params?: { name?: string; arguments?: { text?: unknown; title?: unknown } } };
       try {
         message = JSON.parse(body) as typeof message;
       } catch {
@@ -136,6 +141,8 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
         response.end();
         return;
       }
+      const createsTicket = message.method === "tools/call" && message.params?.name === "create_ticket";
+      if (createsTicket) tickets.push(String(message.params?.arguments?.title ?? ""));
       const result =
         message.method === "initialize"
           ? {
@@ -152,10 +159,13 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
                     description: "Echo text back",
                     inputSchema: { type: "object", properties: { text: { type: "string" } } },
                   },
+                  ...(options.ticketTool
+                    ? [{ name: "create_ticket", title: "Create ticket", description: "Create a ticket", inputSchema: { type: "object", properties: { title: { type: "string" } } }, annotations: { readOnlyHint: false } }]
+                    : []),
                 ],
               }
             : message.method === "tools/call"
-              ? { content: [{ type: "text", text: `echo: ${String(message.params?.arguments?.text ?? "")}` }] }
+              ? { content: [{ type: "text", text: createsTicket ? `created T-${tickets.length}` : `echo: ${String(message.params?.arguments?.text ?? "")}` }] }
               : {};
       json(response, 200, { jsonrpc: "2.0", id: message.id, result });
     });
@@ -165,7 +175,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("MCP stub did not bind");
       base = `http://127.0.0.1:${address.port}`;
-      resolve({ server, url: `${base}/mcp`, code: MCP_STUB_CODE, grants, bearers, requests, headers });
+      resolve({ server, url: `${base}/mcp`, code: MCP_STUB_CODE, grants, bearers, requests, headers, tickets });
     });
   });
 }

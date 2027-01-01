@@ -314,7 +314,7 @@ export interface AgentParentTools {
 
 export function buildAgentParentTools(options: BuildAgentParentToolsOptions): AgentParentTools {
   const loaded = options.loadedTools ?? new LoadedToolSet();
-  const artifactTool = createArtifactTool(options.artifactStore);
+  const artifactTool = createArtifactTool(options.artifactStore, options.resources.ignoreMatcher);
   const built = [
     ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder, options.writePreviews),
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {

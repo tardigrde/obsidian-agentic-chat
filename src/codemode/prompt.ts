@@ -24,7 +24,7 @@ read { content, totalLines, tags? (Obsidian's, no #) }
 vault_inspect list { paths, folders } (not recursive); search { paths, matches: [{ path, line, text, zone? }] }; local_graph { inbound, outbound, unresolved, indexing? }; properties { properties } (frontmatter, parsed)
 current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if sent
 import_document { artifactId }; artifact read { content, nextOffset }, search { matches: [{ offset, snippet }] }
-write, edit, set_properties, rename, delete (a file), download_file: the direct tools' arguments. They only plan; all changes are made after the script. Reads show the old state. Per note: one content change, plus one rename.
+write, edit, set_properties, rename, delete (a file), download_file: their usual arguments. These and MCP change tools only plan; all runs after the script. Reads show the old state. Per note: one content change, plus one rename.
 truncated, hidden, skipped, indexing = incomplete: read on or say so.
 No imports, network, Intl, or memory between runs. Dates: use UTC.
 Limits: ${MAX_HOST_CALLS} calls, ${MAX_WEB_SEARCHES} web searches, ${MAX_FETCHES} fetches, ${TIMEOUT_MS / 1000} s. A failed call throws ("PrivatePath: ..."): catch to go on.

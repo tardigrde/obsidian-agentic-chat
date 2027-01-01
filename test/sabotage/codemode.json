@@ -28,7 +28,7 @@
     "claim": "APPR-16",
     "bug": "write runs at once in a script, so a script changes the vault without the card with its changes (I-1).",
     "path": "src/codemode/host-calls.ts",
-    "old": "if (isChangeTool(tool)) return await this.plan(instance, args, signal);",
+    "old": "if (this.plans(tool)) return await this.plan(instance, args, signal);",
     "new": ""
   },
   {
@@ -62,8 +62,8 @@
     "fix": "#800",
     "bug": "A stopped or declined script comes back wrapped as untrusted tool output, so the step row shows an error and not a stop.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": "  return { ...toolResult(result.text, details), isError: true };",
-    "new": "  return { ...untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME), isError: true };"
+    "old": "  const own = toolResult(result.text, details);",
+    "new": "  const own = untrustedToolResult(result.text, details, RUN_SCRIPT_TOOL_NAME);"
   },
   {
     "id": "CODE-r3-error-text-uncut",
@@ -254,7 +254,7 @@
     "claim": "APPR-15",
     "bug": "'Allow small script edits in this chat' also covers a delete.",
     "path": "src/codemode/change-list.ts",
-    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\")",
+    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\" || change.outside !== undefined)",
     "new": "true"
   },
   {
@@ -270,8 +270,8 @@
     "claim": "CMD-24",
     "bug": "After Stop, the script goes on with its changes.",
     "path": "src/codemode/make-changes.ts",
-    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    const change",
-    "new": "    const change"
+    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    if (waiting[0].outside",
+    "new": "    if (waiting[0].outside"
   },
   {
     "id": "CODE-c5-one-undo-per-change",
@@ -322,7 +322,39 @@
     "fix": "#892 review",
     "bug": "A tool that the user sets to Ask while a script's changes are made keeps running without a card.",
     "path": "src/codemode/run-script-tool.ts",
-    "old": "approved: new Set(answer === \"user\" ? declared.filter(isChangeTool) : [])",
-    "new": "approved: new Set(declared.filter(isChangeTool))"
+    "old": "approved: new Set(answer === \"user\" ? declared.filter(plans) : [])",
+    "new": "approved: new Set(declared.filter(plans))"
+  },
+  {
+    "id": "CODE-c11-mcp-change-at-once",
+    "claim": "NONE",
+    "bug": "An MCP tool that changes something is called while the script runs, before the card with its values.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "cardFacts?.(tool).mcp?.changes === true;",
+    "new": "cardFacts?.(tool).mcp?.changes === undefined;"
+  },
+  {
+    "id": "CODE-c12-mcp-answer-undefined",
+    "claim": "NONE",
+    "bug": "A script reads the answer of a planned MCP call as undefined, and writes \"Ticket undefined\" into a note.",
+    "path": "src/codemode/worker/engine.ts",
+    "old": "      throw Host.fail(errorKind(message), message);\n    }, { enumerable",
+    "new": "      return undefined;\n    }, { enumerable"
+  },
+  {
+    "id": "CODE-c13-mcp-after-a-failure",
+    "claim": "NONE",
+    "bug": "MCP calls are sent although a change before them failed.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "    if (waiting[0].outside !== undefined && report.failed.length > 0) return;\n",
+    "new": ""
+  },
+  {
+    "id": "CODE-c14-mcp-empty-value-hidden",
+    "claim": "NONE",
+    "bug": "The card shows nothing for an empty value of an MCP call.",
+    "path": "src/codemode/change-list.ts",
+    "old": "value || \"(empty)\"",
+    "new": "value"
   }
 ]

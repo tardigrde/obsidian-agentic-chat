@@ -1377,6 +1377,10 @@ body.is-mobile,
   color: var(--ac-status-needs-you);
 }
 
+.agentic-chat-script-value {
+  white-space: pre-wrap;
+}
+
 .agentic-chat-script-tools {
   display: flex;
   flex-direction: column;

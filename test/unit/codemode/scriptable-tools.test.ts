@@ -31,8 +31,9 @@ describe("the script card rows", () => {
     expect(scriptToolRow({ name: "import_document", label: "Import document" }).note).toBe("Reads documents of your vault and keeps their text in the plugin's storage.");
     expect(scriptToolRow({ name: "artifact", label: "Artifact" }).note).toBe("Reads text the plugin stored before.");
     expect(scriptToolRow({ name: "fetch_url", label: "Fetch web page" }).note).toBe("Downloads web pages.");
-    expect(scriptToolRow({ name: "mcp__git__log", label: "Git: log", mcp: { serverName: "Git", readOnlyHint: true } })).toMatchObject({ note: "Git: server says read-only (not verified).", warn: false });
-    expect(scriptToolRow({ name: "mcp__git__push", label: "Git: push", mcp: { serverName: "Git", readOnlyHint: false } })).toMatchObject({ note: "Git: may change anything its server can reach.", warn: true });
+    expect(scriptToolRow({ name: "mcp__git__log", label: "Git: log", mcp: { serverName: "Git", readOnlyHint: true, changes: false } })).toMatchObject({ note: "Git: server says read-only (not verified).", warn: false });
+    expect(scriptToolRow({ name: "mcp__git__push", label: "Git: push", mcp: { serverName: "Git", readOnlyHint: false, changes: false } })).toMatchObject({ note: "Git: may change anything its server can reach.", warn: true });
+    expect(scriptToolRow({ name: "mcp__git__push", label: "Git: push", mcp: { serverName: "Git", readOnlyHint: false, changes: true } })).toMatchObject({ note: "Git: changes things there. Its calls are sent after the script.", warn: true });
     expect(scriptToolRow({ name: "read", label: "Read", allowedBy: "settings" }).allowedBy).toBe("settings");
   });
 

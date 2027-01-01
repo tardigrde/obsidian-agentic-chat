@@ -28,8 +28,11 @@ export interface ScriptToolFacts {
   allowedBy?: "settings" | "chat";
   /** For `web_search`: the configured search provider. */
   webProvider?: string;
-  /** For an MCP tool. The read-only mark is the server's claim; it never changes a decision. */
-  mcp?: { serverName: string; readOnlyHint: boolean };
+  /**
+   * For an MCP tool. The marks are the server's claims. The read-only mark never
+   * changes a decision; a tool marked as changing something only plans its calls.
+   */
+  mcp?: { serverName: string; readOnlyHint: boolean; changes: boolean };
 }
 
 /** The tools that carry data off the device: what a script puts in their arguments leaves the vault. */
@@ -76,6 +79,7 @@ function readsPromise(mcp: boolean): string {
 }
 
 function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
+  if (facts.mcp?.changes) return { note: `${facts.mcp.serverName}: changes things there. Its calls are sent after the script.`, warn: true };
   if (facts.mcp) {
     return facts.mcp.readOnlyHint
       ? { note: `${facts.mcp.serverName}: server says read-only (not verified).`, warn: false }

@@ -138,7 +138,7 @@ export class AgentSubagentRuntime {
     const isPrivate: PrivateMatcher = Object.assign((path: string) => this.getResources().ignoreMatcher(path), {
       isProtected: (path: string) => (this.getResources().ignoreMatcher as PrivateMatcher).isProtected?.(path) ?? false,
     });
-    const artifactTool = createArtifactTool(this.artifactStore);
+    const artifactTool = createArtifactTool(this.artifactStore, isPrivate);
     const inRole = filterChildTools(
       [
         ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder, this.writePreviews),
