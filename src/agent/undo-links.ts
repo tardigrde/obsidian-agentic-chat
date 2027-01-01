@@ -90,7 +90,7 @@ function onlyMoveLinksChanged(before: string, now: string, move: { from: string;
   return linkTargets(before).every((old, index) => {
     const next = after[index] ?? "";
     if (old === next) return true;
-    return (fileName(old) === fileName(move.to) && fileName(next) === fileName(move.from)) || (isMovedFile && fileName(old) === fileName(next));
+    return (namesPath(old, move.to) && namesPath(next, move.from)) || (isMovedFile && sameNote(old, move.to, next, move.from));
   });
 }
 
@@ -101,15 +101,36 @@ function linkTargets(text: string): string[] {
   return [...wiki, ...markdown, ...canvas].map((match) => match[1] ?? "");
 }
 
-/** The name a link, or a path, points to: without folder, subpath, and ".md". */
-function fileName(target: string): string {
-  const path = target.replaceAll("\\/", "/").replace(/^<|>$/g, "").split(/[#|]/, 1)[0];
-  const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
+/** The path in a link, or a path: without subpath and ".md". */
+function plainTarget(target: string): string {
+  const path = target.replaceAll("\\/", "/").replace(/^<|>$/g, "").split(/[#|]/, 1)[0].replace(/\.md$/i, "");
   try {
-    return decodeURIComponent(name).normalize("NFC");
+    return decodeURIComponent(path).normalize("NFC");
   } catch {
-    return name.normalize("NFC");
+    return path.normalize("NFC");
   }
+}
+
+/** Whether a link can mean this file: by its full path, the end of it, or a relative path. */
+function namesPath(target: string, path: string): boolean {
+  const link = plainTarget(target).replace(/^(?:\.\.?\/)+/, "");
+  return link !== "" && `/${plainTarget(path)}`.endsWith(`/${link}`);
+}
+
+/** Whether a link in a note before its move and one after it can mean the same note, from the vault root or from the note's folder. */
+function sameNote(old: string, oldNote: string, next: string, nextNote: string): boolean {
+  const places = (target: string, note: string) => [fromFolder(plainTarget(target), ""), fromFolder(plainTarget(target), note.slice(0, Math.max(0, note.lastIndexOf("/"))))];
+  const before = places(old, oldNote);
+  return places(next, nextNote).some((place) => before.includes(place));
+}
+
+function fromFolder(target: string, folder: string): string {
+  const parts = folder.split("/").filter(Boolean);
+  for (const part of target.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== "." && part !== "") parts.push(part);
+  }
+  return parts.join("/");
 }
 
 function withoutTargets(text: string): string {
