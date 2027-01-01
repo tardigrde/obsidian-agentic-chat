@@ -70,25 +70,31 @@ export async function refreshFileCheckpoint(app: App, checkpoint: FileCheckpoint
 }
 
 /**
- * Newest change first. A refusal (the user changed the file) skips that one
- * change. Any other failure stops: an older change can depend on it.
+ * Newest change first. A refusal (the user changed the file) drops that one
+ * change. Any other failure keeps it for the next /undo, with the older changes
+ * of the same notes: they can depend on it.
  */
 export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint): Promise<FileCheckpointRestoreResult> {
   const restored: string[] = [];
   const notes: string[] = [];
   const failed: FileCheckpointRestoreFailure[] = [];
-  let remaining: readonly UndoEntry[] = [];
+  const remaining: UndoEntry[] = [];
+  const waiting = new Set<string>();
 
   for (let index = checkpoint.entries.length - 1; index >= 0; index -= 1) {
     const entry = checkpoint.entries[index];
+    if (touchedPaths(entry).some((path) => waiting.has(path))) {
+      remaining.unshift(entry);
+      continue;
+    }
     try {
       restored.push(await applyUndo(app, entry, notes));
     } catch (error) {
       const refused = error instanceof UndoRefusedError;
       failed.push({ entry, error: errorMessage(error), refused });
       if (refused) continue;
-      remaining = checkpoint.entries.slice(0, index + 1);
-      break;
+      remaining.unshift(entry);
+      for (const path of touchedPaths(entry)) waiting.add(path);
     }
   }
 
@@ -103,6 +109,11 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
   };
 }
 
+/** Every note whose text or path the undo of this change needs. */
+function touchedPaths(entry: UndoEntry): string[] {
+  return entry.kind === "rename" ? [entry.from, entry.to, ...(entry.links ?? []).map((note) => note.path)] : [entry.path];
+}
+
 /** The undo of a script's changes: how many, and every note that the user must check. */
 function groupSummary(restored: readonly string[], failed: readonly FileCheckpointRestoreFailure[], notes: readonly string[], left: number): string {
   const kept = failed.filter((failure) => failure.refused).map(({ entry }) => (entry.kind === "rename" ? entry.to : entry.path));
@@ -112,7 +123,7 @@ function groupSummary(restored: readonly string[], failed: readonly FileCheckpoi
   return [
     `Undid ${restored.length} ${unit}${notDone}.`,
     ...(kept.length > 0 ? [`Kept, because the text is no longer what the agent left: ${shortList(kept)}.`] : []),
-    ...(broken ? [`Stopped: ${broken.error} Run /undo again to go on.`] : []),
+    ...(broken ? [`Not possible now: ${broken.error} Fix this and run /undo again.`] : []),
     ...notes.slice(0, MAX_NOTES),
     ...(notes.length > MAX_NOTES ? [`And ${notes.length - MAX_NOTES} more notes like this.`] : []),
   ].join(" ");

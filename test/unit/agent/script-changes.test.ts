@@ -204,6 +204,32 @@ describe("a script that changes notes", () => {
     expect(chat.contents()).toEqual(after);
   });
 
+  it("stops before a move whose note was replaced while the script made its other changes", async () => {
+    let chat: Awaited<ReturnType<typeof setup>> | undefined;
+    chat = await setup({ files: notes(2), onChange: () => {
+      const moved = chat!.vault.getFiles().find((file) => file.path === "N02.md")!;
+      void chat!.vault.rename(moved, "Kept.md").then(() => chat!.vault.create("N02.md", "another note"));
+    } });
+    const result = await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.rename({ path: "N02.md", newPath: "Done.md" })`);
+    expect(result.changes).toMatchObject({ planned: 2, made: 1 });
+    expect(chat.contents()).toEqual({ "N01.md": "new 1", "N02.md": "another note", "Kept.md": "text 2" });
+  });
+
+  it("keeps its changes as single undos when another change came in between", async () => {
+    let chat: Awaited<ReturnType<typeof setup>> | undefined;
+    const direct = { toolCall: { id: "subagent:1:x", name: "write" }, args: { path: "N01.md", content: "from a subagent" } };
+    const other = { kind: "content" as const, path: "N01.md", before: "new 1" };
+    chat = await setup({ files: notes(2), mode: "yolo", onChange: (count) => {
+      if (count !== 2) return;
+      (chat!.controller as unknown as { undoStack: unknown[] }).undoStack.push({ ...direct, toolCallId: direct.toolCall.id, toolName: "write", entries: [other] });
+    } });
+    await chat.run(`await tools.edit({ path: "N01.md", edits: [{ oldText: "text", newText: "new" }] }); await tools.edit({ path: "N02.md", edits: [{ oldText: "text", newText: "new" }] })`);
+    await chat.controller.undoLastChange();
+    await chat.controller.undoLastChange();
+    await chat.controller.undoLastChange();
+    expect(chat.contents()).toEqual(notes(2));
+  });
+
   it("two scripts of one answer run one after the other", async () => {
     const { script } = await setup();
     expect(script.executionMode).toBe("sequential");
@@ -213,6 +239,7 @@ describe("a script that changes notes", () => {
 describe("which changes fit in one script", () => {
   it.each([
     ["properties, then the move", `await tools.set_properties({ path: "Jobs/A.md", properties: { archived: "yes" } }); await tools.rename({ path: "Jobs/A.md", newPath: "Archive/A.md" });`],
+    ["the same in two spellings of the path", `await tools.set_properties({ path: "Jobs//A.md", properties: { archived: "yes" } }); await tools.rename({ path: "Jobs/A.md", newPath: "Archive/A.md" });`],
     ["the move, then properties on the new path", `await tools.rename({ path: "Jobs/A.md", newPath: "Archive/A.md" }); await tools.set_properties({ path: "Archive/A.md", properties: { archived: "yes" } });`],
   ])("%s", async (_name, source) => {
     const chat = await setup({ files: { "Jobs/A.md": "---\nstatus: finished\n---\nlog" }, mode: "yolo" });

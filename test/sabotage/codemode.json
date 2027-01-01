@@ -278,8 +278,8 @@
     "claim": "CMD-24",
     "bug": "/undo after a script takes back only its last change.",
     "path": "src/agent/script-changes.ts",
-    "old": "if (own.length < 2) return;",
-    "new": "if (own.length > 0) return;"
+    "old": "if (own.length < 2 || ",
+    "new": "if (own.length > 0 || "
   },
   {
     "id": "CODE-c6-failed-program-keeps-changes",
@@ -297,5 +297,23 @@
     "path": "src/agent/script-changes.ts",
     "old": "return { state: this.pathState(args as { path?: unknown; newPath?: unknown }), overwrites: false };",
     "new": "return { state: \"\", overwrites: false };"
+  },
+  {
+    "id": "CODE-c8-group-over-a-foreign-change",
+    "claim": "NONE",
+    "fix": "#892 review",
+    "bug": "The one undo of a script jumps over a change that another call made in between, so /undo loses the first text of that note.",
+    "path": "src/agent/script-changes.ts",
+    "old": "|| stack.indexOf(own[0]) !== stack.length - own.length) return;",
+    "new": ") return;"
+  },
+  {
+    "id": "CODE-c9-group-undo-sticks",
+    "claim": "CMD-24",
+    "fix": "#892 review",
+    "bug": "One change that cannot be taken back stops the /undo of all older changes of the script.",
+    "path": "src/agent/file-checkpoints.ts",
+    "old": "      for (const path of touchedPaths(entry)) waiting.add(path);\n",
+    "new": "      for (const other of checkpoint.entries) for (const path of touchedPaths(other)) waiting.add(path);\n"
   }
 ]

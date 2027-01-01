@@ -1,6 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { RunGrant } from "../agent/decide";
-import { changeTarget, countsText, type PlannedChange } from "./change-list";
+import { changeTarget, countsText, pathKey, type PlannedChange } from "./change-list";
 import { runScriptCall, type ScriptCallGate, type ScriptChangeGate } from "./host-calls";
 
 /** Makes the changes a script planned, after the user allowed them, and reports what was really done. */
@@ -52,7 +52,7 @@ async function makeEach(waiting: PlannedChange[], options: MakeChangesOptions, r
       return;
     }
     const change = waiting.shift()!;
-    const reason = await makeOne(change, options);
+    const reason = await makeOne(change, options, new Set(report.made.map((made) => noteKey(made, options))));
     if (reason === null) {
       report.made.push(change);
       continue;
@@ -63,13 +63,19 @@ async function makeEach(waiting: PlannedChange[], options: MakeChangesOptions, r
   }
 }
 
+/** One note, in whatever spelling the script used. */
+function noteKey(change: PlannedChange, { changeGate }: MakeChangesOptions): string {
+  const path = String(change.args.path);
+  return pathKey(changeGate.plainPath(path) ?? path);
+}
+
 /** Null when the change was made, else why not. */
-async function makeOne(change: PlannedChange, options: MakeChangesOptions): Promise<string | null> {
+async function makeOne(change: PlannedChange, options: MakeChangesOptions, ownText: ReadonlySet<string>): Promise<string | null> {
   const { id, tool } = change;
   const instance = options.tools.get(tool);
   if (!instance) return `there is no tool named ${tool}.`;
-  // A move can come after a text change of the same note by this script, and it takes the note as it is.
-  const changed = tool === "rename" ? null : await options.changeGate.changedSince(change);
+  // A move of a note whose text this script just changed takes the note as it is now.
+  const changed = ownText.has(noteKey(change, options)) ? null : await options.changeGate.changedSince(change);
   if (changed) return changed;
   // A note change runs to its end, so the report and the undo are true. A download can take minutes: Stop ends it.
   const signal = tool === "download_file" ? options.signal : new AbortController().signal;

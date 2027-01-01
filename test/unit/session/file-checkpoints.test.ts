@@ -316,22 +316,24 @@ describe("file checkpoints", () => {
     expect(result.ok).toBe(false);
     expect(result.restored).toEqual(["Reverted B.md."]);
     expect(result.failed).toEqual([expect.objectContaining({ error: "Missing.md no longer exists." })]);
-    expect(result.summary).toBe("Undid 1 change, 1 not. Stopped: Missing.md no longer exists. Run /undo again to go on.");
+    expect(result.summary).toBe("Undid 1 change, 1 not. Not possible now: Missing.md no longer exists. Fix this and run /undo again.");
     expect(files.get("B.md")).toBe("old b");
   });
 
-  it("stops at a change that cannot be restored now, and keeps it and the older ones for the next /undo", async () => {
-    const { app, files } = makeCheckpointApp({ "A.md": "new a", "C.md": "new c" });
-    const older = { kind: "content", path: "A.md", before: "old a" } as const;
-    const stuck = { kind: "rename", from: "Old.md", to: "Missing.md" } as const;
-    const checkpoint = createFileCheckpoint({ toolCallId: "group", toolName: "batch", entries: [older, stuck, { kind: "content", path: "C.md", before: "old c" }] });
+  it("goes past a change that cannot be restored now, and keeps it with the older changes of the same notes", async () => {
+    const { app, files } = makeCheckpointApp({ "Free.md": "new free", "Old.md": "new old", "Linked.md": "new linked", "C.md": "new c" });
+    const content = (path: string, before: string) => ({ kind: "content", path, before }) as const;
+    const free = content("Free.md", "old free");
+    const sameNote = content("Old.md", "old old");
+    const linked = content("Linked.md", "old linked");
+    const stuck = { kind: "rename", from: "Old.md", to: "Missing.md", links: [{ path: "Linked.md", before: "x" }] } as const;
+    const checkpoint = createFileCheckpoint({ toolCallId: "group", toolName: "batch", entries: [free, sameNote, linked, stuck, content("C.md", "old c")] });
 
     const result = await restoreFileCheckpoint(app, checkpoint);
 
-    expect(result.remaining).toEqual([older, stuck]);
-    expect(result.summary).toContain("Undid 1 change, 2 not.");
-    expect(files.get("C.md")).toBe("old c");
-    expect(files.get("A.md")).toBe("new a");
+    expect(result.remaining).toEqual([sameNote, linked, stuck]);
+    expect([files.get("C.md"), files.get("Free.md"), files.get("Old.md"), files.get("Linked.md")]).toEqual(["old c", "old free", "new old", "new linked"]);
+    expect(result.summary).toBe("Undid 2 changes, 3 not. Not possible now: Missing.md no longer exists. Fix this and run /undo again.");
   });
 
   it("skips a note the user changed and restores the rest of the group", async () => {

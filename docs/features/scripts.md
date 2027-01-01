@@ -88,7 +88,9 @@ one move.
   made".
 
 **One `/undo` takes back all changes of one script.** It keeps a note that you
-changed afterwards, and says so.
+changed afterwards, and says so. If one change cannot be taken back now (for
+example, a new note is at the old path), the others are still taken back, and the
+next `/undo` tries the rest again.
 
 ## The card before a run
 

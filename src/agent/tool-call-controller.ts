@@ -173,11 +173,8 @@ export class AgentToolCallController {
       return `The last change (${checkpoint}) cannot be undone here. If it deleted something, check the trash. Run /undo again to revert the change before it.`;
     }
     const result = await restoreFileCheckpoint(this.app, checkpoint);
-    if (result.ok) {
-      this.onUndoApplied();
-      return result.summary;
-    }
-    // A refusal is skipped; a retryable apply failure and what comes after it stay, so the user can retry.
+    if (result.restored.length > 0) this.onUndoApplied();
+    // A refusal is skipped; a retryable apply failure and what depends on it stay, so the user can retry.
     if (result.remaining.length > 0) this.undoStack.push({ ...checkpoint, entries: result.remaining });
     return result.summary;
   }

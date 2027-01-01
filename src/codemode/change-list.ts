@@ -179,6 +179,6 @@ function movedAway(path: string, to: string): string {
 }
 
 /** Some disks see "A.md" and "a.md" as one file. */
-function pathKey(path: string): string {
+export function pathKey(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }

@@ -52,14 +52,14 @@ export class ScriptChanges implements ScriptChangeGate {
     for (const change of changes) discardPrecheckFor(this.options.getTools(), change.tool, change.args, change.id);
   }
 
+  /** Not when another change came in between: one undo would then take the changes back in the wrong order. */
   group(toolCallId: string): void {
     const stack = this.options.undoStack();
     const prefix = `${RUN_SCRIPT_TOOL_NAME}:${toolCallId}:`;
     const own = stack.filter((item): item is FileCheckpoint => typeof item !== "string" && item.toolCallId.startsWith(prefix));
-    if (own.length < 2) return;
+    if (own.length < 2 || stack.indexOf(own[0]) !== stack.length - own.length) return;
     const grouped = createFileCheckpoint({ toolCallId, toolName: RUN_SCRIPT_TOOL_NAME, entries: own.flatMap((item) => item.entries) });
-    const members = new Set<FileCheckpoint | string>(own);
-    stack.splice(0, stack.length, ...stack.filter((item) => !members.has(item)), grouped);
+    stack.splice(stack.length - own.length, own.length, grouped);
   }
 
   smallEditsAllowed(): boolean {
@@ -70,7 +70,8 @@ export class ScriptChanges implements ScriptChangeGate {
   private pathState(args: { path?: unknown; newPath?: unknown }): string {
     const at = (path: unknown) => (typeof path === "string" ? findVaultEntry(this.options.app, path) : null);
     const file = at(args.path);
-    const now = file instanceof TFile ? `${file.stat.mtime}:${file.stat.size}` : "none";
+    let now = file ? "folder" : "none";
+    if (file instanceof TFile) now = `${file.stat.mtime}:${file.stat.size}`;
     return `${now}:${at(args.newPath) ? "taken" : "free"}`;
   }
 
