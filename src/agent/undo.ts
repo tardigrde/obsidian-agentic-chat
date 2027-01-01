@@ -8,7 +8,7 @@ import { sha256HexAsync } from "../utils/sha256";
 import { errorMessage } from "../utils/errors";
 import { ensureVaultFolder, ensureVaultParentFolder, pathUnderParent } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
-import { bodyAfter, captureLinkedNotes, linkedNotesNow, noteText, refreshLinkedNotes, sameApartFromLinks, type LinkedNote, type UndoAfter } from "./undo-links";
+import { bodyAfter, captureLinkedNotes, linkedNotesNow, plannedRestores, refreshLinkedNotes, restoreLinkedNotes, type LinkedNote, type UndoAfter } from "./undo-links";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** A refusal to undo: the file changed since the agent, or its result cannot
@@ -268,46 +268,6 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   return [done, ...own].join(" ");
 }
 
-interface LinkRestore {
-  path: string;
-  before: string;
-  expected: string | undefined;
-}
-
-/** What each linked note must hold before its old text goes back, and the notes that got an edit during the move. */
-async function plannedRestores(
-  app: App,
-  entry: Extract<UndoEntry, { kind: "rename" }>,
-  notes: Awaited<ReturnType<typeof linkedNotesNow>>["untouched"],
-  linksUpdated: boolean,
-): Promise<{ edited: string[]; restores: LinkRestore[] }> {
-  const edited: string[] = [];
-  const restores: LinkRestore[] = [];
-  for (const note of notes) {
-    const path = note.path === entry.to ? entry.from : note.path;
-    // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
-    const now = linksUpdated ? await noteText(app, path) : note.now;
-    // More than a link differs from the checked text: an edit came in during the move.
-    if (now !== undefined && !sameApartFromLinks(now, note.now)) edited.push(path);
-    else restores.push({ path, before: note.before, expected: now });
-  }
-  return { edited, restores };
-}
-
-async function restoreLinkedNotes(app: App, restores: readonly LinkRestore[]): Promise<{ left: string[]; failed: string[] }> {
-  const left: string[] = [];
-  const failed: string[] = [];
-  for (const { path, before, expected } of restores) {
-    try {
-      if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
-    } catch {
-      // The file is back: a failure here must not make the next /undo try the move again.
-      failed.push(path);
-    }
-  }
-  return { left, failed };
-}
-
 export function shortList(paths: readonly string[]): string {
   return paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 }
@@ -320,18 +280,6 @@ async function assertPathFree(app: App, file: TFile, entry: Extract<UndoEntry, {
   if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
     throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
   }
-}
-
-/** Put the old text back, unless the note no longer holds `expected`. */
-async function restoreLinkedNote(app: App, path: string, before: string, expected: string | undefined): Promise<boolean> {
-  const note = findVaultEntry(app, path);
-  if (!(note instanceof TFile)) return false;
-  let restored = false;
-  await app.vault.process(note, (content) => {
-    restored = content === expected;
-    return restored ? before : content;
-  });
-  return restored;
 }
 
 async function downloadAfter(app: App, path: string): Promise<UndoAfter> {

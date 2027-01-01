@@ -81,7 +81,7 @@ function namesFile(canvas: string, path: string): boolean {
 }
 
 /** Whether two texts of one note differ at most in where their links point. */
-export function sameApartFromLinks(a: string, b: string): boolean {
+function sameApartFromLinks(a: string, b: string): boolean {
   return withoutTargets(a) === withoutTargets(b);
 }
 
@@ -165,4 +165,56 @@ export async function noteText(app: App, path: string): Promise<string | undefin
   if (!(file instanceof TFile) || !/\.(md|canvas)$/i.test(file.path)) return undefined;
   // One file that a sync program holds must not stop the rename or its undo.
   return app.vault.read(file).catch(() => undefined);
+}
+
+interface LinkRestore {
+  path: string;
+  before: string;
+  expected: string | undefined;
+}
+
+/** What each linked note must hold before its old text goes back, and the notes that got an edit during the move. */
+export async function plannedRestores(
+  app: App,
+  move: { from: string; to: string },
+  notes: Awaited<ReturnType<typeof linkedNotesNow>>["untouched"],
+  linksUpdated: boolean,
+): Promise<{ edited: string[]; restores: LinkRestore[] }> {
+  const edited: string[] = [];
+  const restores: LinkRestore[] = [];
+  for (const note of notes) {
+    const path = note.path === move.to ? move.from : note.path;
+    // After a move with link updates, a note holds the text Obsidian wrote. Read them all before the first restore.
+    const now = linksUpdated ? await noteText(app, path) : note.now;
+    // More than a link differs from the checked text: an edit came in during the move.
+    if (now !== undefined && !sameApartFromLinks(now, note.now)) edited.push(path);
+    else restores.push({ path, before: note.before, expected: now });
+  }
+  return { edited, restores };
+}
+
+export async function restoreLinkedNotes(app: App, restores: readonly LinkRestore[]): Promise<{ left: string[]; failed: string[] }> {
+  const left: string[] = [];
+  const failed: string[] = [];
+  for (const { path, before, expected } of restores) {
+    try {
+      if (!(await restoreLinkedNote(app, path, before, expected))) left.push(path);
+    } catch {
+      // The file is back: a failure here must not make the next /undo try the move again.
+      failed.push(path);
+    }
+  }
+  return { left, failed };
+}
+
+/** Put the old text back, unless the note no longer holds `expected`. */
+async function restoreLinkedNote(app: App, path: string, before: string, expected: string | undefined): Promise<boolean> {
+  const note = findVaultEntry(app, path);
+  if (!(note instanceof TFile)) return false;
+  let restored = false;
+  await app.vault.process(note, (content) => {
+    restored = content === expected;
+    return restored ? before : content;
+  });
+  return restored;
 }
