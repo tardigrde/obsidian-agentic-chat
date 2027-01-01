@@ -103,7 +103,7 @@ function linkTargets(text: string): string[] {
 
 /** The name a link, or a path, points to: without folder, subpath, and ".md". */
 function fileName(target: string): string {
-  const path = target.replaceAll("\\/", "/").replace(/^<|>$/g, "").replace(/[#|].*$/, "");
+  const path = target.replaceAll("\\/", "/").replace(/^<|>$/g, "").split(/[#|]/, 1)[0];
   const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
   try {
     return decodeURIComponent(name).normalize("NFC");
