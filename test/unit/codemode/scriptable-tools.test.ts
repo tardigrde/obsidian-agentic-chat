@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { isChangeTool } from "../../../src/codemode/change-list";
 import { isScriptableTool } from "../../../src/codemode/scriptable-tools";
 import { scriptCardLine, scriptToolRow, sendsNotesLine } from "../../../src/codemode/script-card";
 import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
 
 /** The tool interaction matrix of the plan (section 9), written by hand. */
 const SCRIPTABLE = ["read", "vault_inspect", "current_time", "web_search", "fetch_url", "artifact", "import_document"];
-const NOT_SCRIPTABLE = ["write", "edit", "rename", "delete", "set_properties", "download_file", "diagnostics", "subagent", "ask_user", "skill", "search_tools", "run_script"];
+/** These only plan a change; they never run while the program runs. */
+const PLANNED = ["write", "edit", "rename", "delete", "set_properties", "download_file"];
+const NOT_SCRIPTABLE = ["diagnostics", "subagent", "ask_user", "skill", "search_tools", "run_script"];
 
 describe("which tools a script may call", () => {
   it("matches the interaction matrix for every built-in tool", () => {
-    expect([...SCRIPTABLE, ...NOT_SCRIPTABLE].sort()).toEqual(TOOL_CATALOG.map((entry) => entry.name).sort());
+    expect([...SCRIPTABLE, ...PLANNED, ...NOT_SCRIPTABLE].sort()).toEqual(TOOL_CATALOG.map((entry) => entry.name).sort());
     for (const name of SCRIPTABLE) expect(isScriptableTool(name), name).toBe(true);
-    for (const name of NOT_SCRIPTABLE) expect(isScriptableTool(name), name).toBe(false);
+    for (const name of [...PLANNED, ...NOT_SCRIPTABLE]) expect(isScriptableTool(name), name).toBe(false);
+    for (const name of PLANNED) expect(isChangeTool(name), name).toBe(true);
+    for (const name of [...SCRIPTABLE, ...NOT_SCRIPTABLE]) expect(isChangeTool(name), name).toBe(false);
   });
 
   it("allows any MCP tool name", () => {
@@ -41,6 +46,11 @@ describe("the script card rows", () => {
     expect(scriptCardLine([])).toBe("This script uses no tools. It cannot change your vault.");
     expect(scriptCardLine([{ name: "read" }])).toBe("This script wants to use 1 tool. It cannot change your vault.");
     expect(scriptCardLine([{ name: "read" }, { name: "vault_inspect" }, { name: "web_search" }])).toBe("This script wants to use 3 tools. It cannot change your vault.");
+  });
+
+  it("says that the user sees the changes of a script first, and what an MCP tool can do before that", () => {
+    expect(scriptCardLine([{ name: "edit" }])).toBe("This script wants to use 1 tool. You see its changes before they are made, unless your settings allow them.");
+    expect(scriptCardLine([{ name: "edit" }, { name: "mcp__files__write" }])).toContain("An MCP tool can change your vault at once, if its server can reach it.");
   });
 
   it("limits the vault promise to the built-in tools when the script uses an MCP tool", () => {

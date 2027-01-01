@@ -4,6 +4,7 @@
 - Date: 2026-12-18
 - Issue: #597
 - Builds on: [0017](0017-one-permission-posture.md), [0018](0018-experimental-features-are-outside-the-contract.md)
+- Changed by: [0021](0021-scripts-plan-changes-and-ask-once.md) (a script can plan vault changes; section 1 is replaced)
 
 ## Decision
 

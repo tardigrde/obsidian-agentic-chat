@@ -43,7 +43,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Click a sent user turn to edit and resend it.
 - A context-window bar, a usage readout, and a background-tab completion notice.
 - A `run_script` step: the summary as its label, the declared tools, the
-  folded source, and the call list with failures (experiment `codemode`).
+  folded source, the call list with failures, and how many of its planned vault
+  changes were made (experiment `codemode`).
 
 ## How to get to it (user view)
 

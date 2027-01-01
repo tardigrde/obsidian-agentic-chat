@@ -2,7 +2,8 @@
 
 A script lets the agent do a task that needs many tool calls in one step. The
 agent writes a short program. The program reads your vault, the web, or MCP
-tools, and gives back only the answer.
+tools, and gives back only the answer. It can also change many notes, with one
+card for all the changes.
 
 Use it for tasks such as:
 
@@ -11,6 +12,7 @@ Use it for tasks such as:
 - "Which of my project notes have open tickets?" (with an MCP server)
 - "What did I spend per category from March to May?"
 - "How many days are left until each deadline in this table?"
+- "Move every finished project to `Archive/` and set `archived: true` in it."
 
 It is also the agent's calculator: a program adds up a long list exactly, and a
 language model does not.
@@ -36,10 +38,13 @@ Worker).
   that the plugin stored (`artifact`). The plugin keeps the text of an imported
   file in its own folder, as it does without a script.
 - Call MCP tools that the agent loaded with `search_tools`.
+- Plan changes to your vault: new notes, edits, properties, moves, deletes of
+  single files, and downloads. See [Changes](#changes).
 
-With the built-in tools, a script **cannot change your vault** and cannot read a
-[private note](../guide/privacy.md#private-notes). To change notes, the agent
-uses the normal tools after the script, and you approve each change as before.
+A script cannot read or change a
+[private note](../guide/privacy.md#private-notes). It also cannot do what
+`/undo` cannot take back: delete a folder, or delete an image or another binary
+file.
 
 An MCP tool is different: its server runs outside the plugin. If that server can
 reach your vault folder, it can read or change your notes, private notes too.
@@ -51,7 +56,41 @@ has. It cannot ask you: when a tool of its script asks, the script does not run.
 A script can call only the tools that it named before the run. A script that only
 calculates names no tool.
 
-## The card
+## Changes
+
+A script never changes your vault while it runs. It makes a list of changes.
+When the program has ended, **one card shows the whole list**, before the first
+change:
+
+- the number of changes of each kind,
+- every change, by kind. Deletes, replaced notes, and downloads are always open,
+- the text difference of an edit or a new note, when you open its row.
+
+**Allow** makes the changes, one after the other. **Deny** changes nothing.
+
+For a short list, **Allow small script edits in this chat** skips this card for
+the next scripts, for up to 10 changes each. A list with a delete or a download
+always shows the card.
+
+If your approval rows or YOLO mode allow every change in the list, no card shows,
+as for a direct change. A Deny row for a tool always wins.
+
+The changes are made by kind: first texts and properties, then deletes, then
+moves, then downloads. One note can get one change of its text or properties and
+one move.
+
+- If a note of the list changed while the card was open, nothing is changed. The
+  agent can run the script again.
+- If a change fails, the changes after it are not made. A failed download does
+  not stop the others.
+- **Stop** ends the work after the change that is being made. The step and the
+  agent's answer say how many changes were made, for example "14 of 30 changes
+  made".
+
+**One `/undo` takes back all changes of one script.** It keeps a note that you
+changed afterwards, and says so.
+
+## The card before a run
 
 Before a run, the agent names the tools the script will use. If one of them
 asks under your approval rows, or the **Run script** row asks, one card shows:
@@ -70,10 +109,14 @@ runs. If every tool is allowed, no card shows.
 
 A Deny row for a tool always wins: the script does not run.
 
+A tool that changes notes does not ask here. Its changes ask later, with their
+own card.
+
 ## In the chat
 
 The script shows as one step with its summary. Open it to see the tools, the
-source, and each call it made, with the calls that failed.
+source, each call it made, with the calls that failed, and the changes that were
+made.
 
 ## Limits
 
@@ -84,6 +127,8 @@ source, and each call it made, with the calls that failed.
 | Web searches | 10 per run |
 | Page fetches | 20 per run |
 | Document imports | 20 per run |
+| Changes | 200 per run |
+| Downloads | 20 per run |
 | Result to the model | 20,000 characters |
 
 **Stop** ends a script at once. The chat stays usable while a script runs,

@@ -4759,5 +4759,23 @@
     "path": "src/agent/undo.ts",
     "old": "  if (!entry.links) {\n",
     "new": "  if (entry.to) {\n"
+  },
+  {
+    "id": "UNDO-canvas-slash-escape",
+    "claim": "NONE",
+    "fix": "#890 review",
+    "bug": "/undo of a rename does not find the file in a canvas that writes \"/\" as \"\\/\", so the canvas keeps the new path and nobody is told.",
+    "path": "src/agent/undo-links.ts",
+    "old": "canvas.replaceAll(\"\\\\/\", \"/\").includes(",
+    "new": "canvas.includes("
+  },
+  {
+    "id": "UNDO-canvas-wait-takes-user-edit",
+    "claim": "NONE",
+    "fix": "#890 review",
+    "bug": "An edit made while a rename waits for a canvas counts as the rename's own text, and /undo removes it.",
+    "path": "src/agent/undo-links.ts",
+    "old": "[...notes].sort((a, b) => Number(isLate(a)) - Number(isLate(b)))",
+    "new": "[...notes].sort((a, b) => Number(isLate(b)) - Number(isLate(a)))"
   }
 ]

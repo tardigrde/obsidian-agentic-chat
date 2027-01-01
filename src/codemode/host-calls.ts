@@ -165,9 +165,9 @@ export class HostCalls {
     const tool = instance.name;
     const gate = this.options.gate.changes;
     if (!gate) return this.refuse(tool, "NotDeclared", `this script cannot call ${tool}.`);
+    this.changeCalls += 1;
     const placed = this.changes.place(tool, given);
     if ("refused" in placed) return this.fail(tool, "Refused", placed.refused);
-    this.changeCalls += 1;
     const id = `${RUN_SCRIPT_TOOL_NAME}:${this.options.toolCallId}:change-${this.changeCalls}`;
     let planned: PlannedChange | undefined;
     const outcome = await runScriptCall({ ...instance, execute: async () => toolResult("Planned.") }, id, placed.args, signal, {

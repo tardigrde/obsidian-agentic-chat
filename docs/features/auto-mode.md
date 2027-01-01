@@ -28,8 +28,9 @@ The chat returns to Safe when Obsidian restarts, as with YOLO.
 | **Allow in this chat** given | runs | runs | runs |
 
 To always get a card for a tool, set that tool to **Ask**. Auto never blocks a
-call. A subagent or a script cannot show a card, so Auto does not check their
-calls: they behave as in Safe.
+call. A subagent, and a script while it runs, cannot show a card, so Auto does
+not check their calls: they behave as in Safe. The list of changes of a script
+shows its card, as in Safe.
 
 ## What you see
 

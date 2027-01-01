@@ -23,8 +23,8 @@ By design, to stay bounded and work on a phone:
 - **No shell.** It cannot run terminal commands or git, and it cannot start a
   program. The experimental [Scripts](docs/features/scripts.md) option (off by
   default) lets the agent run a small program that it writes, in a sandbox. The
-  program reaches only the agent's read, search, web, and MCP tools, and the
-  built-in ones cannot change your vault.
+  program reaches only the agent's own tools. Its changes to your vault wait for
+  one card that lists them all.
 - **No stdio MCP.** Remote (HTTP) MCP servers only; it never starts a process.
 - **No semantic search.** Search matches text, links, and properties only.
 

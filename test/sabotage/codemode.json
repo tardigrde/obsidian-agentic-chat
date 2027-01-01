@@ -4,7 +4,7 @@
     "claim": "NONE",
     "bug": "A script's call runs the tool without the controller gate, so a private path, a Deny row, or an asking MCP tool runs anyway (I-2, I-5).",
     "path": "src/codemode/host-calls.ts",
-    "old": "        beforeToolCall: async (context, hookSignal) => {\n          seen.gated = true;\n          seen.gate = await this.options.gate.gateScriptCall({ toolCall: { id, name: tool }, args: context.args, tool: instance }, this.options.runGrant, hookSignal);\n          return seen.gate;\n        },\n",
+    "old": "        seen.gate = await hooks.before(context.args, hookSignal);\n",
     "new": ""
   },
   {
@@ -24,12 +24,12 @@
     "new": "  if (state.runGrant) {"
   },
   {
-    "id": "CODE-s4-write-scriptable",
-    "claim": "NONE",
-    "bug": "write is in the script tool set, so a script can change the vault (I-1).",
-    "path": "src/codemode/scriptable-tools.ts",
-    "old": "\"fetch_url\", \"artifact\", \"import_document\"]);",
-    "new": "\"fetch_url\", \"artifact\", \"import_document\", \"write\"]);"
+    "id": "CODE-s4-change-runs-at-once",
+    "claim": "APPR-16",
+    "bug": "write runs at once in a script, so a script changes the vault without the card with its changes (I-1).",
+    "path": "src/codemode/host-calls.ts",
+    "old": "if (isChangeTool(tool)) return await this.plan(instance, args, signal);",
+    "new": ""
   },
   {
     "id": "CODE-s5-worker-not-terminated",
@@ -240,5 +240,53 @@
     "path": "src/agent/tool-call-controller.ts",
     "old": "if (isSubagentToolCall(request.toolCallId)) {",
     "new": "if (false) {"
+  },
+  {
+    "id": "CODE-c1-no-change-card",
+    "claim": "APPR-15",
+    "bug": "A script makes its changes without the card that lists them.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "  if (allowed || (list.small && gate.changes?.smallEditsAllowed())) return undefined;",
+    "new": "  if (list) return undefined;"
+  },
+  {
+    "id": "CODE-c2-small-grant-covers-deletes",
+    "claim": "APPR-15",
+    "bug": "'Allow small script edits in this chat' also covers a delete.",
+    "path": "src/codemode/change-list.ts",
+    "old": "!this.planned.some((change) => change.tool === \"delete\" || change.tool === \"download_file\")",
+    "new": "true"
+  },
+  {
+    "id": "CODE-c3-stale-change-made",
+    "claim": "NONE",
+    "bug": "A change is made although the note changed while the card was open.",
+    "path": "src/agent/script-changes.ts",
+    "old": "return now?.state === change.state ? null :",
+    "new": "return now ? null :"
+  },
+  {
+    "id": "CODE-c4-stop-report-says-all",
+    "claim": "CMD-24",
+    "bug": "After Stop, the script goes on with its changes.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "    if (options.signal.aborted) {\n      report.stopped = true;\n      return;\n    }\n    const change",
+    "new": "    const change"
+  },
+  {
+    "id": "CODE-c5-one-undo-per-change",
+    "claim": "CMD-24",
+    "bug": "/undo after a script takes back only its last change.",
+    "path": "src/agent/script-changes.ts",
+    "old": "if (own.length < 2) return;",
+    "new": "if (own.length > 0) return;"
+  },
+  {
+    "id": "CODE-c6-failed-program-keeps-changes",
+    "claim": "APPR-16",
+    "bug": "A program that failed still makes the changes it planned.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "if (outcome.status !== \"ok\") {",
+    "new": "if (outcome.status !== \"ok\" && hostCalls.changes.size === 0) {"
   }
 ]

@@ -1,9 +1,10 @@
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
 
 /**
- * Which tools a script may call (v1 reads only). Every other tool writes to
- * the vault, nests an agent, or needs the user mid-run. `import_document`
- * writes only to the plugin's own artifact store.
+ * Which tools a script calls while it runs: the ones that only read.
+ * `import_document` writes only to the plugin's own artifact store. The tools
+ * that change the vault only plan (`change-list.ts`). Every other tool nests
+ * an agent or needs the user mid-run.
  */
 
 export const RUN_SCRIPT_TOOL_NAME = "run_script";

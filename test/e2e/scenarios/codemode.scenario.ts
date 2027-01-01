@@ -560,8 +560,7 @@ return "published " + paths.length;`,
     expect(done).toBeGreaterThan(0);
     expect(done).toBeLessThan(MANY);
     // The row tells the user the true number.
-    if (!(await $('[data-ac="step"] .agentic-chat-step-name').isDisplayed())) await $('[data-ac="activity-head"]').click();
-    await $('[data-ac="step"] .agentic-chat-step-name').click();
+    if ((await $('[data-ac="activity-head"]').getAttribute("aria-expanded")) !== "true") await $('[data-ac="activity-head"]').click();
     await expectUserSees('[data-ac="script-changes-made"]');
     expect(await $('[data-ac="script-changes-made"]').getText()).toBe(`${done} of ${MANY} changes made`);
     await submitComposer("/undo");
