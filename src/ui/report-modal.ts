@@ -1,4 +1,5 @@
-import { type App, Modal, setIcon } from "obsidian";
+import { type App, type Component, Modal, setIcon } from "obsidian";
+import { openDialog } from "./open-dialogs";
 import { acHook } from "./test-hooks";
 
 /** The "Open full report" button the subagent row and its reported-back block share (#783). */
@@ -23,11 +24,15 @@ export function createOpenReportButton(
   return open;
 }
 
+export function openReportModal(owner: Component | undefined, app: App, title: string, load: () => Promise<string>): void {
+  openDialog(owner, new SubagentReportModal(app, title, load));
+}
+
 /**
  * "Open full report" (U5 #13): a long subagent report is kept whole as an
  * artifact; the row shows its head, and this modal shows all of it.
  */
-export class SubagentReportModal extends Modal {
+class SubagentReportModal extends Modal {
   constructor(
     app: App,
     private readonly title: string,

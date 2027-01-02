@@ -45,6 +45,26 @@ describe("the chat as it happens and as it is drawn again", () => {
     expect(await readTranscriptOrder()).toEqual(live);
   });
 
+  it("shows a slash message that was edited and sent again as the short command, before and after", async () => {
+    const command = "/agent explorer List the notes";
+    gateway = await useGateway([text("First answer."), text("Second answer.")]);
+    await submitComposer(command);
+    await waitForTranscript("First answer.", 30_000);
+    await waitForIdle();
+    // A message drawn from the saved chat opens with its full prompt.
+    await redraw();
+    await $('[data-ac="user-message"]').click();
+    await browser.waitUntil(async () => (await $('[data-ac="composer-input"]').getValue()).startsWith("Use the subagent tool"), { timeout: 5_000 });
+    await browser.keys("Enter");
+    await waitForTranscript("Second answer.", 30_000);
+    await waitForIdle();
+
+    await expectUserSees('[data-ac="user-message"]');
+    await expect($('[data-ac="user-message"]')).toHaveText(command);
+    await redraw();
+    await expect($('[data-ac="user-message"]')).toHaveText(command);
+  });
+
   it("puts the answer below a message sent after a redraw mid-turn", async () => {
     // The write waits for approval with the read's result already in: a redraw here awaits the next answer.
     const calls = [

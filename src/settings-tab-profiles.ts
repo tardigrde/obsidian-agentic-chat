@@ -20,6 +20,7 @@ import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { ChoiceModal } from "./ui/choice-modal";
 import { confirmWithModal } from "./ui/confirm-modal";
+import { openDialog } from "./ui/open-dialogs";
 
 const PROVIDER_DETAILS: Record<ProviderId, string> = {
   openrouter: "Many hosted models with one key, with privacy routing",
@@ -114,14 +115,14 @@ function effortDefinition(host: SettingsTabHost, id: string): SettingDefinitionI
 
 function pickNewProvider(host: SettingsTabHost): void {
   const choices = PROVIDERS.map((provider) => ({ title: PROVIDER_LABELS[provider], detail: PROVIDER_DETAILS[provider], value: provider }));
-  new ChoiceModal(host.app, "Which provider does the new profile use?", choices, (provider) => {
+  openDialog(host.plugin, new ChoiceModal(host.app, "Which provider does the new profile use?", choices, (provider) => {
     let added = "";
     const saving = host.plugin.settingsStore.update((live) => {
       added = addProfile(live, provider);
     });
     host.showProfile(added);
     void saving.then(() => host.redraw());
-  }).open();
+  }));
 }
 
 async function removeProfile(host: SettingsTabHost, id: string, name: string): Promise<void> {

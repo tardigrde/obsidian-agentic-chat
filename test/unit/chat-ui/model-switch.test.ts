@@ -26,6 +26,7 @@ vi.mock("../../../src/ui/model-suggest-modal", () => ({
     constructor(_app: unknown, _models: unknown, onChoose: typeof mocks.onChoose) {
       mocks.onChoose = onChoose;
     }
+    setCloseCallback(): void {}
     open(): void {}
   },
 }));
@@ -36,6 +37,7 @@ vi.mock("../../../src/ui/choice-modal", () => ({
       mocks.choices = choices;
       mocks.onChooseProfile = onChoose;
     }
+    setCloseCallback(): void {}
     open(): void {}
   },
 }));

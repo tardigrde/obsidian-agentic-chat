@@ -472,7 +472,7 @@ export class TranscriptView {
     images?: ImageContent[],
     pendingMessageEnd = true, editIndex?: number,
   ): () => void {
-    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });
+    this.renderUserMessage(promptDisplayText(text), attachments, editIndex, { forceScroll: true, historyImages: images, editText: text }); // as a redraw shows it
     return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);
   }
 

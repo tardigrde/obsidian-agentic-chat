@@ -143,4 +143,28 @@ describe("skill overwrite confirm", function () {
     });
     await closeAgenticChatSettings();
   });
+
+  it("closes the New skill window when the plugin is turned off", async function () {
+    await openAgenticChatSettings();
+    await selectSettingsTab("Advanced");
+    await waitForSetting("Import", "plugins");
+    await browser.execute(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".setting-item button"));
+      buttons.find((button) => button.textContent?.trim() === "New skill…")?.click();
+    });
+    await $('input[placeholder="e.g. release-notes"]').waitForDisplayed();
+
+    const plugins = async (action: "disablePlugin" | "enablePlugin"): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, name) => {
+        await (app as unknown as { plugins: Record<string, (id: string) => Promise<void>> }).plugins[name]?.("agentic-chat");
+      }, action);
+    };
+    await plugins("disablePlugin");
+    try {
+      await expect($('input[placeholder="e.g. release-notes"]')).not.toExist();
+    } finally {
+      await plugins("enablePlugin");
+      await closeAgenticChatSettings();
+    }
+  });
 });

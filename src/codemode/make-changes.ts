@@ -118,6 +118,7 @@ export function changeReportText(report: ChangeReport): string {
   const lines = [`${report.made.length} of ${total} changes made${report.stopped ? ", then the user pressed Stop" : ""}.`];
   for (const { change, reason } of report.failed.slice(0, MAX_LISTED)) lines.push(`Failed: ${change.tool} ${changeTarget(change)}: ${reason}`);
   lines.push(...listLines("Made", report.made), ...listLines("Not made", report.notMade));
+  if (report.made.length > 0) lines.push(undoText(report));
   lines.push("The script's own result is left out: it counts on changes that were not made.");
   return lines.join("\n");
 }

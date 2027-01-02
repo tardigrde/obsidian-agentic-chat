@@ -57,6 +57,24 @@ describe("applyExactEdits", () => {
   });
 });
 
+describe("a note with Windows line ends", () => {
+  const note = "one\r\ntwo\r\nthree\r\n";
+
+  it("takes an edit over more lines, and keeps the line ends", () => {
+    expect(applyExactEdits(note, [{ oldText: "one\ntwo", newText: "1\n2\n2b" }])).toBe("1\r\n2\r\n2b\r\nthree\r\n");
+    expect(applyExactEditsPartial(note, [{ oldText: "two\nthree\n", newText: "end\n" }])).toMatchObject({ content: "one\r\nend\r\n", failed: [] });
+  });
+
+  it("gets no plain line end from a one-line edit that adds lines", () => {
+    expect(applyExactEdits(note, [{ oldText: "two", newText: "two\n2b" }])).toBe("one\r\ntwo\r\n2b\r\nthree\r\n");
+  });
+
+  it("still refuses text that is there twice or not at all", () => {
+    expect(() => applyExactEdits("a\r\nb\r\na\r\nb\r\n", [{ oldText: "a\nb", newText: "c" }])).toThrow(/exactly once/);
+    expect(() => applyExactEdits(note, [{ oldText: "one\nthree", newText: "c" }])).toThrow(/not found/);
+  });
+});
+
 describe("applyExactEdits — redacted-placeholder fallback", () => {
   it("matches an [EMAIL]-redacted oldText against the real email", () => {
     const content = "| 2 | [Alex](mailto:szvirida.alex@gmail.com) | x |";

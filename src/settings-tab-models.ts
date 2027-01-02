@@ -27,6 +27,7 @@ import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { showErrorNotice } from "./ui/notifications";
+import { openDialog } from "./ui/open-dialogs";
 
 export interface OpenAICompatiblePreset {
   id: string;
@@ -213,13 +214,13 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
               )
                 .filter((model) => model.supportsTools)
                 .sort((a, b) => a.id.localeCompare(b.id));
-              new ModelSuggestModal(host.app, models, (model) => {
+              openDialog(host.plugin, new ModelSuggestModal(host.app, models, (model) => {
                 if (host.editedProfileId() !== profileId) {
                   showErrorNotice("The edited profile changed. The model was not saved.");
                   return;
                 }
                 void host.setControlValue("openrouterModel", model.id).then(() => host.redraw());
-              }).open();
+              }));
             } catch (error) {
               showErrorNotice(`Agentic chat: ${errorMessage(error)}`);
             } finally {

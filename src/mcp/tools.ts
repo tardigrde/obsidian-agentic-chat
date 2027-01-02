@@ -36,8 +36,18 @@ export interface McpToolCardFacts {
 }
 
 function marksChange(annotations: McpToolDefinition["annotations"]): boolean {
+  // "Read-only" and "destructive" together contradict each other: the careful reading wins.
+  if (annotations?.destructiveHint === true) return true;
   if (annotations?.readOnlyHint === true) return false;
-  return annotations?.readOnlyHint === false || typeof annotations?.destructiveHint === "boolean";
+  return annotations?.readOnlyHint === false || annotations?.destructiveHint === false;
+}
+
+const MAX_TITLE_CHARS = 120;
+
+/** The server's name for a tool, on one line: no characters that hide text or turn it around on a card. */
+function shownTitle(tool: McpToolDefinition): string {
+  const title = (tool.title || tool.name).replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === "\u{200C}" || char === "\u{200D}" ? char : " ")).replace(/\s+/g, " ").trim();
+  return title.length > MAX_TITLE_CHARS ? `${title.slice(0, MAX_TITLE_CHARS)}…` : title || tool.name;
 }
 
 type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts; [mcpCardFactsKey]?: McpToolCardFacts };
@@ -325,11 +335,13 @@ function createMcpTool(
 ): AgentTool<TSchema, McpToolDetails> {
   const parameters = mcpInputSchema(remoteTool.inputSchema);
   const toolDescription = remoteTool.description || `Call ${remoteTool.name} on the ${server.name} MCP server.`;
+  const label = `${server.name}: ${shownTitle(remoteTool)}`;
+  const changes = marksChange(remoteTool.annotations);
   const tool: McpAgentTool = {
     name: localName,
     [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, ...facts },
-    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true, changes: marksChange(remoteTool.annotations) },
-    label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
+    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true && !changes, changes },
+    label,
     description:
       `${toolDescription}\n\n` +
       `Remote MCP tool "${remoteTool.name}" on ${server.name}. Sends the tool arguments to ${server.url}.`,
@@ -341,7 +353,7 @@ function createMcpTool(
         artifactStore: options.artifactStore,
         artifactThresholdChars: options.artifactThresholdChars,
         localToolName: localName,
-        label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
+        label,
       });
       return {
         content: rendered.content,
@@ -374,7 +386,7 @@ export function mcpKnownTools(tools: readonly McpToolDefinition[], serverId?: st
   return tools.map((tool) => ({
     name: tool.name,
     ...(serverId ? { localName: localNames.shift() } : {}),
-    title: tool.title || tool.name,
+    title: shownTitle(tool),
     readOnlyHint: tool.annotations?.readOnlyHint === true,
   }));
 }

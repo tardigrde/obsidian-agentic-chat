@@ -5,6 +5,7 @@ import { ChoiceModal } from "../choice-modal";
 import { modelProviderLabel } from "../chrome-state";
 import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
+import { openDialog } from "../open-dialogs";
 
 /** Let the user move this chat, and only this chat, to another saved profile (#673). */
 export function pickProfile(ctx: SlashContext, binding: ChatBinding = ctx.service.chatBinding()): void {
@@ -20,7 +21,7 @@ export function pickProfile(ctx: SlashContext, binding: ChatBinding = ctx.servic
       value: profile.id,
     };
   });
-  new ChoiceModal(ctx.app, "Pick a profile for this chat…", choices, (id) => void useProfile(ctx, id, binding)).open();
+  openDialog(ctx, new ChoiceModal(ctx.app, "Pick a profile for this chat…", choices, (id) => void useProfile(ctx, id, binding)));
 }
 
 /** Move the chat to the profile's own model. The chat keeps its effort. */

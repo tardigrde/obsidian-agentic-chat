@@ -267,6 +267,27 @@ describe("TranscriptView replay parity", () => {
   });
 });
 
+describe("a slash message that is edited and sent again", () => {
+  it("shows the short command at once, as the redraw does, and a next edit opens the full prompt", () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const el = document.createElement("div");
+    const h = host();
+    const view = new TranscriptView(el, h);
+    const full = 'Use the subagent tool to delegate this task to the "explorer" subagent: List the notes';
+    view.renderOutgoingUserMessage(full, [], undefined, true, 0);
+    const bubble = el.querySelector<HTMLElement>(".agentic-chat-user");
+    expect(bubble?.textContent).toBe("/agent explorer List the notes");
+    bubble?.click();
+    expect(h.beginEdit).toHaveBeenCalledWith(0, full, bubble);
+    view.dispose();
+  });
+});
+
 describe("TranscriptView user-bubble counter", () => {
   it("a render failure leaves no pending slot to swallow the next user message", () => {
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);

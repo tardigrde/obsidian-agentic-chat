@@ -39,7 +39,8 @@ export function resolveExactEdits(content: string, edits: ExactEdit[]): Resolved
   return resolvedEdits;
 }
 
-function resolveEdit(content: string, edit: ExactEdit): ResolvedEdit {
+function resolveEdit(content: string, given: ExactEdit): ResolvedEdit {
+  const edit: ExactEdit = { ...given, oldText: withLineEndsOf(content, given.oldText), newText: withLineEndsOf(content, given.newText) };
   if (!edit.oldText) {
     throw new Error("oldText must not be empty.");
   }

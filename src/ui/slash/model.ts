@@ -10,6 +10,7 @@ import { ModelSuggestModal } from "../model-suggest-modal";
 import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 import { pickProfile } from "./profile";
+import { openDialog } from "../open-dialogs";
 
 /**
  * `/model` and the model pill: this profile's models, with a way to another
@@ -64,14 +65,14 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
           ).sort((a, b) => a.id.localeCompare(b.id));
     // The view closed or moved to another chat while this list was loading: do not open a picker on it.
     if (controller.signal.aborted || !scope.isCurrentView()) return;
-    new ModelSuggestModal(ctx.app, models, (model) => {
+    openDialog(ctx, new ModelSuggestModal(ctx.app, models, (model) => {
       // The list was fetched for this profile; a later settings default change
       // must not move this chat to another profile's model.
       void scope.service.setActiveModel(profileId, model.id, binding).then(
         () => scope.ifCurrent(() => ctx.syncChrome()),
         (error) => scope.ifCurrent(() => ctx.renderErrorMessage(errorMessage(error))),
       );
-    }, `${name} model`, { currentProfile: name, open: () => pickProfile(ctx, binding) }).open();
+    }, `${name} model`, { currentProfile: name, open: () => pickProfile(ctx, binding) }));
   } catch (error) {
     if (controller.signal.aborted || !scope.isCurrentView()) return;
     ctx.renderErrorMessage(errorMessage(error));

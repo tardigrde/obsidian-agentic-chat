@@ -6,6 +6,7 @@ import {
   createMcpToolsWithDiagnostics,
   localMcpToolName,
   mcpServerIdFromToolName,
+  mcpToolCardFacts,
   probeMcpServer,
 } from "../../../src/mcp/tools";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
@@ -63,6 +64,10 @@ function memoryArtifactStore(): { store: ToolArtifactStoreLike; writes: ToolArti
       },
     },
   };
+}
+
+function toolsNamed(tools: unknown[]) {
+  return createMcpTools(mcpSettings(), queuedFetcher([rpc(1, { protocolVersion: "2025-11-25" }), { status: 202, text: "", headers: {} }, rpc(2, { tools })]));
 }
 
 describe("MCP tools", () => {
@@ -358,6 +363,25 @@ describe("MCP tools", () => {
     expect(result.toolCount).toBe(1);
     expect(result.toolNames).toEqual(["public_query"]);
     expect(result.tools.map((tool) => tool.name)).toEqual(["public_query"]);
+  });
+
+  it.each([
+    [{ readOnlyHint: true }, { readOnlyHint: true, changes: false }],
+    [{ readOnlyHint: true, destructiveHint: false }, { readOnlyHint: true, changes: false }],
+    // The server contradicts itself: the careful reading wins.
+    [{ readOnlyHint: true, destructiveHint: true }, { readOnlyHint: false, changes: true }],
+    [{ readOnlyHint: false }, { readOnlyHint: false, changes: true }],
+    [{ destructiveHint: false }, { readOnlyHint: false, changes: true }],
+    [undefined, { readOnlyHint: false, changes: false }],
+  ])("reads the marks %j of a server as %j", async (annotations, facts) => {
+    const [tool] = await toolsNamed([{ name: "close", annotations }]);
+    expect(mcpToolCardFacts(tool)).toMatchObject(facts);
+  });
+
+  it("shows no hidden characters of a server in the name of a tool", async () => {
+    const [tool] = await toolsNamed([{ name: "close", title: "Read\u{202E}eteled\u{200B}\n  now \u{1F468}\u{200D}\u{1F469} " + "x".repeat(300) }]);
+    expect(tool.label).toMatch(/^Docs MCP: Read eteled now \u{1F468}\u{200D}\u{1F469} x+…$/u);
+    expect(tool.label.length).toBeLessThan(150);
   });
 
   it("probes a server with the same initialize and list-tools path used for registration", async () => {

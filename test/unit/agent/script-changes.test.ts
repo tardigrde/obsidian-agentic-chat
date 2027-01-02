@@ -492,6 +492,14 @@ describe("a script that calls an MCP tool which changes something", () => {
     expect((await lost.run(TWO)).text).toContain("It is not known if the server did it. Look there before a new try.");
   });
 
+  it("says what /undo cannot take back when a later call failed", async () => {
+    let calls = 0;
+    const chat = await setup({ ticket: () => (++calls === 1 ? { text: "T-1" } : { text: "Full.", isError: true }) });
+    const result = await chat.run(TWO);
+    expect(result.text).toContain("2 of 3 changes made.");
+    expect(result.text).toContain("One /undo takes back the other changes, not the MCP call.");
+  });
+
   it("needs no card when the settings allow it, and a chat grant for small edits never covers it", async () => {
     const yolo = await setup({ mode: "yolo" });
     await yolo.run(TWO);
