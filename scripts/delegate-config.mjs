@@ -133,7 +133,25 @@ const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<
 const WORK_SHELL = ["npx tsc --noEmit", "npx tsc --noEmit -p .", "npm run lint", "npm run typecheck"];
 
 const rule = (action, resource, effect) => ({ action, resource, effect });
+const rulesFor = (action, resources, effect) => resources.map((resource) => rule(action, resource, effect));
 const asResources = (relative) => [relative, `${relative}/*`];
+
+/** Another spelling of a protected path (`./x`, `a/../x`, `x/.`) must not slip past the edit denies. */
+const OTHER_SPELLINGS = ["./*", "*/./*", "*/.", "..*", "*/..", "*/../*", "*//*"];
+
+/**
+ * OpenCode 2.5 compared an edit rule with the path in the worktree, 2.7 also
+ * with the full path. These rules hold for both.
+ */
+function workerEditRules(dir, scope) {
+  const guarded = protectedPaths(scope).flatMap(asResources);
+  return [
+    rule("edit", "*", "allow"),
+    rule("edit", "/*", "deny"),
+    rule("edit", `${dir}/*`, "allow"),
+    ...rulesFor("edit", [...EXEC_CONFIG_PATHS, ...guarded, ...guarded.map((path) => `${dir}/${path}`), ...SECRET_PATHS, ...OTHER_SPELLINGS], "deny"),
+  ];
+}
 
 /**
  * @param {{ mode: "review" | "work", main: string, dir?: string, edit: string, scope?: "product" | "tooling" }} options
@@ -145,29 +163,19 @@ const asResources = (relative) => [relative, `${relative}/*`];
 export function delegatePermissions({ mode, main, dir, edit, scope = "product" }) {
   if (mode !== "review" && mode !== "work") throw new Error("mode must be review or work");
   if (mode === "work" && !dir) throw new Error("work needs dir, the worktree");
-  const rules = [rule("*", "*", "deny")];
-  for (const action of ["read", "glob", "grep", "list", "todowrite", "todoread"]) rules.push(rule(action, "*", "allow"));
-  // The grep tool reads file content too, so the secret deny covers it as well as read.
-  for (const action of ["read", "grep"]) for (const path of SECRET_PATHS) rules.push(rule(action, path, "deny"));
-  rules.push(rule("external_directory", `${main}/node_modules/*`, "allow"));
-  rules.push(rule("external_directory", `${main}/.obsidian-cache/*`, "allow"));
-  rules.push(rule("edit", mode === "work" ? "*" : edit, "allow"));
-  // OpenCode 2.5 compared an edit rule with the path in the worktree, 2.7 also with the full path. These rules hold for both.
-  if (mode === "work") rules.push(rule("edit", "/*", "deny"), rule("edit", `${dir}/*`, "allow"));
-  for (const path of EXEC_CONFIG_PATHS) rules.push(rule("edit", path, "deny"));
-  if (mode === "work") {
-    const guarded = protectedPaths(scope).flatMap(asResources);
-    for (const path of [...guarded, ...guarded.map((path) => `${dir}/${path}`), ...SECRET_PATHS]) rules.push(rule("edit", path, "deny"));
-  }
-  for (const command of mode === "work" ? [...READ_SHELL, ...WORK_SHELL] : READ_SHELL) rules.push(rule("shell", command, "allow"));
-  for (const pattern of SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
-  if (mode === "work") {
+  const shell = mode === "work" ? [...READ_SHELL, ...WORK_SHELL] : READ_SHELL;
+  return [
+    rule("*", "*", "deny"),
+    ...["read", "glob", "grep", "list", "todowrite", "todoread"].map((action) => rule(action, "*", "allow")),
+    // The grep tool reads file content too, so the secret deny covers it as well as read.
+    ...["read", "grep"].flatMap((action) => rulesFor(action, SECRET_PATHS, "deny")),
+    ...rulesFor("external_directory", [`${main}/node_modules/*`, `${main}/.obsidian-cache/*`], "allow"),
+    ...(mode === "work" ? workerEditRules(dir, scope) : [rule("edit", edit, "allow"), ...rulesFor("edit", EXEC_CONFIG_PATHS, "deny")]),
+    ...rulesFor("shell", shell, "allow"),
+    ...rulesFor("shell", SHELL_DENY, "deny"),
     // An allowed command must not carry a second one: no chaining, pipes or substitution.
-    for (const pattern of WORK_SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
-    // Another spelling of a protected path (`./x`, `a/../x`) must not slip past the edit denies.
-    for (const pattern of ["./*", "*/./*", "*/.", "..*", "*/..", "*/../*", "*//*"]) rules.push(rule("edit", pattern, "deny"));
-  }
-  return rules;
+    ...(mode === "work" ? rulesFor("shell", WORK_SHELL_DENY, "deny") : []),
+  ];
 }
 
 /**
@@ -264,12 +272,12 @@ export function decide(rules, action, ...resources) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "permissions") {
-    const [mode, main, edit, scope] = args;
-    console.log(JSON.stringify({ permissions: delegatePermissions({ mode, main, edit, scope: scope || undefined }) }));
+    const [mode, main, edit] = args;
+    console.log(JSON.stringify({ permissions: delegatePermissions({ mode, main, edit }) }));
   } else if (command === "git-env") {
     // Shell `export` lines for scripts/delegate.sh.
     for (const [key, value] of Object.entries(gitGuardEnv())) console.log(`export ${key}=${JSON.stringify(value)}`);
   } else {
-    throw new Error("usage: delegate-config.mjs permissions review|work <main> <edit> [product|tooling] | git-env");
+    throw new Error("usage: delegate-config.mjs permissions review <main> <edit> | git-env");
   }
 }
