@@ -33,7 +33,8 @@ through one gate, and then the plugin makes the changes.
 6. **One undo.** All changes of one script are one undo entry.
 7. **Subagents stay read-only.** A child cannot show a card.
 8. **MCP calls that change something join the list.** This counts for a tool that
-   its server marks (`readOnlyHint: false`, or any `destructiveHint`). They are
+   its server marks (`readOnlyHint: false`, or any `destructiveHint`; `destructiveHint: true` also
+   when it says read-only). They are
    sent last, and not at all when a change before them failed: nothing can take
    them back. In the program such a call gives `null`: reading a field of it
    stops the program, so "undefined" never gets into a note.

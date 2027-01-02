@@ -1,7 +1,7 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
 import { parseSubagentTimeline } from "./subagent-tree";
 import { ItemView, Platform, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
-import { SubagentReportModal } from "./report-modal";
+import { openReportModal } from "./report-modal";
 import { fitPhoneSidebar } from "./sidebar-window";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -636,7 +636,7 @@ export class ChatView extends ItemView {
         retryLast: (messageId?: number) => void this.retryLast(messageId),
         abortSubagentChild: (id) => this.service.abortSubagentChild(id),
         openSubagentReport: (artifactId, title) =>
-          new SubagentReportModal(this.app, title, () => this.service.readArtifactText(artifactId)).open(),
+          openReportModal(this, this.app, title, () => this.service.readArtifactText(artifactId)),
         // The artifact store owns the path and the file the button reads (#783).
         artifactPath: (artifactId) => this.service.artifactPath(artifactId),
         isSubagentRunning: (childId) => this.service.isSubagentRunning(childId),

@@ -2,7 +2,7 @@ import type { App, Component } from "obsidian";
 import type { ParsedSubagentReport } from "../agent/subagent-reports";
 import { renderAssistantMarkdown } from "./assistant-markdown";
 import { subagentRunMeta } from "./format";
-import { createOpenReportButton, SubagentReportModal } from "./report-modal";
+import { createOpenReportButton, openReportModal } from "./report-modal";
 import { openRenderedExternalLink } from "./rendered-link";
 import type { SubagentReportTarget } from "./subagent-tree";
 import { acHook } from "./test-hooks";
@@ -66,7 +66,7 @@ export function openSubagentReport(messagesEl: HTMLElement, target: SubagentRepo
   if (openSubagentReportEvent(messagesEl, target)) return;
   const title = `${target.agent ?? "Subagent"} report`;
   if (target.artifactId) host.openSubagentReport?.(target.artifactId, title);
-  else if (target.summary && host.app) new SubagentReportModal(host.app, title, () => Promise.resolve(target.summary ?? "")).open();
+  else if (target.summary && host.app) openReportModal(host.component, host.app, title, () => Promise.resolve(target.summary ?? ""));
 }
 
 function statusLabel(status: string): string {

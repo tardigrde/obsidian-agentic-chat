@@ -50,7 +50,7 @@ function setup(options: { asks?: string; choice?: UserApprovalChoice; onRead?: (
     const result = await tool.execute("call-1", { summary: "Read two.", tools: ["read"], source: 'await tools.read("A.md"); await tools.read("B.md"); return "done"' }, signal);
     return { ...(result.details as RunScriptDetails), text: JSON.stringify(result.content) };
   };
-  return { run, controller, ids, cards, audits };
+  return { run, controller, ids, cards, audits, tool };
 }
 
 describe("the script of a subagent", () => {
@@ -59,6 +59,14 @@ describe("the script of a subagent", () => {
 
     expect(await run()).toMatchObject({ status: "ok", calls: 2, failedCalls: 0 });
     expect(audits.map((audit) => audit.toolCallId)).toEqual(["subagent:3:run_script:call-1:1", "subagent:3:run_script:call-1:2"]);
+  });
+
+  it("is described with tools that a child can have, and with no change", () => {
+    const { tool } = setup();
+    for (const name of ["import_document", "current_time", "MCP", "write", "edit", "rename", "delete", "download_file", "change many notes"]) {
+      expect(tool.description, name).not.toContain(name);
+    }
+    for (const name of ["read {", "vault_inspect", "web_search", "fetch_url", "artifact"]) expect(tool.description, name).toContain(name);
   });
 
   it.each(["read", "run_script"])("refuses the run without a card when the %s row asks, and says why", async (asks) => {

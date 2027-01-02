@@ -324,6 +324,7 @@ export class Modal {
   readonly contentEl: HTMLElement;
   scope = new Scope();
   isOpen = false;
+  private closeCallback?: () => unknown;
   private readonly onKeydown = (event: KeyboardEvent) => {
     if (this.scope.handle(event)) return;
     if (event.key === "Escape") this.close();
@@ -352,6 +353,12 @@ export class Modal {
     document.removeEventListener("keydown", this.onKeydown);
     this.containerEl.remove();
     this.onClose();
+    this.closeCallback?.();
+  }
+
+  setCloseCallback(callback: () => unknown): this {
+    this.closeCallback = callback;
+    return this;
   }
 
   setTitle(title: string): this {

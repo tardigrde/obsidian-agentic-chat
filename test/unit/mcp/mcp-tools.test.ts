@@ -6,6 +6,8 @@ import {
   createMcpToolsWithDiagnostics,
   localMcpToolName,
   mcpServerIdFromToolName,
+  mcpKnownTools,
+  mcpToolCardFacts,
   probeMcpServer,
 } from "../../../src/mcp/tools";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
@@ -63,6 +65,10 @@ function memoryArtifactStore(): { store: ToolArtifactStoreLike; writes: ToolArti
       },
     },
   };
+}
+
+function toolsNamed(tools: unknown[]) {
+  return createMcpTools(mcpSettings(), queuedFetcher([rpc(1, { protocolVersion: "2025-11-25" }), { status: 202, text: "", headers: {} }, rpc(2, { tools })]));
 }
 
 describe("MCP tools", () => {
@@ -358,6 +364,40 @@ describe("MCP tools", () => {
     expect(result.toolCount).toBe(1);
     expect(result.toolNames).toEqual(["public_query"]);
     expect(result.tools.map((tool) => tool.name)).toEqual(["public_query"]);
+  });
+
+  it.each([
+    [{ readOnlyHint: true }, { readOnlyHint: true, changes: false }],
+    [{ readOnlyHint: true, destructiveHint: false }, { readOnlyHint: true, changes: false }],
+    // The server contradicts itself: the careful reading wins.
+    [{ readOnlyHint: true, destructiveHint: true }, { readOnlyHint: false, changes: true }],
+    [{ readOnlyHint: false }, { readOnlyHint: false, changes: true }],
+    [{ destructiveHint: false }, { readOnlyHint: false, changes: true }],
+    [undefined, { readOnlyHint: false, changes: false }],
+  ])("reads the marks %j of a server as %j", async (annotations, facts) => {
+    const [tool] = await toolsNamed([{ name: "close", annotations }]);
+    expect(mcpToolCardFacts(tool)).toMatchObject(facts);
+  });
+
+  it("shows no hidden characters of a server in the name of a tool", async () => {
+    const [tool] = await toolsNamed([{ name: "close", title: "Read\u{202E}eteled\u{200B}\n  now \u{1F468}\u{200D}\u{1F469} " + "x".repeat(300) }]);
+    expect(tool.label).toMatch(/^Docs MCP: Read eteled now \u{1F468}\u{200D}\u{1F469} x+…$/u);
+    expect([...tool.label]).toHaveLength("Docs MCP: ".length + 120);
+  });
+
+  it.each([
+    ["a title of hidden characters only", { name: "delete\u{202E}file", title: "\u{202E}\u{200B}" }, "Docs MCP: delete file"],
+    ["a title and a name of hidden characters only", { name: "\u{202E}", title: "\u{200B}" }, "Docs MCP: unnamed tool"],
+    ["an emoji where the title is cut", { name: "close", title: "a".repeat(119) + "\u{1F600}".repeat(3) }, `Docs MCP: ${"a".repeat(119)}…`],
+  ])("shows clean text for %s", async (_case, definition, label) => {
+    const [tool] = await toolsNamed([definition]);
+    expect(tool.label).toBe(label);
+  });
+
+  it("stores no read-only mark for a tool that is also marked destructive", async () => {
+    const tool = (annotations: Record<string, boolean>) => ({ name: "close", annotations }) as never;
+    expect(mcpKnownTools([tool({ readOnlyHint: true, destructiveHint: true })])[0]?.readOnlyHint).toBe(false);
+    expect(mcpKnownTools([tool({ readOnlyHint: true })])[0]?.readOnlyHint).toBe(true);
   });
 
   it("probes a server with the same initialize and list-tools path used for registration", async () => {

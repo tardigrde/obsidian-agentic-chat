@@ -3,13 +3,16 @@ import { resolveProfile } from "../../../src/profile-settings";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { openRouterDefinitions } from "../../../src/settings-tab-models";
 
-const picked = vi.hoisted(() => ({ choose: undefined as undefined | ((model: { id: string }) => void) }));
+const picked = vi.hoisted(() => ({ choose: undefined as undefined | ((model: { id: string }) => void), opened: 0 }));
 vi.mock("../../../src/ui/model-suggest-modal", () => ({
   ModelSuggestModal: class {
     constructor(_app: unknown, _models: unknown, onChoose: (model: { id: string }) => void) {
       picked.choose = onChoose;
     }
-    open(): void {}
+    setCloseCallback(): void {}
+    open(): void {
+      picked.opened += 1;
+    }
   },
 }));
 vi.mock("../../../src/llm/models", async (importOriginal) => ({
@@ -22,7 +25,7 @@ describe("Browse in Settings → Models (#806 review)", () => {
     let edited = "openrouter";
     const setControlValue = vi.fn(async () => {});
     const live = { ...DEFAULT_SETTINGS, openrouterApiKey: "k" };
-    const host = { app: {}, plugin: { settings: live }, editedProfileId: () => edited, setControlValue, redraw: () => {}, secretInputDef: () => ({ name: "key" }) };
+    const host = { app: {}, plugin: { settings: live, register: () => {} }, editedProfileId: () => edited, setControlValue, redraw: () => {}, secretInputDef: () => ({ name: "key" }) };
     const definitions = openRouterDefinitions(() => resolveProfile(live, "openrouter")!, host as never);
     let click: () => Promise<void> = async () => {};
     const button = { setButtonText: () => button, setDisabled: () => button, onClick: (run: () => Promise<void>) => { click = run; return button; } };
@@ -39,6 +42,7 @@ describe("Browse in Settings → Models (#806 review)", () => {
     expect(setControlValue).toHaveBeenCalledTimes(1);
 
     await click();
+    expect(picked.opened).toBe(2);
     edited = "ollama";
     picked.choose?.({ id: "picked/model" });
     expect(setControlValue).toHaveBeenCalledTimes(1);

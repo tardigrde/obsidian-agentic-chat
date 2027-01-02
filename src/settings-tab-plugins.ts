@@ -10,6 +10,7 @@ import { NewSkillModal } from "./ui/new-skill-modal";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { builtinSkills } from "./skills/builtin-skills";
 import { showErrorNotice, showNotice } from "./ui/notifications";
+import { openDialog } from "./ui/open-dialogs";
 
 export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [
@@ -34,11 +35,11 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
         )
         .addButton((button) =>
           button.setButtonText("New skill…").onClick(() => {
-            new NewSkillModal(host.app, host.plugin.pluginService, (result) => {
+            openDialog(host.plugin, new NewSkillModal(host.app, host.plugin.pluginService, (result) => {
               noticeInstallResult(result);
               host.invalidatePluginLoad();
               void host.save().then(() => host.redraw());
-            }).open();
+            }));
           }),
         );
     }),
@@ -60,7 +61,7 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
         })
         .addButton((button) =>
           button.setButtonText("Browse").onClick(() => {
-            new FolderSuggestModal(host.app, (folder) => {
+            openDialog(host.plugin, new FolderSuggestModal(host.app, (folder) => {
               const path = folder.path === "/" ? "" : folder.path;
               const result = validatePluginsFolder(path);
               if (!result.ok) {
@@ -68,7 +69,7 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
                 return;
               }
               void setPluginsFolder(path, host);
-            }).open();
+            }));
           }),
         );
     }),
@@ -251,11 +252,11 @@ export function deletedPluginRowDefinition(
 }
 
 export function openInstallModal(host: SettingsTabHost): void {
-  new InstallPluginModal(host.app, host.plugin.pluginService, (result) => {
+  openDialog(host.plugin, new InstallPluginModal(host.app, host.plugin.pluginService, (result) => {
     noticeInstallResult(result);
     host.invalidatePluginLoad();
     void host.save().then(() => host.redraw());
-  }).open();
+  }));
 }
 
 /** Obsidian opens a path with the system app; say so when it cannot. */

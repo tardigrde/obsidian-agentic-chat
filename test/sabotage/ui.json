@@ -216,8 +216,8 @@
     "fix": "1.3.0 group G",
     "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
     "path": "src/ui/transcript-view.ts",
-    "old": "    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);",
-    "new": "    const release = pendingMessageEnd ? this.pendingUserSlots.add() : () => {};\n    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });\n    return release;"
+    "old": "    this.renderUserMessage(promptDisplayText(text), attachments, editIndex, { forceScroll: true, historyImages: images, editText: text }); // as a redraw shows it\n    return pendingMessageEnd ? this.pendingUserSlots.add() : ((bubble) => () => bubble?.remove())(this.messagesEl.lastElementChild);",
+    "new": "    const release = pendingMessageEnd ? this.pendingUserSlots.add() : () => {};\n    this.renderUserMessage(promptDisplayText(text), attachments, editIndex, { forceScroll: true, historyImages: images, editText: text });\n    return release;"
   },
   {
     "id": "UI-not-run-turn-plain-green",
@@ -332,8 +332,8 @@
     "claim": "NONE",
     "bug": "A plugin reload leaves the conversation list open over the chat.",
     "path": "src/ui/slash/session.ts",
-    "old": "      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat\n",
-    "new": "",
+    "old": "openDialog(ctx, new SessionListModal(ctx.app, sessions, activePath, callbacks));",
+    "new": "new SessionListModal(ctx.app, sessions, activePath, callbacks).open();",
     "fix": "post-1.3.0 chaos run"
   },
   {

@@ -12,10 +12,10 @@ export interface ResolvedEdit extends ExactEdit {
   end: number;
 }
 
-/** A note with Windows line ends keeps them: the model reads plain lines, so its text has only "\n". */
+/** A note with Windows line ends keeps them: the model reads plain lines, so its text has "\n", or a mix. */
 export function withLineEndsOf(before: string, content: string): string {
   const windows = before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before);
-  return windows && !content.includes("\r") ? content.replaceAll("\n", "\r\n") : content;
+  return windows ? content.replace(/\r?\n/g, "\r\n") : content;
 }
 
 /**
@@ -39,7 +39,8 @@ export function resolveExactEdits(content: string, edits: ExactEdit[]): Resolved
   return resolvedEdits;
 }
 
-function resolveEdit(content: string, edit: ExactEdit): ResolvedEdit {
+function resolveEdit(content: string, given: ExactEdit): ResolvedEdit {
+  const edit: ExactEdit = { ...given, oldText: withLineEndsOf(content, given.oldText), newText: withLineEndsOf(content, given.newText) };
   if (!edit.oldText) {
     throw new Error("oldText must not be empty.");
   }

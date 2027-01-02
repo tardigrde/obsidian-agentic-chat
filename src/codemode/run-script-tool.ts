@@ -69,6 +69,8 @@ export interface RunScriptToolOptions {
   scriptTools?: readonly AgentTool[];
   cardFacts?: (tool: AgentTool) => Pick<ScriptToolFacts, "webProvider" | "mcp">;
   run?: (request: ScriptRunRequest) => Promise<ScriptRunOutcome>;
+  /** For an agent with fewer tools than the main one. */
+  description?: string;
 }
 
 type Rejection = { kind: string; message: string };
@@ -78,7 +80,7 @@ export function createRunScriptTool(options: RunScriptToolOptions): AgentTool<ty
   return {
     name: RUN_SCRIPT_TOOL_NAME,
     label: RUN_SCRIPT_LABEL,
-    description: RUN_SCRIPT_DESCRIPTION,
+    description: options.description ?? RUN_SCRIPT_DESCRIPTION,
     parameters: RunScriptParameters,
     // Two scripts that change the same note at the same time would lose a change.
     executionMode: "sequential",

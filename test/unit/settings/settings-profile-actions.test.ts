@@ -9,6 +9,7 @@ const modals = vi.hoisted(() => ({ pick: undefined as undefined | ((provider: st
 vi.mock("../../../src/ui/choice-modal", () => ({
   ChoiceModal: class {
     constructor(_app: unknown, _title: unknown, _choices: unknown, pick: (provider: string) => void) { modals.pick = pick; }
+    setCloseCallback(): void {}
     open(): void {}
   },
 }));
@@ -26,7 +27,7 @@ function open() {
   };
   const host = {
     app: { secretStorage: { getSecret: () => "", setSecret: () => {} } },
-    plugin: { settings, settingsStore: { update } },
+    plugin: { register: () => undefined, settings, settingsStore: { update } },
     editedProfileId: () => shown,
     showProfile: (id: string) => { shown = id; },
     redraw: () => {},

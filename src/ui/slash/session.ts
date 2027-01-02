@@ -11,6 +11,7 @@ import { SessionListModal } from "../session-list-modal";
 import { bindChatContext } from "../ownership";
 import type { SlashContext } from "./context";
 import { showNotice } from "../notifications";
+import { openDialog } from "../open-dialogs";
 
 export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowController {
   return new SessionWorkflowController({
@@ -21,9 +22,7 @@ export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowControl
     deleteSession: (path) => ctx.deleteSessionFromList(path),
     renameSession: (path, name) => ctx.service.renameSession(path, name),
     openList: (sessions, activePath, callbacks) => {
-      const modal = new SessionListModal(ctx.app, sessions, activePath, callbacks);
-      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat
-      modal.open();
+      openDialog(ctx, new SessionListModal(ctx.app, sessions, activePath, callbacks));
     },
     afterClear: () => ctx.createSessionActivationCoordinator().afterSessionsCleared(),
     renderer: ctx.workflowRenderer(),

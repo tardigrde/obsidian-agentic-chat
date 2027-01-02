@@ -18,3 +18,23 @@ export function mcpToolPrefix(serverId: string): string {
   return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__`;
 }
 
+const MAX_SHOWN_CHARS = 120;
+
+/** Text of a server on one line: no characters that hide text or turn it around on a card. */
+function shownToolText(text: string): string {
+  const clean = text.replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === "\u{200C}" || char === "\u{200D}" ? char : " ")).replace(/\s+/g, " ").trim();
+  const chars = [...clean];
+  return chars.length > MAX_SHOWN_CHARS ? `${chars.slice(0, MAX_SHOWN_CHARS - 1).join("")}…` : clean;
+}
+
+/** The server's title of a tool, or its name. */
+export function shownToolTitle(tool: { name: string; title?: string }): string {
+  return shownToolText(tool.title ?? "") || shownToolText(tool.name) || "unnamed tool";
+}
+
+/** Both, when they differ: the settings show which tool of the server a title means. */
+export function shownToolTitleAndName(tool: { name: string; title?: string }): string {
+  const title = shownToolTitle(tool);
+  const name = shownToolText(tool.name);
+  return name && name !== title ? `${title} (${name})` : title;
+}

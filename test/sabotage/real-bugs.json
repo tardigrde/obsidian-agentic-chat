@@ -4813,5 +4813,68 @@
     "path": "src/artifacts/tool-artifact-tools.ts",
     "old": "documentPath(artifact) !== \"\" && isPrivate(documentPath(artifact));",
     "new": "false && isPrivate(documentPath(artifact));"
+  },
+  {
+    "id": "CODE-partial-report-hides-sent-calls",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "After a failed MCP call, the report does not say that /undo cannot take back the calls that were sent before it.",
+    "path": "src/codemode/make-changes.ts",
+    "old": "  if (report.made.length > 0) lines.push(undoText(report));\n",
+    "new": ""
+  },
+  {
+    "id": "CODE-child-script-names-missing-tools",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "The run_script text of a subagent names tools that the subagent does not have, so it wastes a step on them.",
+    "path": "src/agent/child-script-tool.ts",
+    "old": "    description: CHILD_RUN_SCRIPT_DESCRIPTION,\n",
+    "new": ""
+  },
+  {
+    "id": "MCP-read-only-and-destructive-runs-at-once",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "A tool that its server marks both read-only and destructive counts as read-only, so a script sends its calls before the user sees their values.",
+    "path": "src/mcp/tools.ts",
+    "old": "  if (annotations?.destructiveHint === true) return true;\n",
+    "new": ""
+  },
+  {
+    "id": "MCP-title-hides-text",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "A server can put characters in the name of a tool that hide text or turn it around on an approval card.",
+    "path": "src/mcp/tool-names.ts",
+    "old": "(char === \"\\u{200C}\" || char === \"\\u{200D}\" ? char : \" \")",
+    "new": "char"
+  },
+  {
+    "id": "EDIT-windows-line-ends-not-found",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "An edit over more than one line of a note with Windows line ends fails with \"text not found\".",
+    "path": "src/vault/edit.ts",
+    "old": "oldText: withLineEndsOf(content, given.oldText), newText: withLineEndsOf(content, given.newText)",
+    "new": "oldText: given.oldText, newText: given.newText"
+  },
+  {
+    "id": "UI-resent-slash-message-shows-prompt",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "A slash message that was edited and sent again shows its long internal prompt until the chat is drawn again.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "this.renderUserMessage(promptDisplayText(text), attachments, editIndex,",
+    "new": "this.renderUserMessage(text, attachments, editIndex,"
+  },
+  {
+    "id": "UI-dialog-outlives-plugin",
+    "claim": "NONE",
+    "fix": "scripts follow-ups 2027-01-02",
+    "bug": "A dialog of the plugin stays open after the plugin is turned off or updated, and its buttons work on a plugin that is gone.",
+    "path": "src/ui/open-dialogs.ts",
+    "old": "  owner?.register(() => open?.close());\n",
+    "new": ""
   }
 ]

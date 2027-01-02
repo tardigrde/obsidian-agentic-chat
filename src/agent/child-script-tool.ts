@@ -1,4 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { CHILD_RUN_SCRIPT_DESCRIPTION } from "../codemode/prompt";
 import { createRunScriptTool, type RunScriptToolOptions, type ScriptGate } from "../codemode/run-script-tool";
 import type { AfterToolCallContext, BeforeToolCallContext } from "./tool-call-controller";
 
@@ -33,6 +34,7 @@ export function createChildScriptTool(options: ChildScriptToolOptions): AgentToo
     activeTools: () => options.tools,
     hiddenTools: () => ({ deferred: new Set(), denied: new Set() }),
     scriptTools: options.scriptTools,
+    description: CHILD_RUN_SCRIPT_DESCRIPTION,
     ...(options.run ? { run: options.run } : {}),
   }) as AgentTool;
 }

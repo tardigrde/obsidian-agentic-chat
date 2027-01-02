@@ -107,6 +107,16 @@ describe("MCP tool approval row", () => {
   });
 });
 
+describe("MCP tool approval row names", () => {
+  it("shows no hidden characters of a stored title or name", () => {
+    const server = createMcpServerSettings({ id: "docs", name: "Docs", url: "https://mcp.example.com/mcp", authType: "none" });
+    server.knownTools = [{ name: "hide\u{202E}me", title: "Read\u{200B}\u{202E} notes" }] as never;
+    const section = new McpSettingsSection({} as never) as unknown as { mcpToolApprovalDefinitions: (settings: unknown, server: unknown) => { name?: string }[] };
+    const names = section.mcpToolApprovalDefinitions(structuredClone(DEFAULT_SETTINGS), server).map((item) => item.name);
+    expect(names).toContain("Read notes (hide me)");
+  });
+});
+
 describe("settings controls", () => {
   it("keeps the button off until the click's work ends, so a second click does nothing", async () => {
     const states: boolean[] = [];
