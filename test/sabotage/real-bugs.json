@@ -4846,7 +4846,7 @@
     "claim": "NONE",
     "fix": "scripts follow-ups 2027-01-02",
     "bug": "A server can put characters in the name of a tool that hide text or turn it around on an approval card.",
-    "path": "src/mcp/tools.ts",
+    "path": "src/mcp/tool-names.ts",
     "old": "(char === \"\\u{200C}\" || char === \"\\u{200D}\" ? char : \" \")",
     "new": "char"
   },

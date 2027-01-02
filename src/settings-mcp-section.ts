@@ -18,6 +18,7 @@ import {
 } from "./mcp/settings";
 import { authenticateAndProbe, probeAndCache } from "./mcp/server-admin";
 import { healMcpToolGlobs } from "./mcp/tool-filter";
+import { shownToolTitleAndName } from "./mcp/tool-names";
 import { effectiveProxy, DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import { resolveMcpServers } from "./plugins/loader";
 import { validateMcpUrl } from "./plugins/manifest";
@@ -505,9 +506,8 @@ export class McpSettingsSection {
 
     for (const tool of [...mcpToolApprovalTools(server)].sort((a, b) => a.name.localeCompare(b.name))) {
       const localName = mcpKnownToolLocalName(server, tool);
-      const title = tool.title && tool.title !== tool.name ? `${tool.title} (${tool.name})` : tool.name;
       items.push(
-        row(title, (setting) => {
+        row(shownToolTitleAndName(tool), (setting) => {
           setting.setDesc(mcpToolApprovalDescription(settings.approval, server, tool)).addDropdown((dropdown) =>
             dropdown
               .addOption("default", `Default (${server.approval})`)

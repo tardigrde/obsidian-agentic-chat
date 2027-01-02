@@ -6,6 +6,7 @@ import {
   createMcpToolsWithDiagnostics,
   localMcpToolName,
   mcpServerIdFromToolName,
+  mcpKnownTools,
   mcpToolCardFacts,
   probeMcpServer,
 } from "../../../src/mcp/tools";
@@ -381,7 +382,22 @@ describe("MCP tools", () => {
   it("shows no hidden characters of a server in the name of a tool", async () => {
     const [tool] = await toolsNamed([{ name: "close", title: "Read\u{202E}eteled\u{200B}\n  now \u{1F468}\u{200D}\u{1F469} " + "x".repeat(300) }]);
     expect(tool.label).toMatch(/^Docs MCP: Read eteled now \u{1F468}\u{200D}\u{1F469} x+…$/u);
-    expect(tool.label.length).toBeLessThan(150);
+    expect([...tool.label]).toHaveLength("Docs MCP: ".length + 120);
+  });
+
+  it.each([
+    ["a title of hidden characters only", { name: "delete\u{202E}file", title: "\u{202E}\u{200B}" }, "Docs MCP: delete file"],
+    ["a title and a name of hidden characters only", { name: "\u{202E}", title: "\u{200B}" }, "Docs MCP: unnamed tool"],
+    ["an emoji where the title is cut", { name: "close", title: "a".repeat(119) + "\u{1F600}".repeat(3) }, `Docs MCP: ${"a".repeat(119)}…`],
+  ])("shows clean text for %s", async (_case, definition, label) => {
+    const [tool] = await toolsNamed([definition]);
+    expect(tool.label).toBe(label);
+  });
+
+  it("stores no read-only mark for a tool that is also marked destructive", async () => {
+    const tool = (annotations: Record<string, boolean>) => ({ name: "close", annotations }) as never;
+    expect(mcpKnownTools([tool({ readOnlyHint: true, destructiveHint: true })])[0]?.readOnlyHint).toBe(false);
+    expect(mcpKnownTools([tool({ readOnlyHint: true })])[0]?.readOnlyHint).toBe(true);
   });
 
   it("probes a server with the same initialize and list-tools path used for registration", async () => {

@@ -9,7 +9,7 @@ import { McpHttpClient, type McpCallToolResult, type McpToolDefinition } from ".
 import { McpError, type McpErrorCategory } from "./errors";
 import type { McpAuthType, McpKnownToolSettings, McpServerSettings, McpSettings } from "./settings";
 import { filterMcpToolsByGlobs } from "./tool-filter";
-import { MCP_TOOL_PREFIX, mcpToolPrefix } from "./tool-names";
+import { MCP_TOOL_PREFIX, mcpToolPrefix, shownToolTitle } from "./tool-names";
 import { localMcpToolName, localMcpToolNames, mcpKnownToolFacts } from "./known-tool-facts";
 
 export { MCP_TOOL_PREFIX, mcpToolPrefix };
@@ -42,12 +42,9 @@ function marksChange(annotations: McpToolDefinition["annotations"]): boolean {
   return annotations?.readOnlyHint === false || annotations?.destructiveHint === false;
 }
 
-const MAX_TITLE_CHARS = 120;
-
-/** The server's name for a tool, on one line: no characters that hide text or turn it around on a card. */
-function shownTitle(tool: McpToolDefinition): string {
-  const title = (tool.title || tool.name).replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === "\u{200C}" || char === "\u{200D}" ? char : " ")).replace(/\s+/g, " ").trim();
-  return title.length > MAX_TITLE_CHARS ? `${title.slice(0, MAX_TITLE_CHARS)}…` : title || tool.name;
+/** The read-only mark, when no other mark contradicts it. */
+function readOnly(annotations: McpToolDefinition["annotations"]): boolean {
+  return annotations?.readOnlyHint === true && !marksChange(annotations);
 }
 
 type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts; [mcpCardFactsKey]?: McpToolCardFacts };
@@ -335,12 +332,11 @@ function createMcpTool(
 ): AgentTool<TSchema, McpToolDetails> {
   const parameters = mcpInputSchema(remoteTool.inputSchema);
   const toolDescription = remoteTool.description || `Call ${remoteTool.name} on the ${server.name} MCP server.`;
-  const label = `${server.name}: ${shownTitle(remoteTool)}`;
-  const changes = marksChange(remoteTool.annotations);
+  const label = `${server.name}: ${shownToolTitle(remoteTool)}`;
   const tool: McpAgentTool = {
     name: localName,
     [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, ...facts },
-    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true && !changes, changes },
+    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: readOnly(remoteTool.annotations), changes: marksChange(remoteTool.annotations) },
     label,
     description:
       `${toolDescription}\n\n` +
@@ -386,8 +382,8 @@ export function mcpKnownTools(tools: readonly McpToolDefinition[], serverId?: st
   return tools.map((tool) => ({
     name: tool.name,
     ...(serverId ? { localName: localNames.shift() } : {}),
-    title: shownTitle(tool),
-    readOnlyHint: tool.annotations?.readOnlyHint === true,
+    title: shownToolTitle(tool),
+    readOnlyHint: readOnly(tool.annotations),
   }));
 }
 

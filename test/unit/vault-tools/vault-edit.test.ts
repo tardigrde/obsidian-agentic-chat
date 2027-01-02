@@ -69,6 +69,10 @@ describe("a note with Windows line ends", () => {
     expect(applyExactEdits(note, [{ oldText: "two", newText: "two\n2b" }])).toBe("one\r\ntwo\r\n2b\r\nthree\r\n");
   });
 
+  it("takes edit text with both kinds of line ends", () => {
+    expect(applyExactEdits(note, [{ oldText: "one\r\ntwo\nthree", newText: "1\r\n2\n3" }])).toBe("1\r\n2\r\n3\r\n");
+  });
+
   it("still refuses text that is there twice or not at all", () => {
     expect(() => applyExactEdits("a\r\nb\r\na\r\nb\r\n", [{ oldText: "a\nb", newText: "c" }])).toThrow(/exactly once/);
     expect(() => applyExactEdits(note, [{ oldText: "one\nthree", newText: "c" }])).toThrow(/not found/);

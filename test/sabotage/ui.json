@@ -332,8 +332,8 @@
     "claim": "NONE",
     "bug": "A plugin reload leaves the conversation list open over the chat.",
     "path": "src/ui/slash/session.ts",
-    "old": "      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat\n",
-    "new": "",
+    "old": "openDialog(ctx, new SessionListModal(ctx.app, sessions, activePath, callbacks));",
+    "new": "new SessionListModal(ctx.app, sessions, activePath, callbacks).open();",
     "fix": "post-1.3.0 chaos run"
   },
   {

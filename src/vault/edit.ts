@@ -12,10 +12,10 @@ export interface ResolvedEdit extends ExactEdit {
   end: number;
 }
 
-/** A note with Windows line ends keeps them: the model reads plain lines, so its text has only "\n". */
+/** A note with Windows line ends keeps them: the model reads plain lines, so its text has "\n", or a mix. */
 export function withLineEndsOf(before: string, content: string): string {
   const windows = before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before);
-  return windows && !content.includes("\r") ? content.replaceAll("\n", "\r\n") : content;
+  return windows ? content.replace(/\r?\n/g, "\r\n") : content;
 }
 
 /**
