@@ -6,8 +6,9 @@ import { agentEnv, decide, delegatePermissions, protectedPaths, sandboxArgs, SAN
 const main = "/home/u/repo";
 const review = delegatePermissions({ mode: "review", main, edit: "logs/delegate/verdict-7.md" });
 const research = delegatePermissions({ mode: "review", main, edit: "logs/delegate/research-x.md" });
-const work = delegatePermissions({ mode: "work", main, edit: "*" });
-const tooling = delegatePermissions({ mode: "work", main, edit: "*", scope: "tooling" });
+const dir = `${main}-worktrees/w1`;
+const work = delegatePermissions({ mode: "work", main, dir, edit: "*" });
+const tooling = delegatePermissions({ mode: "work", main, dir, edit: "*", scope: "tooling" });
 
 describe("delegate commands (#393 T26)", () => {
   it("--help lists review, research, work and sandbox (owner decision W, 2026-12-15)", () => {
@@ -144,13 +145,14 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     }
   });
 
-  it("gets the same answer for the short and the full path, which OpenCode 2.7 both compares with each rule", () => {
-    const forms = (path: string) => [path, `/home/u/repo-worktrees/w1/${path}`] as const;
+  it("gets the same answer if OpenCode compares a rule with the short path (2.5), the full path, or both (2.7)", () => {
+    const forms = (path: string) => [[path], [`${dir}/${path}`], [path, `${dir}/${path}`]];
     for (const rules of [work, tooling]) {
-      expect(decide(rules, "edit", ...forms("src/main.ts"))).toBe("allow");
-      for (const path of ["package.json", ".git", "scripts/delegate.sh", "AGENTS.md", ".env", "node_modules/x.js"]) expect(decide(rules, "edit", ...forms(path)), path).toBe("deny");
-      // A file outside the worktree needs this permission first.
-      for (const path of ["/home/u/repo/*", "/home/u/repo-worktrees/w2/*", "/tmp/*"]) expect(decide(rules, "external_directory", path), path).toBe("deny");
+      for (const form of forms("src/main.ts")) expect(decide(rules, "edit", ...form), form.join()).toBe("allow");
+      for (const path of ["package.json", ".git", "sub/.git/config", "scripts/delegate.sh", "AGENTS.md", ".agents/x.md", ".env", ".env/.", "sub/.npmrc/.", "node_modules/x.js", "src/../package.json"]) {
+        for (const form of forms(path)) expect(decide(rules, "edit", ...form), form.join()).toBe("deny");
+      }
+      for (const path of [`${main}/src/main.ts`, `${main}-worktrees/w2/src/main.ts`, "/tmp/x"]) expect(decide(rules, "edit", path), path).toBe("deny");
     }
   });
 
@@ -166,7 +168,7 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
   });
 
   it("denies other spellings of a path, so a protected file cannot be reached as ./x or a/../x", () => {
-    for (const path of ["./package.json", "src/../package.json", "src/./a.ts", "../other/src/a.ts"]) {
+    for (const path of ["./package.json", "src/../package.json", "src/./a.ts", "../other/src/a.ts", "/home/u/repo-worktrees/w1/package.json"]) {
       expect(decide(work, "edit", path), path).toBe("deny");
     }
     expect(decide(tooling, "edit", "scripts//delegate.sh")).toBe("deny");
@@ -184,7 +186,7 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
   });
 
   it("lets a worker run a command with a path (OpenCode turns a backslash into a slash, so a backslash rule denied them all)", () => {
-    const work = delegatePermissions({ mode: "work", main: "/home/u/repo", edit: "/home/u/repo-worktrees/w1", scope: "tooling" });
+    const work = delegatePermissions({ mode: "work", main, dir, edit: "*", scope: "tooling" });
     expect(decide(work, "shell", "npx vitest run --config config/vitest.config.ts test/unit/a.test.ts")).toBe("allow");
     expect(wildcardMatch("*\\*", "ls src/a.ts")).toBe(true);
     expect(work.filter((rule) => rule.action === "shell" && rule.resource.includes("\\")).map((rule) => rule.resource)).toEqual([]);

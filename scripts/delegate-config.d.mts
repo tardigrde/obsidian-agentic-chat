@@ -1,6 +1,6 @@
 export type DelegateRule = { action: string; resource: string; effect: "allow" | "deny" | "ask" };
 export type WorkScope = "product" | "tooling";
-export function delegatePermissions(options: { mode: "review" | "work"; main: string; edit: string; scope?: WorkScope }): DelegateRule[];
+export function delegatePermissions(options: { mode: "review" | "work"; main: string; dir?: string; edit: string; scope?: WorkScope }): DelegateRule[];
 export function protectedPaths(scope?: WorkScope): string[];
 export function wildcardMatch(pattern: string, value: string): boolean;
 export function decide(rules: DelegateRule[], action: string, ...resources: string[]): "allow" | "deny" | "ask";
