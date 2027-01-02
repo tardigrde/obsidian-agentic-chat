@@ -285,7 +285,7 @@ net.createServer((client) => {
 
 /** Exit status of the worker: its own code, 124 when our timeout killed it, 1 for any other signal or a spawn error. */
 async function runWorker({ main, dir, promptFile, scope, base, token, proxySocket, modelsFile, timeout }) {
-  const permissions = delegatePermissions({ mode: "work", main, edit: "*", scope });
+  const permissions = delegatePermissions({ mode: "work", main, dir, edit: "*", scope });
   const env = agentEnv({ home: base.home, pathEnv: "", port: SANDBOX_PORT, token, permissions });
   delete env.PATH;
   delete env.CI;
