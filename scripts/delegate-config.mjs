@@ -160,7 +160,9 @@ export function delegatePermissions({ mode, main, edit, scope = "product" }) {
     // An allowed command must not carry a second one: no chaining, pipes or substitution.
     for (const pattern of WORK_SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
     // Another spelling of a protected path (`./x`, `a/../x`) must not slip past the edit denies.
-    for (const pattern of ["./*", "*/./*", "..*", "*/..", "*/../*", "/*", "*//*"]) rules.push(rule("edit", pattern, "deny"));
+    // Not "/*": OpenCode 2.7 compares each rule with the full path too, so that one denied every edit.
+    // A full path to a protected file still matches its short form; one outside the worktree needs external_directory.
+    for (const pattern of ["./*", "*/./*", "..*", "*/..", "*/../*", "*//*"]) rules.push(rule("edit", pattern, "deny"));
   }
   return rules;
 }
@@ -243,11 +245,15 @@ export function wildcardMatch(rawPattern, rawValue) {
   return new RegExp(`^${source}$`).test(value);
 }
 
-/** The effect OpenCode applies: the last matching rule, or `ask` when none matches. */
-export function decide(rules, action, resource) {
+/**
+ * The effect OpenCode applies: the last matching rule, or `ask` when none matches.
+ * For a file, OpenCode 2.7 compares a rule with the path in the worktree and with
+ * the full path: pass both.
+ */
+export function decide(rules, action, ...resources) {
   let effect = "ask";
   for (const entry of rules) {
-    if (wildcardMatch(entry.action, action) && wildcardMatch(entry.resource, resource)) effect = entry.effect;
+    if (wildcardMatch(entry.action, action) && resources.some((resource) => wildcardMatch(entry.resource, resource))) effect = entry.effect;
   }
   return effect;
 }

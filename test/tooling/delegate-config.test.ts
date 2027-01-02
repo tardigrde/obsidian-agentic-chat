@@ -144,6 +144,16 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     }
   });
 
+  it("gets the same answer for the short and the full path, which OpenCode 2.7 both compares with each rule", () => {
+    const forms = (path: string) => [path, `/home/u/repo-worktrees/w1/${path}`] as const;
+    for (const rules of [work, tooling]) {
+      expect(decide(rules, "edit", ...forms("src/main.ts"))).toBe("allow");
+      for (const path of ["package.json", ".git", "scripts/delegate.sh", "AGENTS.md", ".env", "node_modules/x.js"]) expect(decide(rules, "edit", ...forms(path)), path).toBe("deny");
+      // A file outside the worktree needs this permission first.
+      for (const path of ["/home/u/repo/*", "/home/u/repo-worktrees/w2/*", "/tmp/*"]) expect(decide(rules, "external_directory", path), path).toBe("deny");
+    }
+  });
+
   it("may not edit what changes the lead's tools, the gates or the rules", () => {
     for (const path of [
       ".git", ".git/config", "sub/.git", ".gitattributes", ".npmrc", "node_modules/x.js",
@@ -156,7 +166,7 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
   });
 
   it("denies other spellings of a path, so a protected file cannot be reached as ./x or a/../x", () => {
-    for (const path of ["./package.json", "src/../package.json", "src/./a.ts", "../other/src/a.ts", "/home/u/repo-worktrees/w1/package.json"]) {
+    for (const path of ["./package.json", "src/../package.json", "src/./a.ts", "../other/src/a.ts"]) {
       expect(decide(work, "edit", path), path).toBe("deny");
     }
     expect(decide(tooling, "edit", "scripts//delegate.sh")).toBe("deny");
