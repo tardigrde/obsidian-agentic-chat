@@ -123,7 +123,7 @@
   "devDependencies": {
     "@anomaly/tear": "0.4.0",
     "@eslint/js": "^10.0.1",
-    "@modelcontextprotocol/server-filesystem": "2.6.0",
+    "@modelcontextprotocol/server-filesystem": "3.0.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.12",
     "@typescript-eslint/parser": "^8.72.2",
